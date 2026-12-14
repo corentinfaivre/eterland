@@ -1,0 +1,118 @@
+# Example program (fictional person): a lean bulk from 70 to 76 kg. Change the program here, not in the code.
+start_weight_kg: 70.0
+goal_weight_kg: 76.0
+height_m: 1.80
+
+daily:
+  kcal: [3000, 3300]
+  kcal_success_ratio: 0.9      # /suivi: a day counts as held from 90 % of 3000 (the % of the 21:30 card)
+  protein_g: [120, 150]
+  fat_g: [70, 90]
+  water_l: 2.5
+
+# Reference values per meal. "standard" meals are logged automatically when their button is pressed.
+meals:
+  breakfast:  {label: "Petit-déj",          kcal: 700, protein_g: 45, standard: true,  reminder: breakfast_standard, content: "3 œufs, 200 g skyr, 50 g granola, 1 banane"}
+  lunch:      {label: "Déjeuner",           kcal: 950, protein_g: 40, standard: false, reminder: meal_lunch}
+  snack:      {label: "Collation",          kcal: 430, protein_g: 17, standard: true,  reminder: snack_bag, content: "30 g cajou + 40 g fromage + compote"}
+  home_snack: {label: "Goûter",             kcal: 330, protein_g: 13, standard: true,  reminder: snack_home, content: "300 ml lait + 30 g granola"}
+  dinner:     {label: "Dîner",              kcal: 900, protein_g: 40, standard: false, reminder: meal_dinner}
+
+# /courses: what the fixed meals use, per meal eaten (the content above, in numbers).
+# Only the items listed here are on the list (compote and cheese are left out on purpose).
+# unit: "" = counted pieces, g / ml = summed then rounded up to packs of `pack`.
+shopping:
+  items:
+    eggs:    {label: "Œufs",          unit: ""}
+    banana:  {label: "Bananes",       unit: ""}
+    skyr:    {label: "Skyr",          unit: g,  pack: 850,  pack_label: "pot de 850 g"}
+    milk:    {label: "Lait",          unit: ml, pack: 1000, pack_label: "bouteille de 1 L"}
+    granola: {label: "Granola",       unit: g,  pack: 450,  pack_label: "paquet de 450 g"}
+    cashews: {label: "Noix de cajou", unit: g,  pack: 200,  pack_label: "paquet de 200 g"}
+  per_meal:
+    breakfast:  {eggs: 3, skyr: 200, granola: 50, banana: 1}
+    snack:      {cashews: 30}
+    home_snack: {milk: 300, granola: 30}
+  morning_gym: {banana: 1}     # banana + compote before a morning session (pre_gym_food)
+
+# Every 2 weeks, from the 2-week weight average (the agent proposes, the user decides)
+adjustments:
+  - when: "gain < 0.2 kg/sem"
+    action: "+200 kcal : +30 g de noix de cajou + 1 c. à soupe de miel, ou un 2e verre de lait"
+  - when: "gain 0.2 à 0.4 kg/sem et taille stable ou +0,5 cm"
+    action: "Ne rien changer"
+  - when: "gain > 0.5 kg/sem ou +1 cm de taille en 2 semaines"
+    action: "-150 kcal : retirer le beignet ou 1 yaourt du CROUS (si > +0,5 kg/sem dès le départ : d'abord le goûter de 18h)"
+
+# Home habits asked at the 21:30 review (only tracked, never reminded during the day).
+# weekdays: days they are planned (mon..sun); per_week: weekly target shown in the Sunday review.
+habits:
+  posture: {label: "Posture", detail: "chin tucks 2×10 + wall angels 2×10", weekdays: [mon, tue, wed, thu, fri, sat, sun], per_week: 7}
+  neck:    {label: "Cou", detail: "flexion + extension, 2 × 15–25", weekdays: [tue, fri], per_week: 2}
+
+training:
+  sessions_per_week: 4
+  weekly_success: 3            # /suivi: a week counts as held from 3 sessions
+  rotation: ["Upper A", "Lower A", "Upper B", "Lower B"]
+  saturday_fixed: true
+  slot_minutes: 120            # trip + session: free gaps of at least 2 h
+  avoid_window: ["17:00", "19:00"]
+  earliest_start: "08:00"      # earliest gym session proposed before classes
+  key_lifts: [db_bench, weighted_pullup, back_squat]   # monthly check-in
+  increment_kg: 2              # progression: +2 kg once every set hits the top of the range
+  rules:
+    warmup: "2 séries légères du 1er exercice lourd (50 % puis 75 %). Séances Lower : 3 min de vélo ou de marche avant."
+    effort: "Gros exercices à 1–2 RIR, dernière série à 1 RIR. Isolation : dernière série à 0–1 RIR."
+    progression: "+2 kg seulement quand toutes les séries ont atteint le haut de la fourchette. Pas de saut de palier : au développé couché, 26 kg seulement après 3 × 10 validé à 24 kg."
+    rest: "Gros exercices 3 min (squat jusqu'à 4), autres polyarticulaires 2 min 30, isolation 2 min. Un exercice à la fois, pas d'enchaînement."
+    deload: "Toutes les ~8 semaines ou si tout stagne : 2 séries au lieu de 3–4, mêmes charges."
+    stall: "2 séances sans progrès sur un exercice : vérifie sommeil, eau, collation d'avant-séance. 3 séances : -10 % sur cet exercice et remonte."
+  # Exercise fields: id (stable key), name (FR), hevy (Hevy titles, first that exists wins), sets,
+  # reps [min, max] or target (free text), rest (s), rest_note, alt ("si occupé"), per_side, key, optional,
+  # superset (same number = chained; unused since the Dec 2026 program),
+  # type/equipment/muscle (only used to create a missing custom exercise in Hevy).
+  sessions:
+    Upper A:
+      duration_min: 75
+      exercises:
+        - {id: db_bench, name: "Développé couché haltères", hevy: ["Bench Press (Dumbbell)"], sets: 3, reps: [6, 10], rest: 180, alt: "Chest press machine", key: true}
+        - {id: weighted_pullup, name: "Tractions lestées", hevy: ["Pull Up (Weighted)", "Weighted Pull Up"], sets: 3, reps: [6, 10], rest: 180, alt: "Tirage vertical", key: true}
+        - {id: seated_cable_row, name: "Rowing assis poulie", hevy: ["Seated Cable Row - V Grip (Cable)", "Seated Cable Row - Bar Grip", "Seated Row (Machine)"], sets: 3, reps: [8, 12], rest: 150, alt: "Rowing haltère un bras"}
+        - {id: db_lateral_raise, name: "Élévations latérales haltères", hevy: ["Lateral Raise (Dumbbell)"], sets: 4, reps: [12, 20], rest: 120, alt: "Élévations latérales poulie"}
+        - {id: pec_deck, name: "Pec deck", hevy: ["Butterfly (Pec Deck)"], sets: 2, reps: [10, 15], rest: 120, alt: "Écarté haltères"}
+        - {id: seated_db_curl, name: "Curl assis haltères", hevy: ["Seated Incline Curl (Dumbbell)", "Seated Bicep Curl (Dumbbell)"], sets: 3, reps: [8, 12], rest: 120, alt: "Curl barre"}
+        - {id: rope_pushdown, name: "Triceps poulie corde", hevy: ["Triceps Rope Pushdown"], sets: 3, reps: [10, 15], rest: 120, alt: "Extension triceps haltère"}
+    Lower A:
+      duration_min: 65             # ~72 with box jumps
+      exercises:
+        - {id: box_jump, name: "Box jumps", hevy: ["Box Jump"], sets: 3, target: "3 explosifs", rest: 120, alt: "Sauts verticaux", optional: true}
+        - {id: back_squat, name: "Squat barre", hevy: ["Squat (Barbell)"], sets: 3, reps: [5, 8], rest: 210, rest_note: "3–4 min", alt: "Hack squat ou presse", key: true}
+        - {id: barbell_rdl, name: "Soulevé de terre roumain barre", hevy: ["Romanian Deadlift (Barbell)"], sets: 3, reps: [6, 10], rest: 180, alt: "RDL haltères"}
+        - {id: leg_extension, name: "Leg extension", hevy: ["Leg Extension (Machine)"], sets: 2, reps: [12, 15], rest: 120, alt: "Fentes marchées"}
+        - {id: seated_calf_raise, name: "Mollets machine assis", hevy: ["Seated Calf Raise"], sets: 3, reps: [12, 20], rest: 120, alt: "Mollets debout"}
+        - {id: hanging_leg_raise, name: "Relevé de jambes suspendu", hevy: ["Hanging Leg Raise"], sets: 3, reps: [8, 15], rest: 120, alt: "Crunch au sol"}
+        - {id: db_lateral_raise, name: "Élévations latérales haltères", hevy: ["Lateral Raise (Dumbbell)"], sets: 3, reps: [12, 20], rest: 120, alt: "Élévations latérales poulie"}
+    Upper B:
+      duration_min: 75
+      exercises:
+        - {id: db_shoulder_press, name: "Shoulder press haltères assis", hevy: ["Seated Overhead Press (Dumbbell)", "Shoulder Press (Dumbbell)"], sets: 3, reps: [6, 10], rest: 180, alt: "Shoulder press machine"}
+        - {id: lat_pulldown, name: "Tirage vertical", hevy: ["Lat Pulldown (Cable)"], sets: 3, reps: [8, 12], rest: 150, alt: "Tractions"}
+        - {id: incline_db_press, name: "Développé incliné haltères", hevy: ["Incline Bench Press (Dumbbell)"], sets: 3, reps: [8, 12], rest: 150, alt: "Chest press inclinée"}
+        - {id: cable_lateral_raise, name: "Élévations latérales poulie unilatérales", hevy: ["Single Arm Lateral Raise (Cable)", "Lateral Raise (Cable)"], sets: 4, reps: [12, 20], rest: 120, rest_note: "après les 2 bras", alt: "Élévations latérales haltères", per_side: true}
+        - {id: cable_reverse_fly, name: "Reverse fly poulie", hevy: ["Rear Delt Reverse Fly (Cable)", "Reverse Fly (Cable)"], sets: 3, reps: [12, 20], rest: 120, alt: "Reverse pec deck"}
+        - {id: preacher_curl, name: "Curl pupitre", hevy: ["Preacher Curl (Machine)", "Preacher Curl (Barbell)", "Preacher Curl (Dumbbell)"], sets: 2, reps: [10, 12], rest: 120, alt: "Curl haltère incliné"}
+        - {id: overhead_triceps, name: "Extension triceps poulie au-dessus de la tête", hevy: ["Overhead Triceps Extension (Cable)", "Triceps Extension (Cable)"], sets: 2, reps: [10, 12], rest: 120, alt: "Extension haltère au-dessus de la tête"}
+    Lower B:
+      duration_min: 60             # ~70 with the finisher
+      exercises:
+        - {id: leg_press, name: "Presse à cuisses", hevy: ["Leg Press (Machine)"], sets: 3, reps: [8, 12], rest: 180, alt: "Squat goblet"}
+        - {id: bulgarian_split_squat, name: "Fentes bulgares haltères", hevy: ["Bulgarian Split Squat"], sets: 2, reps: [8, 12], rest: 150, rest_note: "après les 2 jambes", alt: "Fentes marchées", per_side: true}
+        - {id: lying_leg_curl, name: "Leg curl couché", hevy: ["Lying Leg Curl (Machine)"], sets: 3, reps: [10, 15], rest: 120, alt: "Leg curl assis"}
+        - {id: standing_calf_raise, name: "Mollets debout", hevy: ["Standing Calf Raise (Machine)", "Standing Calf Raise"], sets: 3, reps: [10, 15], rest: 120, alt: "Mollets à la presse"}
+        - {id: cable_crunch, name: "Crunch à la poulie", hevy: ["Cable Crunch"], sets: 3, reps: [10, 15], rest: 120, alt: "Crunch au sol lesté"}
+        - {id: farmers_walk, name: "Farmer walk (haltères lourds)", hevy: ["Farmers Walk"], sets: 3, target: "30–40 m", rest: 120}
+        - {id: finisher, name: "Finisher : vélo ou rameur", hevy: ["Cycling", "Rowing Machine"], sets: 1, target: "8 min : 30 s fort / 30 s facile", rest: 0, optional: true}
+
+measurements:
+  every_weeks: 2               # waist, arm, thigh, neck, Sunday morning fasted
+  photos: first_sunday_of_month

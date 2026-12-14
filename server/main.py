@@ -1,0 +1,38 @@
+"""Entry point: python -m server.main (from the repository root). Listens on 127.0.0.1 only;
+HTTPS in front is Caddy (deploy/Caddyfile), which sets X-Forwarded-For."""
+from __future__ import annotations
+
+import logging
+import os
+
+import uvicorn
+
+from core import home
+from core.main import load_env
+
+from .app import ROOT, create_app
+from .auth import PasswordFile
+from .checkins import Checkins
+from .push import Push
+from .coach import CoachClient
+from .store import WebStore
+
+
+def build():
+    load_env(ROOT / ".env")
+    store = WebStore(home.db_path())
+    coach = CoachClient()
+    push = Push(store, home.data_dir() / "vapid_private.pem")
+    checkins = Checkins(store, coach, push) if os.environ.get("WEB_CHECKINS", "on") != "off" else None
+    return create_app(store, PasswordFile(home.data_dir() / "web_auth.json"), coach, push=push, checkins=checkins)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    port = int(os.environ.get("WEB_PORT", "8710"))
+    uvicorn.run(build(), host="127.0.0.1", port=port, proxy_headers=True, forwarded_allow_ips="127.0.0.1",
+                access_log=False)
+
+
+if __name__ == "__main__":
+    main()

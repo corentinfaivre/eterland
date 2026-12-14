@@ -1,0 +1,36 @@
+# Top-up foods "on hand". Values = typical averages: replace them with your product labels.
+- name: noix de cajou
+  aliases: [cajou, noix]
+  kcal_per_100g: 580
+  protein_per_100g: 18
+  max_portion_g: 60
+- name: comté
+  aliases: [fromage, emmental]
+  kcal_per_100g: 410
+  protein_per_100g: 28
+  max_portion_g: 60
+- name: granola
+  aliases: []
+  kcal_per_100g: 450
+  protein_per_100g: 9
+  max_portion_g: 80
+- name: lait entier
+  aliases: [lait]
+  kcal_per_100g: 65
+  protein_per_100g: 3.3
+  max_portion_g: 400
+- name: skyr
+  aliases: []
+  kcal_per_100g: 63
+  protein_per_100g: 11
+  max_portion_g: 300
+- name: banane
+  aliases: []
+  kcal_per_100g: 90
+  protein_per_100g: 1.1
+  max_portion_g: 240
+- name: pain
+  aliases: [baguette]
+  kcal_per_100g: 265
+  protein_per_100g: 9
+  max_portion_g: 120

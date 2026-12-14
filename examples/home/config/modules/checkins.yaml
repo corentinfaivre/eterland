@@ -1,0 +1,13 @@
+id: checkins
+enabled: true
+description: Les 2 rendez-vous avec Coach (bilan du soir, semaine du dimanche) sur Pushover
+reminders:
+  - id: daily_review
+    at: "21:30"
+    channel: pushover_high
+    text: "📋 Bilan du soir dans Coach (2–5 min)"
+  - id: weekly_review
+    at: "19:00"
+    days: [sunday]
+    channel: pushover_high
+    text: "📈 Bilan de la semaine + planning dans Coach (~10 min)"

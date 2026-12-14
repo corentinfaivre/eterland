@@ -1,0 +1,218 @@
+"""FastAPI app: login, Coach chat (streamed), static PWA. Run: python -m server.main"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+from contextlib import asynccontextmanager
+
+from .auth import COOKIE, PasswordFile, Throttle
+from .checkins import Checkins
+from .push import Push
+from .coach import CoachClient, CoachError, session_id
+from .store import SESSION_DAYS, WebStore
+
+log = logging.getLogger("eterland.web")
+
+ROOT = Path(__file__).resolve().parent.parent
+DIST = ROOT / "app" / "dist"
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+                                "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+                                "form-action 'self'"),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Strict-Transport-Security": "max-age=31536000",
+}
+
+
+class LoginBody(BaseModel):
+    password: str = Field(min_length=1, max_length=512)
+
+
+class ChatBody(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)
+
+
+class SubscriptionKeys(BaseModel):
+    p256dh: str = Field(min_length=1, max_length=200)
+    auth: str = Field(min_length=1, max_length=100)
+
+
+class SubscriptionBody(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=1000)
+    keys: SubscriptionKeys | None = None
+
+
+def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dist: Path = DIST,
+               push: Push | None = None, checkins: Checkins | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        loop = asyncio.create_task(checkins.loop()) if checkins else None
+        yield
+        if loop:
+            loop.cancel()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    throttle = Throttle()
+    tasks: set[asyncio.Task] = set()
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        # CSRF: state-changing calls must come from our own page (cookie is also SameSite=Strict).
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            origin = request.headers.get("origin")
+            host = request.headers.get("host", "")
+            if origin is not None and origin.split("://", 1)[-1] != host:
+                return JSONResponse({"detail": "origine refusée"}, status_code=403)
+        response = await call_next(request)
+        for key, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(key, value)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def user(request: Request) -> None:
+        if not store.session_valid(request.cookies.get(COOKIE)):
+            raise HTTPException(401, "non connecté")
+
+    # ------------------------------------------------------------------ auth
+    @app.get("/api/me")
+    def me(request: Request):
+        return {"logged_in": store.session_valid(request.cookies.get(COOKIE)),
+                "configured": passwords.configured()}
+
+    @app.post("/api/login")
+    def login(body: LoginBody, request: Request, response: Response):
+        ip = request.client.host if request.client else "?"
+        wait = throttle.locked(ip)
+        if wait:
+            raise HTTPException(429, f"trop d'essais, réessaie dans {wait // 60 + 1} min")
+        if not passwords.verify(body.password):
+            throttle.fail(ip)
+            log.warning("web login failed ip=%s", ip)
+            raise HTTPException(401, "mot de passe incorrect")
+        throttle.success(ip)
+        token = store.create_session(request.headers.get("user-agent", ""))
+        response.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, secure=True,
+                            samesite="strict", path="/")
+        log.info("web login ok ip=%s", ip)
+        return {"ok": True}
+
+    @app.post("/api/logout")
+    def logout(request: Request, response: Response):
+        store.delete_session(request.cookies.get(COOKIE))
+        response.delete_cookie(COOKIE, path="/")
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ chat
+    @app.get("/api/chat/{agent}", dependencies=[Depends(user)])
+    def history(agent: str, before: int | None = None):
+        if agent not in ("coach",):
+            raise HTTPException(404)
+        return {"messages": store.messages(agent, before=before)}
+
+    @app.post("/api/chat/coach", dependencies=[Depends(user)])
+    async def send_coach(body: ChatBody):
+        sid = session_id()
+        sent = store.add_message("coach", "user", body.text, sid)
+        queue: asyncio.Queue = asyncio.Queue()
+
+        async def run() -> None:
+            # Runs to the end even if the phone drops the connection: the answer is stored either way.
+            parts: list[str] = []
+            try:
+                async for event in coach.stream(body.text, sid):
+                    if event["type"] == "delta":
+                        parts.append(event["text"])
+                    await queue.put(event)
+                text = "".join(parts).strip() or "(pas de réponse)"
+                saved = store.add_message("coach", "assistant", text, sid)
+                await queue.put({"type": "done", "id": saved["id"], "text": text, "created_at": saved["created_at"]})
+            except CoachError as exc:
+                log.warning("coach: %s", exc)
+                await queue.put({"type": "error", "text": str(exc)})
+            except Exception:  # noqa: BLE001 - never leak details to the page
+                log.exception("coach failed")
+                await queue.put({"type": "error", "text": "erreur interne"})
+
+        task = asyncio.create_task(run())
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+        async def events():
+            yield _sse({"type": "accepted", "id": sent["id"], "created_at": sent["created_at"]})
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                yield _sse(event)
+                if event["type"] in ("done", "error"):
+                    return
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"X-Accel-Buffering": "no"})
+
+    # ------------------------------------------------------------------ push
+    def need_push() -> Push:
+        if push is None:
+            raise HTTPException(503, "notifications non configurées")
+        return push
+
+    @app.get("/api/push/key", dependencies=[Depends(user)])
+    def push_key():
+        return {"key": need_push().public_key}
+
+    @app.post("/api/push/subscribe", dependencies=[Depends(user)])
+    def push_subscribe(body: SubscriptionBody, request: Request):
+        if body.keys is None:
+            raise HTTPException(422, "clés manquantes")
+        try:
+            need_push().subscribe(body.endpoint, body.keys.p256dh, body.keys.auth,
+                                  request.headers.get("user-agent", ""))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        return {"ok": True}
+
+    @app.post("/api/push/unsubscribe", dependencies=[Depends(user)])
+    def push_unsubscribe(body: SubscriptionBody):
+        need_push().unsubscribe(body.endpoint)
+        return {"ok": True}
+
+    @app.post("/api/push/test", dependencies=[Depends(user)])
+    async def push_test():
+        sent = await asyncio.to_thread(need_push().notify, "Eterland", "Les notifications marchent ✅", "/#coach",
+                                       "test")
+        return {"sent": sent}
+
+    # ------------------------------------------------------------------ PWA
+    @app.get("/{path:path}", include_in_schema=False)
+    def static(path: str):
+        if path.startswith("api/"):
+            raise HTTPException(404)
+        if not dist.exists():
+            return JSONResponse({"detail": "front non construit (bun run build dans app/)"}, status_code=503)
+        target = (dist / path).resolve()
+        if path and target.is_file() and target.is_relative_to(dist.resolve()):
+            headers = {"Cache-Control": "public, max-age=31536000, immutable"} if path.startswith("assets/") \
+                else {"Cache-Control": "no-cache"}
+            if path == "sw.js":
+                headers["Service-Worker-Allowed"] = "/"
+            return FileResponse(target, headers=headers)
+        return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
+
+    return app
+
+
+def _sse(event: dict) -> str:
+    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"

@@ -1,0 +1,24 @@
+[Unit]
+Description=Eterland Réglages (Claude Code + Telegram channel, settings only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# The bot's instructions are passed with --append-system-prompt-file: a CLAUDE.md would not load,
+# because settings.json denies Read (Claude Code skips instruction files a Read deny rule covers).
+# Claude Code needs a terminal: it runs in its own tmux server (socket "reglages"), apart from any
+# other tmux session. Attach with:  tmux -L reglages attach   (detach: Ctrl-b d)
+Type=forking
+WorkingDirectory=%h/eterland/reglages
+Environment=PATH=%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin:/bin
+# No claude.ai connectors (Gmail, Drive...) in this bot: its only tools are eterland-config + Telegram
+Environment=ENABLE_CLAUDEAI_MCP_SERVERS=false
+ExecStart=/usr/bin/tmux -L reglages new-session -d -s reglages "claude --channels plugin:telegram@claude-plugins-official --append-system-prompt-file INSTRUCTIONS.md"
+ExecStop=/usr/bin/tmux -L reglages kill-server
+Restart=always
+RestartSec=30
+# A fresh conversation every day (everything that matters is in the database)
+RuntimeMaxSec=1d
+
+[Install]
+WantedBy=default.target

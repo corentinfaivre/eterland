@@ -1,0 +1,12 @@
+id: breathing
+enabled: false   # example of an optional module: turn it on with enabled: true or /on breathing
+description: Deux minutes de respiration après le déjeuner et avant le coucher
+reminders:
+  - id: breathing_lunch
+    at: lunch+15m
+    label: Respiration
+    text: "🌬️ 2 min de respiration"
+  - id: breathing_evening
+    at: bedtime-5m
+    label: Respiration
+    text: "🌬️ 2 min de respiration avant de dormir"

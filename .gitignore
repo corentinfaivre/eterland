@@ -1,0 +1,10 @@
+.env
+data/*
+!data/.gitkeep
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+app/node_modules/
+app/dist/
+reglages/INSTRUCTIONS.md

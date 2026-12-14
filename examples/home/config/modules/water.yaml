@@ -1,0 +1,36 @@
+id: water
+enabled: false   # review mode (Dec 2026): no daytime reminder, see README
+description: Eau - verres du matin et du soir ; gourde seulement pendant les journées de cours
+reminders:
+  - id: water_wake
+    at: wake+1m
+    label: 300 ml
+    text: "💧 300 ml d'eau"
+  - id: water_after_breakfast
+    at: breakfast
+    label: 300 ml fin
+    text: "💧 300 ml d'eau à la fin du petit-déj"
+  - id: water_mid_morning
+    at: "10:00"
+    only_if: [at_school]
+    channel: telegram_silent
+    text: "💧 Gourde : vise la moitié"
+  - id: water_check_noon
+    at: lunch
+    only_if: [lunch_at_iut]
+    label: Gourde vide
+    text: "💧 Gourde de 750 ml vide ? Remplis-la au CROUS"
+  - id: water_mid_afternoon
+    at: "14:30"
+    only_if: [at_school]
+    channel: telegram_silent
+    text: "💧 Gourde : vise la moitié"
+  - id: water_check_home
+    at: home_arrival
+    only_if: [long_day]
+    label: Gourde vide
+    text: "💧 Gourde vide en rentrant ? + 300 ml d'eau"
+  - id: water_last
+    at: evening
+    label: Dernière eau
+    text: "💧 Dernière eau de la journée"

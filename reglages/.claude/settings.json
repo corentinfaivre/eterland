@@ -1,0 +1,35 @@
+{
+  "model": "sonnet",
+  "enabledMcpjsonServers": [
+    "eterland-config"
+  ],
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "allow": [
+      "mcp__eterland-config__get_config",
+      "mcp__eterland-config__propose_change",
+      "mcp__eterland-config__list_changes",
+      "mcp__plugin_telegram_telegram__reply",
+      "mcp__plugin_telegram_telegram__react",
+      "mcp__plugin_telegram_telegram__edit_message",
+      "mcp__eterland-config__apply_change",
+      "mcp__eterland-config__revert_change"
+    ],
+    "deny": [
+      "Bash",
+      "Edit",
+      "Write",
+      "NotebookEdit",
+      "Read",
+      "Glob",
+      "Grep",
+      "WebFetch",
+      "WebSearch",
+      "Agent",
+      "Task",
+      "Skill",
+      "mcp__claude_ai_*",
+      "mcp__plugin_productivity_*"
+    ]
+  }
+}

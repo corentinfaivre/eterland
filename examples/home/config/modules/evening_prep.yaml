@@ -1,0 +1,9 @@
+id: evening_prep
+enabled: false   # review mode (Dec 2026): no daytime reminder, see README
+description: Préparer la journée de demain
+reminders:
+  - id: evening_prep_bag
+    at: evening
+    label: Sac prêt
+    only_if: [prep_needed]   # not planned when tomorrow has neither classes nor gym
+    text: "🎒 Pour demain : {prep_tomorrow}"

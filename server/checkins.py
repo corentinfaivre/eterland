@@ -1,0 +1,106 @@
+"""The two Coach rendez-vous, started by the web app (they used to be Hermes cron jobs delivered to
+Telegram): 21:30 evening review every day, 19:00 weekly review on Sunday.
+
+Coach runs in the day's web session, so the user's answer in the app continues the same conversation.
+The card itself is put in the chat by the MCP tool send_day_card / send_week_card; Coach's short text
+is stored after it, then one push notification is sent. Each job runs at most once per day (state
+table); after a restart it still runs if less than CATCH_UP late.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+from .coach import CoachClient, CoachError, session_id
+from .push import Push
+from .store import WebStore
+
+log = logging.getLogger("eterland.checkins")
+PARIS = ZoneInfo("Europe/Paris")
+CATCH_UP = timedelta(hours=2)
+
+
+@dataclass(frozen=True)
+class Checkin:
+    id: str
+    at: time
+    weekday: int | None      # 6 = Sunday, None = every day
+    prompt: str
+    title: str
+
+
+CHECKINS = (
+    Checkin("evening", time(21, 30), None,
+            "Fais le bilan du soir Eterland : charge le skill eterland-evening-review et suis-le.",
+            "📋 Bilan du soir"),
+    Checkin("weekly", time(19, 0), 6,
+            "Fais la revue du dimanche Eterland : charge le skill eterland-weekly-review et suis-le.",
+            "📈 Revue de la semaine"),
+)
+
+
+def due(checkin: Checkin, now: datetime, last_run: str | None) -> bool:
+    if checkin.weekday is not None and now.weekday() != checkin.weekday:
+        return False
+    start = datetime.combine(now.date(), checkin.at, tzinfo=now.tzinfo)
+    return start <= now < start + CATCH_UP and last_run != now.date().isoformat()
+
+
+class Checkins:
+    def __init__(self, store: WebStore, coach: CoachClient, push: Push | None, checkins=CHECKINS):
+        self.store = store
+        self.coach = coach
+        self.push = push
+        self.checkins = checkins
+        store.conn.execute("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT)")
+
+    def _last(self, checkin: Checkin) -> str | None:
+        row = self.store.conn.execute("SELECT value FROM state WHERE key = ?",
+                                      (f"web_checkin:{checkin.id}",)).fetchone()
+        return row[0] if row else None
+
+    def _mark(self, checkin: Checkin, day: str) -> None:
+        self.store.conn.execute("INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE "
+                                "SET value = excluded.value", (f"web_checkin:{checkin.id}", day))
+
+    async def tick(self, now: datetime | None = None) -> list[str]:
+        now = now or datetime.now(PARIS)
+        ran = []
+        for checkin in self.checkins:
+            if due(checkin, now, self._last(checkin)):
+                self._mark(checkin, now.date().isoformat())   # before running: never twice, even on a crash
+                await self.run(checkin, now)
+                ran.append(checkin.id)
+        return ran
+
+    async def run(self, checkin: Checkin, now: datetime) -> None:
+        sid = session_id(now)
+        parts: list[str] = []
+        try:
+            async for event in self.coach.stream(checkin.prompt, sid):
+                if event["type"] == "delta":
+                    parts.append(event["text"])
+        except CoachError as exc:
+            log.warning("checkin %s: %s", checkin.id, exc)
+            if self.push:
+                await asyncio.to_thread(self.push.notify, checkin.title,
+                                        "Coach n'a pas pu préparer le bilan. Ouvre l'app pour le faire.", "/#coach")
+            return
+        text = "".join(parts).strip()
+        if text:
+            self.store.add_message("coach", "assistant", text, sid)
+        log.info("checkin %s done", checkin.id)
+        if self.push:
+            body = text.splitlines()[0] if text else "Ta carte est prête."
+            await asyncio.to_thread(self.push.notify, checkin.title, body, "/#coach", checkin.id)
+
+    async def loop(self, every: float = 30.0) -> None:
+        while True:
+            try:
+                await self.tick()
+            except Exception:  # noqa: BLE001 - the loop must survive anything
+                log.exception("checkins tick failed")
+            await asyncio.sleep(every)

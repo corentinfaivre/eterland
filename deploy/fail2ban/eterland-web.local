@@ -1,0 +1,9 @@
+[eterland-web]
+enabled  = true
+backend  = auto
+logpath  = /var/log/caddy/eterland.log
+filter   = eterland-web
+port     = http,https
+maxretry = 5
+findtime = 15m
+bantime  = 1d

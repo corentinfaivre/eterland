@@ -1,0 +1,8 @@
+id: breakfast
+enabled: false   # review mode (Dec 2026): no daytime reminder, see README
+description: Petit-déj standard
+reminders:
+  - id: breakfast_standard
+    at: breakfast
+    label: Petit-déj
+    text: "🍳 Petit-déj standard : 3 œufs, 200 g skyr, 50 g granola, 1 banane"

@@ -1,0 +1,16 @@
+[Unit]
+Description=Eterland web app (PWA), 127.0.0.1:8710 behind Caddy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/eterland
+ExecStart=%h/eterland/.venv/bin/python -m server.main
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

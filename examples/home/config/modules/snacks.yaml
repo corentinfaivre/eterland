@@ -1,0 +1,12 @@
+id: snacks
+enabled: false   # review mode (Dec 2026): no daytime reminder, see README
+description: Collations (sac ou maison, puis retour)
+reminders:
+  - id: snack_bag
+    at: snack
+    label: Collation
+    text: "🥜 Collation{snack_where} : {snack_food}"
+  - id: snack_home
+    at: home_snack
+    label: Collation
+    text: "🥛 Collation : 300 ml lait + 30 g granola"
