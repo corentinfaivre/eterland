@@ -1,7 +1,7 @@
 ---
 name: eterland-evening-review
 description: Bilan du soir Eterland (21:30) - carte de la journée (repas, total, séance, poids, demain), puis enregistrement de la réponse d’Alex en une ligne.
-version: 2.4.0
+version: 2.5.0
 ---
 
 # Bilan du soir (mode bilan)
@@ -9,6 +9,16 @@ version: 2.4.0
 Alex n'a plus de rappels dans la journée. Ce bilan est le seul moment où il enregistre sa
 journée : il doit durer **2 à 5 minutes**. Comptent la nourriture, la séance, le poids et les
 habitudes du soir (posture, cou, et celles ajoutées avec le bot Réglages : liste dans `habits`). On ne parle jamais d'eau ni de créatine.
+
+## Page Life
+Ce qu'il coche dans la page Life est déjà enregistré : repas, pesée, habitudes et séance cochés
+arrivent dans les mêmes données, donc `open_questions` n'en parle plus. `data.life` ajoute :
+- `not_done` : lignes qu'il a décochées (pas faites). Cite-les en une ligne si ça compte
+  (séance, repas), sans faire la morale ;
+- `assumed_done` : lignes cochées par défaut (pré-cochage) : faites, n'en parle pas ;
+- `water`, `mood`, `energy` : seulement s'il les a remplis. Une remarque au plus, et jamais de
+  question sur l'eau ;
+- `reminders_open` : ne les cite que s'il y en a un vieux de plus de 3 jours.
 
 ## When to Use
 Tâche planifiée de 21:30, ou quand Alex demande « bilan », « on fait le point ».

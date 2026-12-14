@@ -121,7 +121,7 @@
   </section>
 
   <section class="worlds">
-    <button class="world" onclick={() => go('coach')}>
+    <button class="world" onclick={() => go('life')}>
       <span class="name">Monde Life</span>
       <span class="desc">Repas, salle, poids, habitudes. Une planète par pôle de ta vie.</span>
       <span class="go">Entrer</span>

@@ -13,6 +13,8 @@ from core.main import load_env
 from .app import ROOT, create_app
 from .auth import PasswordFile
 from .checkins import Checkins
+from .life import LifeService
+from core.db import Database
 from .push import Push
 from .coach import CoachClient
 from .store import WebStore
@@ -24,7 +26,9 @@ def build():
     coach = CoachClient()
     push = Push(store, home.data_dir() / "vapid_private.pem")
     checkins = Checkins(store, coach, push) if os.environ.get("WEB_CHECKINS", "on") != "off" else None
-    return create_app(store, PasswordFile(home.data_dir() / "web_auth.json"), coach, push=push, checkins=checkins)
+    life = LifeService(Database(home.db_path()), home.config_dir())
+    return create_app(store, PasswordFile(home.data_dir() / "web_auth.json"), coach, push=push, checkins=checkins,
+                      life=life)
 
 
 def main() -> None:

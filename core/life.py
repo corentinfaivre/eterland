@@ -1,0 +1,412 @@
+"""The Life page: one day as a planner (week, schedule, trackers, habits, reminders, coming up, food).
+
+Everything the page shows is computed here from the same data as the rest of Eterland: the day's plan
+(timetable + config), meals, weights, workouts, habits. What the page adds of its own lives in two
+tables (core/db.py): life_marks (water, mood, energy, a schedule line ticked or unticked) and
+life_reminders. The 21:30 review reads it all back through `review_block`.
+
+Pre-ticked schedule: once its time has passed, a routine line (wake-up, departure, bedtime…) counts as
+done unless it was unticked; fixed meals are already counted as eaten by default (core.review).
+Free meals, the weigh-in, the gym session and the habits are never assumed: they need a real answer.
+Pure reads/writes on the database, no network.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date, datetime, time, timedelta
+
+from . import review
+from .calendar_source import Event
+from .config import Config
+from .day_context import LUNCH_LABEL, TRANSPORT_LABEL, WAKE_EVENT_PREFIX, DayPlan, is_gym
+from .db import Database
+from .planner import build_day_plan
+from .program import Program
+from .review import FIXED_SLOTS, current_day
+
+PRECHECK_KEY = "life_precheck"
+EXAM = re.compile(r"\b(partiel|examen|exam|DS|contr[ôo]le|soutenance|oral)\b", re.IGNORECASE)  # classes worth seeing ahead
+EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]\\s?")
+MOODS = ("Lourd", "Bas", "Correct", "Bien", "Au top")
+ENERGY_LEVELS = 5
+WEEKDAYS_SHORT = ("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
+
+# Routine lines of the schedule: anchor -> label. Meals, weigh-in, gym and habits are added apart.
+ROUTINE = {
+    "wake": "Réveil",
+    "departure": "Départ",
+    "pre_gym": "Collation d'avant-séance",
+    "home_arrival": "Retour à la maison",
+    "screens_off": "Écrans coupés",
+    "bedtime": "Coucher",
+}
+
+
+# ---------------------------------------------------------------------- settings
+def precheck_on(db: Database) -> bool:
+    return db.get_state(PRECHECK_KEY) != "off"
+
+
+def set_precheck(db: Database, on: bool) -> None:
+    db.set_state(PRECHECK_KEY, "on" if on else "off")
+
+
+def water_target(program: Program) -> dict:
+    life = program.raw.get("life", {}) or {}
+    glass = int(life.get("glass_ml", 250))
+    litres = float(program.raw.get("daily", {}).get("water_l", 2.0))
+    return {"glass_ml": glass, "glasses": max(1, round(litres * 1000 / glass)), "litres": litres}
+
+
+# ---------------------------------------------------------------------- schedule
+def _when(day: date, at: time, now: datetime) -> str:
+    """past | later, from the current day (until 04:00 the evening before is still "today")."""
+    today = current_day(now)
+    if day < today:
+        return "past"
+    if day > today:
+        return "later"
+    if today != now.date():   # after midnight: the whole of that day is behind
+        return "past"
+    return "past" if at <= now.time() else "later"
+
+
+def _entry(entry_id: str, at: time, label: str, kind: str, **extra) -> dict:
+    return {"id": entry_id, "time": f"{at:%H:%M}", "label": label, "kind": kind, "sub": "", **extra}
+
+
+def _routine_sub(anchor: str, plan: DayPlan) -> str:
+    if anchor == "departure":
+        parts = [TRANSPORT_LABEL.get(plan.transport_in or "", "").split(" ", 1)[-1]]
+        if plan.departure_from_gym:
+            parts.append("vers la salle")
+        return " · ".join(p for p in parts if p)
+    if anchor == "pre_gym":
+        return plan.context.get("pre_gym_food", "")
+    if anchor == "home_arrival" and plan.transport_out:
+        return TRANSPORT_LABEL[plan.transport_out].split(" ", 1)[-1]
+    return ""
+
+
+def schedule(db: Database, config: Config, program: Program, day: date, now: datetime,
+             plan: DayPlan | None = None) -> list[dict]:
+    """The day's lines, sorted by time. Each has a `state`:
+    done (said or logged) · assumed (counted as done by default) · off (said not done) ·
+    open (its time has passed, nothing said) · later (not yet) · info (a class: nothing to tick)."""
+    plan = plan or build_day_plan(db, config, day)
+    a = plan.anchors
+    iso = day.isoformat()
+    marks = {k: v for (_, k), v in db.life_marks(iso).items()}
+    precheck = precheck_on(db)
+    entries: list[dict] = []
+
+    # Routine
+    for anchor, label in ROUTINE.items():
+        if anchor not in a or (anchor == "home_arrival" and plan.day_type != "school"):
+            continue
+        e = _entry(anchor, a[anchor], label, "routine", sub=_routine_sub(anchor, plan))
+        mark = marks.get(f"check:{anchor}")
+        when = _when(day, a[anchor], now)
+        e["state"] = ("done" if mark == "1" else "off" if mark == "0"
+                      else "assumed" if when == "past" and precheck else "open" if when == "past" else "later")
+        entries.append(e)
+
+    # Weigh-in
+    if "weigh_in" in a:
+        weight = db.weights_between(iso, iso)
+        e = _entry("weigh_in", a["weigh_in"], "Pesée", "weight",
+                   sub=f"{weight[0]['kg']:.1f} kg".replace(".", ",") if weight else "")
+        e["state"] = "done" if weight else "open" if _when(day, a["weigh_in"], now) == "past" else "later"
+        entries.append(e)
+
+    # Meals
+    fixed = review.fixed_meals_status(db, config, program, day, now)
+    logged = [dict(m) for m in db.meals_for_date(iso)]
+    for slot, meal in program.meals.items():
+        if slot not in a:
+            continue
+        rows = [m for m in logged if m["slot"] == slot]
+        where = ""
+        if slot == "lunch" and plan.lunch:
+            where = LUNCH_LABEL[plan.lunch]
+        elif slot == "snack" and plan.context.get("snack_where"):
+            where = "dans le sac"
+        if rows:
+            sub = " + ".join(m["description"] for m in rows)
+        elif slot in FIXED_SLOTS:
+            sub = (plan.context.get("snack_food") if slot == "snack" else meal.content) or ""
+        else:
+            sub = where
+        e = _entry(f"meal:{slot}", a[slot], meal.label, "meal", slot=slot, sub=sub,
+                   fixed=slot in FIXED_SLOTS, where=where)
+        if slot in fixed:
+            e["state"] = {"logged": "done", "assumed": "assumed", "skipped": "off", "later": "later"}[fixed[slot]]
+        else:
+            e["state"] = "done" if rows else "open" if _when(day, a[slot], now) == "past" else "later"
+        entries.append(e)
+
+    # Gym session
+    if "gym_start" in a:
+        workouts = db.workouts_between(iso, iso)
+        name = plan.context.get("gym_session", "").strip(" ()")
+        e = _entry("gym", a["gym_start"], "Salle", "gym", session=name,
+                   sub=" · ".join(p for p in (name, f"jusqu'à {a['gym_end']:%H:%M}" if "gym_end" in a else "") if p))
+        mark = marks.get("check:gym")
+        when = _when(day, a.get("gym_end", a["gym_start"]), now)
+        e["state"] = ("done" if workouts or mark == "1" else "off" if mark == "0"
+                      else "open" if when == "past" else "later")
+        e["logged"] = bool(workouts)
+        entries.append(e)
+
+    # Habits, in the evening
+    evening = a.get("evening", time(21, 0))
+    for h in review.habits_for_day(db, program, day):
+        if not h["planned"]:
+            continue
+        e = _entry(f"habit:{h['id']}", evening, h["label"], "habit", habit=h["id"], sub=h["detail"])
+        e["state"] = ("done" if h["done"] else "off" if h["done"] is False
+                      else "open" if _when(day, evening, now) == "past" else "later")
+        entries.append(e)
+
+    # Classes (ENT timetable): shown in the flow of the day, nothing to tick
+    for c in plan.classes:
+        start, end = c.start.time(), c.end.time()
+        entries.append(_entry(f"class:{c.uid}", start, c.title, "class", end=f"{end:%H:%M}",
+                              sub=c.location, state="past" if _when(day, end, now) == "past" else "info"))
+
+    order = {"class": 0, "routine": 1, "weight": 2, "meal": 3, "gym": 4, "habit": 5}
+    entries.sort(key=lambda e: (e["time"], order[e["kind"]]))
+    return entries
+
+
+def progress(entries: list[dict]) -> dict:
+    counted = [e for e in entries if e["kind"] != "class"]
+    done = sum(e["state"] in ("done", "assumed") for e in counted)
+    return {"done": done, "total": len(counted)}
+
+
+# ---------------------------------------------------------------------- the page
+def week(db: Database, config: Config, program: Program, day: date, now: datetime) -> list[dict]:
+    """Monday to Sunday around `day`, with each day's ticked share (future days: none)."""
+    monday = day - timedelta(days=day.weekday())
+    today = current_day(now)
+    out = []
+    for offset in range(7):
+        d = monday + timedelta(days=offset)
+        p = progress(schedule(db, config, program, d, now)) if d <= today else None
+        out.append({"date": d.isoformat(), "weekday": WEEKDAYS_SHORT[d.weekday()], "day": d.day,
+                    "today": d == today, "progress": p})
+    return out
+
+
+def _event(e: Event, now: datetime) -> dict:
+    return {"date": e.start.date().isoformat(), "time": None if e.all_day else f"{e.start:%H:%M}",
+            "title": e.title, "location": e.location}
+
+
+def coming_up(db: Database, config: Config, day: date, now: datetime, days: int = 7, limit: int = 6) -> list[dict]:
+    """Appointments of the coming days, gym sessions and exams included (not the ordinary classes, not the
+    alarm events)."""
+    school = config.settings.calendars.school_calendar
+    start = max(day, current_day(now))
+    out = []
+    for e in db.events_from(start, start + timedelta(days=days)):
+        if (e.calendar == school and not EXAM.search(e.title)) or e.title.startswith(WAKE_EVENT_PREFIX):
+            continue
+        if e.start.date() == current_day(now) and not e.all_day and e.end.replace(tzinfo=None) <= now.replace(tzinfo=None):
+            continue
+        item = _event(e, now)
+        item["kind"] = "gym" if is_gym(e, config) else "exam" if e.calendar == school else "event"
+        out.append(item)
+    return out[:limit]
+
+
+def tomorrow_line(db: Database, config: Config, day: date) -> dict:
+    plan = build_day_plan(db, config, day + timedelta(days=1))
+    d = review.describe_plan(plan)
+    parts = []
+    if d.get("classes"):
+        parts.append(f"cours {d['classes']}")
+    if d.get("departure"):
+        parts.append(f"départ {d['departure']}")
+    if d.get("gym"):
+        parts.append(f"salle {d['gym']}")
+    if d.get("wake"):
+        parts.insert(0, f"réveil {d['wake']}")
+    text = EMOJI.sub("", " · ".join(parts))   # the Telegram texts carry emoji; the page draws its own marks
+    return {"date": d["date"], "text": text, "known": plan.calendar_known}
+
+
+def nutrition(db: Database, config: Config, program: Program, day: date, now: datetime) -> dict:
+    s = review.meals_summary(db, config, program, day, now)
+    daily = program.raw["daily"]
+    raw_meals = program.raw.get("meals", {})
+    fat = carbs = 0.0
+    unknown = 0
+    for m in s["logged"]:
+        row = db.meal(m["id"]) if m["id"] else None
+        f = row["fat_g"] if row is not None else raw_meals.get(m["slot"], {}).get("fat_g")
+        c = row["carbs_g"] if row is not None else raw_meals.get(m["slot"], {}).get("carbs_g")
+        if f is None or c is None:
+            unknown += 1
+        fat += f or 0
+        carbs += c or 0
+    kcal_mid = sum(daily["kcal"]) / 2
+    protein_mid = sum(daily["protein_g"]) / 2
+    fat_target = daily.get("fat_g", [round(kcal_mid * 0.25 / 9)] * 2)
+    carbs_target = daily.get("carbs_g") or [round((kcal_mid - protein_mid * 4 - sum(fat_target) / 2 * 9) / 4)] * 2
+    return {
+        "kcal": [round(k) for k in s["kcal_total"]], "kcal_target": daily["kcal"],
+        "protein_g": round(s["protein_total_g"]), "protein_target": daily["protein_g"],
+        "fat_g": round(fat), "fat_target": fat_target,
+        "carbs_g": round(carbs), "carbs_target": carbs_target,
+        "macros_partial": unknown > 0, "meals_counted": len(s["logged"]),
+    }
+
+
+def meals_tracker(db: Database, config: Config, program: Program, day: date, now: datetime,
+                  entries: list[dict]) -> list[dict]:
+    by_slot = {e["slot"]: e for e in entries if e["kind"] == "meal"}
+    logged = [dict(m) for m in db.meals_for_date(day.isoformat())]
+    out = []
+    for slot, meal in program.meals.items():
+        e = by_slot.get(slot)
+        rows = [m for m in logged if m["slot"] == slot]
+        out.append({"slot": slot, "label": meal.label, "time": e["time"] if e else None,
+                    "planned": e is not None, "fixed": slot in FIXED_SLOTS,
+                    "state": e["state"] if e else ("done" if rows else "none"),
+                    "kcal": [sum(m["kcal_low"] for m in rows), sum(m["kcal_high"] for m in rows)] if rows else None,
+                    "target_kcal": meal.kcal, "standard": meal.content,
+                    "items": [{"id": m["id"], "description": m["description"], "kcal": [m["kcal_low"], m["kcal_high"]],
+                               "protein_g": m["protein_g"], "source": m["source"]} for m in rows]})
+    extras = [m for m in logged if m["slot"] not in program.meals]
+    if extras:
+        out.append({"slot": "extra", "label": "En plus", "time": None, "planned": False, "fixed": False,
+                    "state": "done", "kcal": [sum(m["kcal_low"] for m in extras), sum(m["kcal_high"] for m in extras)],
+                    "target_kcal": 0, "standard": "",
+                    "items": [{"id": m["id"], "description": m["description"], "kcal": [m["kcal_low"], m["kcal_high"]],
+                               "protein_g": m["protein_g"], "source": m["source"]} for m in extras]})
+    return out
+
+
+def habits_card(db: Database, program: Program, day: date) -> list[dict]:
+    monday = day - timedelta(days=day.weekday())
+    week_counts = {h["id"]: h for h in review.habits_week(db, program, monday, monday + timedelta(days=6))}
+    return [{**h, "week_done": week_counts[h["id"]]["done"], "week_target": week_counts[h["id"]]["target"]}
+            for h in review.habits_for_day(db, program, day)]
+
+
+def reminders(db: Database, now: datetime) -> list[dict]:
+    since = datetime.combine(current_day(now), review.DAY_ROLLOVER, tzinfo=now.tzinfo).isoformat()
+    return [{"id": r["id"], "text": r["text"], "since": r["created_at"][:10], "done": r["done_at"] is not None}
+            for r in db.life_reminders(done_since=since)]
+
+
+def day_page(db: Database, config: Config, program: Program, day: date, now: datetime) -> dict:
+    plan = build_day_plan(db, config, day)
+    entries = schedule(db, config, program, day, now, plan)
+    marks = {k: v for (_, k), v in db.life_marks(day.isoformat()).items()}
+    water = water_target(program)
+    mood = marks.get("mood")
+    energy = marks.get("energy")
+    return {
+        "date": day.isoformat(),
+        "today": current_day(now).isoformat(),
+        "now": f"{now:%H:%M}",
+        "day_label": review.date_fr(day),
+        "day_is": review.relative_day(day, now),
+        "day_type": plan.day_type,
+        "calendar_known": plan.calendar_known,
+        "warnings": plan.warnings,
+        "precheck": precheck_on(db),
+        "week": week(db, config, program, day, now),
+        "schedule": entries,
+        "progress": progress(entries),
+        "meals": meals_tracker(db, config, program, day, now, entries),
+        "nutrition": nutrition(db, config, program, day, now),
+        "water": {**water, "count": int(marks.get("water", 0))},
+        "mood": {"value": int(mood) if mood else None, "labels": list(MOODS)},
+        "energy": {"value": int(energy) if energy else None, "max": ENERGY_LEVELS},
+        "habits": habits_card(db, program, day),
+        "reminders": reminders(db, now),
+        "coming_up": coming_up(db, config, day, now),
+        "tomorrow": tomorrow_line(db, config, day),
+        "review": review.review_status(db, day, now),
+    }
+
+
+# ---------------------------------------------------------------------- changes from the page
+class LifeError(ValueError):
+    pass
+
+
+def set_check(db: Database, config: Config, program: Program, day: date, entry_id: str, checked: bool,
+              now: datetime) -> None:
+    """Tick or untick one schedule line. Each kind writes where the rest of Eterland reads it."""
+    iso = day.isoformat()
+    kind, _, key = entry_id.partition(":")
+    if entry_id in ROUTINE or entry_id == "gym":
+        db.set_life_mark(iso, f"check:{entry_id}", "1" if checked else "0", now)
+    elif kind == "meal" and key in FIXED_SLOTS and key in program.meals:
+        review.set_fixed_meal(db, day, key, checked)
+    elif kind == "meal":
+        raise LifeError("un repas libre se coche en disant ce que tu as mangé")
+    elif kind == "habit":
+        result = review.log_habit(db, program, day, key, checked, now)
+        if "error" in result:
+            raise LifeError(result["error"])
+    elif entry_id == "weigh_in":
+        raise LifeError("la pesée se coche en donnant ton poids")
+    else:
+        raise LifeError(f"ligne inconnue : {entry_id}")
+    db.audit(now, "life", "check", f"{iso} {entry_id}={int(checked)}")
+
+
+def clear_check(db: Database, day: date, entry_id: str, now: datetime) -> None:
+    """Back to the default (pre-ticked or not) for a routine line or the gym."""
+    db.set_life_mark(day.isoformat(), f"check:{entry_id}", None, now)
+
+
+def set_water(db: Database, program: Program, day: date, count: int, now: datetime) -> int:
+    count = max(0, min(int(count), water_target(program)["glasses"] * 2))
+    db.set_life_mark(day.isoformat(), "water", str(count), now)
+    return count
+
+
+def set_level(db: Database, day: date, key: str, value: int | None, now: datetime) -> None:
+    if key not in ("mood", "energy"):
+        raise LifeError(f"inconnu : {key}")
+    top = len(MOODS) if key == "mood" else ENERGY_LEVELS
+    if value is not None and not 1 <= int(value) <= top:
+        raise LifeError(f"{key} : de 1 à {top}")
+    db.set_life_mark(day.isoformat(), key, None if value is None else str(int(value)), now)
+
+
+def log_weight(db: Database, day: date, kg: float, now: datetime) -> None:
+    if not 25 <= kg <= 350:
+        raise LifeError("poids invalide")
+    db.log_weight(day.isoformat(), round(kg, 2), now)
+    db.audit(now, "life", "log_weight", f"{day.isoformat()} {kg}")
+
+
+# ---------------------------------------------------------------------- what the 21:30 review reads
+def review_block(db: Database, config: Config, program: Program, day: date, now: datetime) -> dict:
+    """The Life page of that day, for the evening review: what was unticked (not done), what was only
+    assumed, water, mood, energy and open reminders. Lines left ticked by default are done."""
+    entries = schedule(db, config, program, day, now)
+    marks = {k: v for (_, k), v in db.life_marks(day.isoformat()).items()}
+    water = water_target(program)
+    mood = marks.get("mood")
+    energy = marks.get("energy")
+    return {
+        "precheck": precheck_on(db),
+        "done": [e["label"] for e in entries if e["state"] == "done" and e["kind"] != "class"],
+        "assumed_done": [e["label"] for e in entries if e["state"] == "assumed"],
+        "not_done": [e["label"] for e in entries if e["state"] == "off"],
+        "not_said": [e["label"] for e in entries if e["state"] == "open"],
+        "progress": progress(entries),
+        "water": {"glasses": int(marks.get("water", 0)), "target": water["glasses"], "glass_ml": water["glass_ml"]},
+        "mood": MOODS[int(mood) - 1] if mood else None,
+        "energy": f"{energy}/{ENERGY_LEVELS}" if energy else None,
+        "reminders_open": [r["text"] for r in reminders(db, now) if not r["done"]],
+    }
