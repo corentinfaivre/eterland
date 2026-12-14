@@ -1,0 +1,8 @@
+id: creatine
+enabled: false   # review mode (Dec 2026): no daytime reminder, see README
+description: Créatine 3,6 g au lever
+reminders:
+  - id: creatine_morning
+    at: wake+1m
+    label: Créatine
+    text: "💊 Créatine 3,6 g"

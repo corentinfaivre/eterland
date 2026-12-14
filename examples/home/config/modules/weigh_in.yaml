@@ -1,0 +1,9 @@
+id: weigh_in
+enabled: false   # review mode (Dec 2026): no daytime reminder, see README
+description: Pesée après petit-déj et toilettes
+reminders:
+  - id: weigh_in_daily
+    at: weigh_in
+    label: Pesée
+    expects: weight
+    text: "⚖️ Pesée (après petit-déj + toilettes). Tape ton poids, ex. 70.9"

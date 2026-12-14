@@ -1,0 +1,8 @@
+id: sleep
+enabled: true
+description: Stop écran 22h
+reminders:
+  - id: screens_off
+    at: screens_off
+    channel: pushover_high
+    text: "📵 Stop écran"

@@ -1,0 +1,98 @@
+<script>
+  import { onMount } from 'svelte';
+  import { api } from './lib/api.js';
+  import Login from './lib/Login.svelte';
+  import Backdrop from './lib/look/Backdrop.svelte';
+  import Logo from './lib/look/Logo.svelte';
+  import Icon from './lib/look/Icon.svelte';
+  import CommandPalette from './lib/look/CommandPalette.svelte';
+  import { modes, look, setMode } from './lib/theme.svelte.js';
+  import { tabs, upcoming } from './tabs.js';
+
+  let state = $state('loading'); // loading | login | app | offline
+  let configured = $state(true);
+  let current = $state(tabs.find((t) => `#${t.id}` === location.hash)?.id ?? tabs[0].id);
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  let hideInstall = $state(localStorage.getItem('hide-install') === '1');
+  let palette = $state(false);
+
+  async function check() {
+    try {
+      const me = await api.me();
+      configured = me.configured;
+      state = me.logged_in ? 'app' : 'login';
+    } catch {
+      state = 'offline';
+    }
+  }
+
+  function select(id) {
+    current = id;
+    history.replaceState(null, '', `#${id}`);
+  }
+
+  async function logout() {
+    await api.logout().catch(() => {});
+    state = 'login';
+  }
+
+  onMount(check);
+  const active = $derived(tabs.find((t) => t.id === current));
+</script>
+
+<Backdrop />
+
+{#if state === 'loading'}
+  <div class="center muted">…</div>
+{:else if state === 'offline'}
+  <div class="center">
+    <p>Serveur injoignable.</p>
+    <p class="muted small">Pas de réseau, ou le serveur est arrêté.</p>
+    <button onclick={check}>Réessayer</button>
+  </div>
+{:else if state === 'login'}
+  <Login {configured} onlogin={() => (state = 'app')} />
+{:else}
+  <div class="shell">
+    {#if ios && !standalone && !hideInstall}
+      <div class="install">
+        Pour l'installer : bouton <strong>Partager</strong> puis <strong>Sur l'écran d'accueil</strong>.
+        <button class="link" onclick={() => { hideInstall = true; localStorage.setItem('hide-install', '1'); }}>OK</button>
+      </div>
+    {/if}
+    <aside class="sidebar">
+      <div class="brand"><Logo size={26} /><span>Eterland</span></div>
+      <p class="section">Pages</p>
+      {#each tabs as tab (tab.id)}
+        <button class="nav" class:active={tab.id === current} onclick={() => select(tab.id)}>
+          <Icon name={tab.icon} />{tab.label}
+        </button>
+      {/each}
+      <p class="section">À venir</p>
+      {#each upcoming as name}<span class="nav off">{name}</span>{/each}
+      <div class="modes" role="radiogroup" aria-label="Apparence">
+        {#each modes as m}
+          <button role="radio" aria-checked={m.id === look.mode} class:on={m.id === look.mode}
+            onclick={(e) => setMode(m.id, e)}>{m.name}</button>
+        {/each}
+      </div>
+      <button class="nav search" onclick={() => (palette = true)}><Icon name="command" />Commandes<kbd>⌘K</kbd></button>
+      <button class="nav logout" onclick={logout}><Icon name="logout" />Déconnexion</button>
+    </aside>
+    <main>
+      {#key current}
+        <active.component {...active.props} go={select} oncommand={() => (palette = true)} onunauthorized={() => (state = 'login')} onlogout={logout} />
+      {/key}
+    </main>
+    <nav class="tabbar">
+      {#each tabs as tab (tab.id)}
+        <button class:active={tab.id === current} onclick={() => select(tab.id)} aria-label={tab.label}>
+          <Icon name={tab.icon} size={22} /><span>{tab.label}</span>
+        </button>
+      {/each}
+      <button onclick={() => (palette = true)} aria-label="Commandes"><Icon name="command" size={22} /><span>Plus</span></button>
+    </nav>
+    <CommandPalette bind:open={palette} go={select} />
+  </div>
+{/if}

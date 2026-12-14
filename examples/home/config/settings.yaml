@@ -1,0 +1,120 @@
+# Eterland - global settings (example: a fictional student, Alex)
+timezone: Europe/Paris
+
+# No message is sent in this window (retries falling inside it are marked missed)
+quiet_hours:
+  start: "22:35"
+  end: "06:35"
+
+# Retry policies, in minutes after the first send
+retry_policies:
+  standard: [15, 30]   # 2 retries max, then "missed" 30 min after the last one
+  none: []
+
+snooze_minutes: 10
+
+# Telegram rich messages (Bot API 10.1+: headings, tables, checklists, collapsible blocks).
+# Any refusal from Telegram falls back to plain text automatically.
+telegram:
+  rich_views: true       # /today, /demain, /agenda, /bilan, /semaine, /modules, /help
+  rich_reminders: true   # reminders and Coach prompts; set to false if notification previews look worse
+
+pushover:
+  emergency_retry_seconds: 120   # repeat every 2 min...
+  emergency_expire_seconds: 900  # ...for 15 min max
+
+# Calendars (credentials and the ENT link live in .env)
+calendars:
+  school_calendar: "Emploi du temps"    # name of the timetable calendar in iCloud
+  agent_calendar: "Eterland"            # the only calendar the agent writes to freely (phase 3)
+  gym_title_prefixes: ["Salle", "Gym"]  # an event whose title starts with one of these = a gym session
+  refresh_minutes: 30
+  days_ahead: 8
+
+# Door-to-door durations in minutes, never bus timetables (buses run every 5-20 min and vary).
+# Bus: walk, a first line to the gym stop, then a second line to school.
+commute:
+  car: {travel: 25, margin: 5}
+  bus: {travel: 35, margin: 10}   # home → school: ~30-45 min with the walk and the change
+  home_to_gym: 10
+  school_to_gym: 15               # gym ↔ school by bus
+
+# How a school day is computed from the timetable
+school_day:
+  bus_if_first_class_at_or_after: "10:00"
+  bus_if_last_class_before: "17:30"
+  lunch_window: ["11:30", "14:00"]
+  lunch_min_gap_minutes: 45
+  lunch_at_home_if_last_class_until: "13:00"
+  lunch_not_before: "12:00"           # back home at 10:35: lunch still at 12:00
+  long_lunch_gap_minutes: 120         # a gap this long: ask "CROUS or home?"
+  bag_snack_if_last_class_from: "17:00"
+  bag_snack_before_end_minutes: 90
+  afternoon_snack_at_home: "16:00"    # when back home early
+  home_snack_not_before: "18:00"
+  home_snack_skip_after: "19:30"
+  pre_gym_minutes: 90
+  tomorrow_question: "20:30"
+
+# Day type per weekday. "school" becomes "free" on a weekday without classes.
+week:
+  monday: school
+  tuesday: school
+  wednesday: school
+  thursday: school
+  friday: school
+  saturday: saturday
+  sunday: sunday
+
+# Anchors per day type. A reminder whose anchor is missing for the day is not planned that day.
+day_types:
+  school:
+    wake: "06:40"
+    breakfast: "06:50"
+    weigh_in: "07:20"
+    departure_check: "07:25"
+    departure: "07:30"
+    lunch: "12:00"
+    snack: "16:00"
+    home_arrival: "18:00"
+    dinner: "20:00"
+    evening: "21:00"
+    screens_off: "22:00"
+    bedtime: "22:30"
+  saturday:
+    wake: "06:40"
+    breakfast: "07:00"
+    weigh_in: "07:30"
+    pre_gym: "09:00"
+    gym_departure: "09:50"
+    gym_start: "10:00"
+    gym_end: "11:15"
+    snack: "11:30"
+    lunch: "14:00"
+    home_snack: "17:00"
+    dinner: "20:00"
+    evening: "21:00"
+    screens_off: "22:00"
+    bedtime: "22:30"
+  sunday:
+    wake: "06:40"
+    breakfast: "07:00"
+    weigh_in: "07:30"
+    snack: "10:30"
+    lunch: "14:00"
+    home_snack: "17:00"
+    dinner: "20:00"
+    evening: "21:00"
+    screens_off: "22:00"
+    bedtime: "22:30"
+  free:   # weekday without classes (holidays, days off)
+    wake: "06:40"
+    breakfast: "07:00"
+    weigh_in: "07:30"
+    snack: "10:30"
+    lunch: "12:30"
+    home_snack: "17:00"
+    dinner: "20:00"
+    evening: "21:00"
+    screens_off: "22:00"
+    bedtime: "22:30"

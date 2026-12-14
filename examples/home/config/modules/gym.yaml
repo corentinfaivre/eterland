@@ -1,0 +1,26 @@
+id: gym
+enabled: false   # review mode (Dec 2026): no daytime reminder, see README
+description: Salle (samedi par défaut ; sinon les événements « Salle … » de l'agenda)
+reminders:
+  - id: gym_pre_snack_alert
+    at: pre_gym
+    channel: pushover_high
+    text: "🍌 Avant-séance{gym_session} : {pre_gym_food} + 300 ml d'eau"
+  - id: gym_pre_snack
+    at: pre_gym
+    label: Avant-séance
+    text: "🍌 Avant-séance{gym_session} : {pre_gym_food} + 300 ml d'eau"
+  - id: gym_departure
+    at: gym_departure
+    channel: pushover_emergency
+    text: "🏋️ Départ salle{gym_session} ! Sac + 2e gourde"
+  - id: gym_card
+    at: gym_departure
+    channel: telegram_silent
+    expects: session
+    retry: none
+    text: "🏋️ Carte de séance{gym_session}"
+  - id: gym_done
+    at: gym_end+15m
+    label: Séance faite
+    text: "🏋️ Séance faite{gym_session} ? Envoie l'export Hevy (workouts.csv) ici, ou la photo du carnet à Coach"

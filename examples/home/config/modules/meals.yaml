@@ -1,0 +1,12 @@
+id: meals
+enabled: false   # review mode (Dec 2026): no daytime reminder, see README
+description: Repas midi et soir par photo, analysés par Coach (calories, complément si besoin)
+reminders:
+  - id: meal_lunch
+    at: lunch+15m
+    channel: coach
+    text: "🍽️ Repas{lunch_place} · 📸 Envoie-moi la photo :\n1. Vue de dessus, toute l'assiette\n2. Fourchette ou main dans le cadre\n3. Une phrase : ce que c'est + extras (pain, yaourt, dessert)\nPas de photo ? Écris les aliments + grammes (ex. 200 g riz cuit, 150 g poulet).\n→ Je te donne une fourchette de kcal et je complète si besoin."
+  - id: meal_dinner
+    at: dinner
+    channel: coach
+    text: "🍽️ Dîner · 📸 Envoie-moi la photo :\n1. Vue de dessus, toute l'assiette\n2. Fourchette ou main dans le cadre\n3. Une phrase : ce que c'est + dessert\n4. Poids en grammes si tu as pesé\nPas de photo ? Écris les aliments + grammes (ex. 200 g riz cuit, 150 g poulet).\n→ Je te donne une fourchette de kcal et je complète si besoin."

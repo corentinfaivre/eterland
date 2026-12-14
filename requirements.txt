@@ -1,0 +1,14 @@
+# Pinned to the latest stable versions checked on 2026-12-03
+python-telegram-bot[job-queue]==22.8
+PyYAML==6.0.4
+httpx==0.28.1        # highest version allowed by python-telegram-bot 22.8
+APScheduler==3.11.3
+caldav==3.7.0
+icalendar==7.3.2
+recurring-ical-events==3.8.2
+mcp==2.3.0
+# Web app (PWA), checked on 2026-12-14
+fastapi==0.168.0
+uvicorn==0.57.0
+argon2-cffi==25.1.0
+pywebpush==2.5.0

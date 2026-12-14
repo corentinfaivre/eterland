@@ -1,0 +1,13 @@
+id: posture
+enabled: false   # review mode (Dec 2026): no daytime reminder, see README
+description: Posture 5 min le soir, cou à la maison 2 soirs par semaine
+reminders:
+  - id: posture_evening
+    at: evening
+    label: Posture
+    text: "🧘 Posture 5 min : chin tucks 2×10 + wall angels 2×10"
+  - id: neck_home
+    at: evening
+    label: Cou
+    weekdays: [tue, fri]   # 2 evenings, not consecutive (change the days here)
+    text: "🦒 Cou : flexion + extension, 2 × 15–25 chacun, 2 min de repos. Disque sur le front / l'arrière du crâne, lent, jamais de rotation. +1,25–2,5 kg quand 25 reps partout"

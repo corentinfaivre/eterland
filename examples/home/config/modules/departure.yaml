@@ -1,0 +1,12 @@
+id: departure
+enabled: false   # review mode (Dec 2026): no daytime reminder, see README
+description: Checklist départ (selon l'agenda) puis alerte départ
+reminders:
+  - id: departure_checklist
+    at: departure_check
+    label: J'ai tout
+    text: "🎒 Checklist départ ({transport_in}) : gourde 750 ml pleine · collation{gym_bag}{extras}"
+  - id: departure_alert
+    at: departure
+    channel: pushover_emergency
+    text: "🚶 Départ ({transport_in}) !"

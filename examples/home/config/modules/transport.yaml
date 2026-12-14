@@ -1,0 +1,10 @@
+id: transport
+enabled: false   # review mode (Dec 2026): no daytime reminder, see README
+description: La veille d'un jour de cours, confirmer transport (aller/retour) et repas du midi
+reminders:
+  - id: tomorrow_question
+    at: tomorrow_question
+    expects: tomorrow
+    retry: none
+    label: C'est bon
+    text: "📅 Demain"

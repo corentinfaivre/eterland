@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "eterland-config": {
+      "command": "${HOME}/eterland/.venv/bin/python",
+      "args": ["-m", "mcp_config.server"],
+      "env": {"PYTHONPATH": "${HOME}/eterland"}
+    }
+  }
+}
