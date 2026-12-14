@@ -140,6 +140,24 @@ CREATE TABLE IF NOT EXISTS config_changes (
     reverted_at TEXT
 );
 
+-- Life page (core/life.py): what was ticked or set on the page that has no table of its own
+-- (water glasses, mood, energy, a schedule line unticked, the gym marked done without a log).
+CREATE TABLE IF NOT EXISTS life_marks (
+    date       TEXT NOT NULL,
+    key        TEXT NOT NULL,     -- water | mood | energy | check:<entry id>
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (date, key)
+);
+
+-- Life page reminders: small things to do, not tied to a time ("rappeler le dentiste")
+CREATE TABLE IF NOT EXISTS life_reminders (
+    id         INTEGER PRIMARY KEY,
+    text       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    done_at    TEXT
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id     INTEGER PRIMARY KEY,
     ts     TEXT NOT NULL,
@@ -161,6 +179,14 @@ class Database:
         self.conn.execute("PRAGMA busy_timeout=5000")  # core and the MCP server share the database
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Columns added after a database was created (SQLite has no ADD COLUMN IF NOT EXISTS)."""
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(meals)")}
+        for name in ("fat_g", "carbs_g"):   # macros of a meal, NULL when the estimate did not give them
+            if name not in columns:
+                self.conn.execute(f"ALTER TABLE meals ADD COLUMN {name} REAL")
 
     # ------------------------------------------------------------------ config overrides
     def config_overrides(self, file: str) -> list[sqlite3.Row]:
@@ -338,11 +364,12 @@ class Database:
 
     # ------------------------------------------------------------------ meals
     def log_meal(self, day: str, slot: str, description: str, kcal_low: int, kcal_high: int,
-                 protein_g: float, source: str, now: datetime, topup: str | None = None) -> int:
+                 protein_g: float, source: str, now: datetime, topup: str | None = None,
+                 fat_g: float | None = None, carbs_g: float | None = None) -> int:
         cursor = self.conn.execute(
-            "INSERT INTO meals (date, slot, description, kcal_low, kcal_high, protein_g, topup, source, logged_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (day, slot, description, kcal_low, kcal_high, protein_g, topup, source, now.isoformat()),
+            "INSERT INTO meals (date, slot, description, kcal_low, kcal_high, protein_g, topup, source, logged_at, "
+            "fat_g, carbs_g) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (day, slot, description, kcal_low, kcal_high, protein_g, topup, source, now.isoformat(), fat_g, carbs_g),
         )
         return cursor.lastrowid
 
@@ -381,6 +408,46 @@ class Database:
     def update_meal(self, meal_id: int, **fields) -> None:
         columns = ", ".join(f"{name} = :{name}" for name in fields)
         self.conn.execute(f"UPDATE meals SET {columns} WHERE id = :id", {**fields, "id": meal_id})
+
+    # ------------------------------------------------------------------ Life page
+    def life_marks(self, first: str, last: str | None = None) -> dict[tuple[str, str], str]:
+        rows = self.conn.execute("SELECT date, key, value FROM life_marks WHERE date BETWEEN ? AND ?",
+                                 (first, last or first)).fetchall()
+        return {(r["date"], r["key"]): r["value"] for r in rows}
+
+    def set_life_mark(self, day: str, key: str, value: str | None, now: datetime) -> None:
+        if value is None:
+            self.conn.execute("DELETE FROM life_marks WHERE date = ? AND key = ?", (day, key))
+            return
+        self.conn.execute(
+            "INSERT INTO life_marks (date, key, value, updated_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(date, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            (day, key, value, now.isoformat()))
+
+    def life_reminders(self, done_since: str | None = None) -> list[sqlite3.Row]:
+        """Open reminders, plus the ones done since `done_since` (so a tick stays visible that day)."""
+        return self.conn.execute(
+            "SELECT * FROM life_reminders WHERE done_at IS NULL OR done_at >= ? ORDER BY done_at IS NOT NULL, id",
+            (done_since or "9999",)).fetchall()
+
+    def add_life_reminder(self, text: str, now: datetime) -> int:
+        return self.conn.execute("INSERT INTO life_reminders (text, created_at) VALUES (?, ?)",
+                                 (text, now.isoformat())).lastrowid
+
+    def set_life_reminder_done(self, reminder_id: int, done: bool, now: datetime) -> bool:
+        cursor = self.conn.execute("UPDATE life_reminders SET done_at = ? WHERE id = ?",
+                                   (now.isoformat() if done else None, reminder_id))
+        return cursor.rowcount > 0
+
+    def delete_life_reminder(self, reminder_id: int) -> bool:
+        return self.conn.execute("DELETE FROM life_reminders WHERE id = ?", (reminder_id,)).rowcount > 0
+
+    def events_from(self, first: date, last: date) -> list[Event]:
+        rows = self.conn.execute("SELECT * FROM events WHERE date BETWEEN ? AND ? ORDER BY start",
+                                 (first.isoformat(), last.isoformat())).fetchall()
+        return [Event(uid=r["uid"], calendar=r["calendar"], title=r["title"],
+                      start=datetime.fromisoformat(r["start"]), end=datetime.fromisoformat(r["end"]),
+                      location=r["location"], all_day=bool(r["all_day"]), source=r["source"]) for r in rows]
 
     # ------------------------------------------------------------------ workouts
     def upsert_workout(self, workout: dict, now: datetime) -> bool:

@@ -280,7 +280,8 @@ def get_targets() -> dict:
 
 @server.tool()
 def log_meal(slot: str, description: str, kcal_low: int, kcal_high: int, protein_g: float,
-             source: str = "photo", day: str | None = None) -> dict:
+             source: str = "photo", day: str | None = None, fat_g: float | None = None,
+             carbs_g: float | None = None) -> dict:
     """Enregistre un repas estimé. slot = breakfast | lunch | snack | home_snack | dinner | extra, ou
     `auto` pour un repas d'aujourd'hui sans précision : le serveur choisit selon l'heure réelle et le
     plan du jour (midi → lunch, soir → dinner) et le dit dans `slot_inferred`. Si l'heure ne suffit pas
@@ -288,7 +289,8 @@ def log_meal(slot: str, description: str, kcal_low: int, kcal_high: int, protein
     `day` : laisse-le vide pour un repas d'aujourd'hui (date réelle du serveur). Ne le remplis que
     pour un autre jour (« hier soir »), calculé depuis `clock.today`. `logged_for.day_is` dit quel
     jour a été enregistré. Clôt le rappel du repas. Renvoie l'écart à la cible du repas et s'il faut proposer un complément
-    (suggest_topup), plus le total du jour."""
+    (suggest_topup), plus le total du jour. fat_g et carbs_g (lipides, glucides, milieu de ton estimation)
+    remplissent les macros de la page Life : donne-les toujours."""
     inferred = None
     if slot == "auto":
         if day:
@@ -303,7 +305,8 @@ def log_meal(slot: str, description: str, kcal_low: int, kcal_high: int, protein
     if not (0 <= kcal_low <= kcal_high <= 4000):
         return {"error": "fourchette de kcal invalide"}
     target_day = parse_log_day(day).isoformat()
-    meal_id = DB.log_meal(target_day, slot, description, kcal_low, kcal_high, protein_g, source, now())
+    meal_id = DB.log_meal(target_day, slot, description, kcal_low, kcal_high, protein_g, source, now(),
+                          fat_g=fat_g, carbs_g=carbs_g)
     DB.audit(now(), "coach", "log_meal", f"{slot} {kcal_low}-{kcal_high}")
     result: dict = {"meal_id": meal_id, **({"slot_inferred": inferred} if inferred else {}),
                     "logged_for": {"date": target_day, "day_is": review.relative_day(date.fromisoformat(target_day), now())}}
@@ -331,11 +334,16 @@ def slot_status(day: str, slot: str) -> dict:
 
 
 @server.tool()
-def update_meal(meal_id: int, kcal_low: int, kcal_high: int, protein_g: float, description: str | None = None) -> dict:
+def update_meal(meal_id: int, kcal_low: int, kcal_high: int, protein_g: float, description: str | None = None,
+                fat_g: float | None = None, carbs_g: float | None = None) -> dict:
     """Corrige un repas déjà enregistré (ex. après le poids réel ou une précision)."""
     fields = {"kcal_low": kcal_low, "kcal_high": kcal_high, "protein_g": protein_g}
     if description:
         fields["description"] = description
+    if fat_g is not None:
+        fields["fat_g"] = fat_g
+    if carbs_g is not None:
+        fields["carbs_g"] = carbs_g
     row = DB.meal(meal_id)
     if row is None:
         return {"error": "repas inconnu (list_meals donne les id)"}

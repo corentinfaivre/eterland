@@ -23,15 +23,35 @@ export const api = {
   login: (password) => request('POST', '/api/login', { password }),
   logout: () => request('POST', '/api/logout'),
   history: (agent, before) => request('GET', `/api/chat/${agent}${before ? `?before=${before}` : ''}`),
+  life: {
+    day: (day) => request('GET', `/api/life${day ? `?day=${day}` : ''}`),
+    check: (day, id, checked) => request('POST', '/api/life/check', { day, id, checked }),
+    water: (day, count) => request('POST', '/api/life/water', { day, count }),
+    level: (day, key, value) => request('POST', `/api/life/${key}`, { day, value }),
+    weight: (day, kg) => request('POST', '/api/life/weight', { day, kg }),
+    precheck: (day, on) => request('POST', `/api/life/precheck?day=${day}`, { on }),
+    addReminder: (day, text) => request('POST', `/api/life/reminders?day=${day}`, { text }),
+    doneReminder: (day, id, done) => request('PATCH', `/api/life/reminders/${id}?day=${day}`, { done }),
+    deleteReminder: (day, id) => request('DELETE', `/api/life/reminders/${id}?day=${day}`),
+  },
 };
 
 // POST a chat message and read the server-sent events of the answer.
-export async function sendChat(agent, text, onEvent) {
-  const response = await fetch(`/api/chat/${agent}`, {
+export function sendChat(agent, text, onEvent) {
+  return streamPost(`/api/chat/${agent}`, { text }, onEvent);
+}
+
+// A meal from the Life page (text and/or photo as a data: URL): Coach answers like in the chat.
+export function sendMeal(meal, onEvent) {
+  return streamPost('/api/life/meal', meal, onEvent);
+}
+
+async function streamPost(path, body, onEvent) {
+  const response = await fetch(path, {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify(body),
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));

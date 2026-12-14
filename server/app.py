@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 
 from .auth import COOKIE, PasswordFile, Throttle
 from .checkins import Checkins
+from .life import LifeService, life_router
 from .push import Push
 from .coach import CoachClient, CoachError, session_id
 from .store import SESSION_DAYS, WebStore
@@ -53,7 +54,8 @@ class SubscriptionBody(BaseModel):
 
 
 def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dist: Path = DIST,
-               push: Push | None = None, checkins: Checkins | None = None) -> FastAPI:
+               push: Push | None = None, checkins: Checkins | None = None,
+               life: LifeService | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         loop = asyncio.create_task(checkins.loop()) if checkins else None
@@ -122,15 +124,20 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
 
     @app.post("/api/chat/coach", dependencies=[Depends(user)])
     async def send_coach(body: ChatBody):
+        return await stream_coach(body.text, body.text, [])
+
+    async def stream_coach(prompt: str, shown: str, images: list[str]) -> StreamingResponse:
+        """Sends `prompt` (and images) to Coach in the day's session, stores `shown` as the user's message
+        and streams the answer as server-sent events. Used by the chat and by the Life page."""
         sid = session_id()
-        sent = store.add_message("coach", "user", body.text, sid)
+        sent = store.add_message("coach", "user", shown, sid)
         queue: asyncio.Queue = asyncio.Queue()
 
         async def run() -> None:
             # Runs to the end even if the phone drops the connection: the answer is stored either way.
             parts: list[str] = []
             try:
-                async for event in coach.stream(body.text, sid):
+                async for event in coach.stream(prompt, sid, images):
                     if event["type"] == "delta":
                         parts.append(event["text"])
                     await queue.put(event)
@@ -162,6 +169,10 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
 
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"X-Accel-Buffering": "no"})
+
+    # ------------------------------------------------------------------ Life page
+    if life is not None:
+        app.include_router(life_router(life, user, stream_coach))
 
     # ------------------------------------------------------------------ push
     def need_push() -> Push:

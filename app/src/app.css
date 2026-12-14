@@ -40,6 +40,8 @@
   --palette-bg: rgba(255, 255, 255, 0.92);
   --palette-shadow: 0 0 0 1px #ececec, 0 24px 60px rgba(23, 25, 28, 0.14);
   --scrim: rgba(23, 25, 28, 0.18);
+  --water: #3b82c4;
+  --class: #5b6ee1;
 }
 
 /* ---------- Papier, dark: the same page at night. Warm ink-black, never pure black or pure white;
@@ -65,6 +67,8 @@
   --palette-bg: rgba(29, 28, 25, 0.94);
   --palette-shadow: 0 0 0 1px #2c2a26, 0 30px 80px rgba(0, 0, 0, 0.5);
   --scrim: rgba(0, 0, 0, 0.45);
+  --water: #6fb2e6;
+  --class: #9aa6f5;
 }
 
 ::view-transition-old(root) { animation: none; mix-blend-mode: normal; }

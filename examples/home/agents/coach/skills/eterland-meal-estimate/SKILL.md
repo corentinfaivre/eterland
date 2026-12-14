@@ -1,7 +1,7 @@
 ---
 name: eterland-meal-estimate
 description: Estimer les calories d'un repas d’Alex (photo ou description), l'enregistrer et proposer un complément si le repas est sous la cible.
-version: 2.3.0
+version: 2.4.0
 ---
 
 # Estimation d'un repas
@@ -24,8 +24,8 @@ Alex envoie une photo d'assiette ou décrit ce qu'il mange (CROUS, maison, extra
    par la fourchette ou la main. Utilise sa phrase et les grammes s'il a pesé.
 3. Repas d'aujourd'hui : n'envoie pas `day`. Repas d'un autre jour (« hier soir ») : passe `day`,
    calculé depuis `clock.today` (jamais depuis ta propre idée de la date). Vérifie `logged_for.day_is`
-   dans la réponse. Appelle `log_meal` avec une **fourchette** (kcal_low, kcal_high), les protéines et une
-   description courte.
+   dans la réponse. Appelle `log_meal` avec une **fourchette** (kcal_low, kcal_high), les protéines, les lipides
+   (`fat_g`) et les glucides (`carbs_g`) estimés, et une description courte.
 4. Réponds en 4 lignes max :
    - les composants en une ligne (ex. « ~300 g pâtes, ~120 g poulet, sauce crème »)
    - « ≈ 750 kcal (650–850) · ~50 g protéines »
@@ -42,6 +42,12 @@ Alex envoie une photo d'assiette ou décrit ce qu'il mange (CROUS, maison, extra
 7. S'il corrige (poids réel, ingrédient oublié, « en fait j'en ai mangé deux ») : `list_meals` d'abord
    (pour les id), puis `update_meal` / `delete_meal` / `log_meal`, puis réponds avec les champs
    renvoyés par le **dernier** outil appelé. Ne refais jamais une addition toi-même.
+
+## Repas envoyé depuis la page Life
+Le message commence par « [Page Life] » et donne le slot et le jour : enregistre dans **ce** slot et
+**ce** jour (passe `day` seulement s'il n'est pas aujourd'hui), sans demander « à la place ou en plus ? »
+(c'est en plus, sauf s'il écrit « remplace »). Réponds en 2 lignes : composants, puis
+« ≈ X kcal (bas–haut) · P g protéines · L g lipides · G g glucides ». La page se met à jour seule.
 
 ## Repas en plusieurs photos ou plusieurs messages
 - Une assiette = une entrée `log_meal` dans le même slot (`dinner`…). Le total du repas est

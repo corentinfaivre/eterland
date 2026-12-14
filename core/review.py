@@ -333,7 +333,13 @@ def day_review(db: Database, config: Config, program: Program, training: Trainin
         "tomorrow": tomorrow_details(db, config, program, training, tomorrow),
         "tomorrow_wake_changed": db.day_overrides(tomorrow).get("wake"),
         "previous_day_review": previous_day_review(db, day, now),
+        "life": _life_block(db, config, program, day, now),
     }
+
+
+def _life_block(db: Database, config: Config, program: Program, day: date, now: datetime) -> dict:
+    from .life import review_block   # core.life builds on this module
+    return review_block(db, config, program, day, now)
 
 
 def previous_day_review(db: Database, day: date, now: datetime) -> dict | None:

@@ -6,9 +6,24 @@ Eterland est un tableau de bord de vie assisté par IA, open source et auto-héb
 (PC et mobile, installable sur iPhone comme PWA) servie par ton propre serveur. Chaque pôle de ta vie
 est une planète de ton système solaire : Life, Salle, Bibliothèque, Finance…
 
-> **Statut : étape 1 (mise en place).** Le code vient de LifeAgent, l'outil personnel dont Eterland
+> **Statut : étape 2 (page Life).** Le code vient de LifeAgent, l'outil personnel dont Eterland
 > est la suite : rappels, Coach (repas, salle, poids), bilan du soir, web push. Les pages Eterland
 > arrivent étape par étape.
+
+## La page Life
+
+La journée façon planner : la semaine en anneaux de progression, le planning du jour calculé depuis ton
+emploi du temps (cours de l'ENT inclus) et **déjà coché** une fois l'heure passée (tu décoches ce que tu
+n'as pas fait, désactivable), les repas avec kcal et macros, l'eau, l'humeur, l'énergie, les habitudes,
+les rappels et ce qui arrive. Un repas se note par texte ou photo : Coach l'estime et l'enregistre.
+Le bilan de 21:30 lit tout ce qui est coché.
+
+Pour l'essayer sans rien configurer (semaine fictive, mot de passe `demo`) :
+
+```
+cd app && bun install && bun run build && cd ..
+python scripts/demo_life.py --at 13:10     # http://127.0.0.1:8720/#life
+```
 
 ## Sécurité d'abord : jamais ouvert sur Internet
 
