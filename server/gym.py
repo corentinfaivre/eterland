@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from core import gym, life, overrides
 from core.review import current_day
 from core.training import load_training
-from server.life import LifeService
+from server.life import LOCK, LifeService
 
 MAX_CSV_CHARS = 8_000_000
 
@@ -107,7 +107,6 @@ def coach_prompt(service: GymService, text: str) -> str:
     return f"{head}\n{text.strip()}"
 
 
-LOCK = threading.Lock()
 
 
 def locked(func):

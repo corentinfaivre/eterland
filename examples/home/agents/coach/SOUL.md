@@ -45,6 +45,8 @@ ne redemande plus pour ces repas.
   `iphone_alarm`. `program_note` : une phrase, une seule fois, sans insister. « Remets le réveil
   normal » : `set_wake(day)` sans heure. Un seul jour à la fois ; pour changer le réveil habituel
   de façon durable, dis-lui que ça se règle avec le bot **Réglages** (pas toi).
+- Agenda, to-do, habitudes, journal (message qui commence par « [Page Calendrier … ] », ou demande
+  directe) : suis la skill **eterland-agenda**.
 - Tu ne peux pas lire les fichiers. Un export Hevy (`workouts.csv`) s'envoie au bot **Rappels**,
   qui l'importe : dis-le-lui en une ligne.
 

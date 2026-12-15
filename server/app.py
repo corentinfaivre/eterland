@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 
 from .auth import COOKIE, PasswordFile, Throttle
 from .checkins import Checkins
+from .agenda import AgendaService, agenda_router, alerts_loop
 from .gym import GymService, gym_router
 from .life import LifeService, life_router
 from .push import Push
@@ -59,11 +60,14 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
                life: LifeService | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        loop = asyncio.create_task(checkins.loop()) if checkins else None
+        loops = [asyncio.create_task(checkins.loop())] if checkins else []
+        if agenda_service is not None and push is not None:
+            loops.append(asyncio.create_task(alerts_loop(agenda_service, push)))
         yield
-        if loop:
+        for loop in loops:
             loop.cancel()
 
+    agenda_service = AgendaService(life) if life is not None else None
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     throttle = Throttle()
     tasks: set[asyncio.Task] = set()
@@ -175,6 +179,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     if life is not None:
         app.include_router(life_router(life, user, stream_coach))
         app.include_router(gym_router(GymService(life), user, stream_coach))
+        app.include_router(agenda_router(agenda_service, user, stream_coach))
 
     # ------------------------------------------------------------------ push
     def need_push() -> Push:

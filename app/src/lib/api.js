@@ -38,6 +38,36 @@ export const api = {
     doneReminder: (day, id, done) => request('PATCH', `/api/life/reminders/${id}?day=${day}`, { done }),
     deleteReminder: (day, id) => request('DELETE', `/api/life/reminders/${id}?day=${day}`),
   },
+  agenda: {
+    range: (first, last) => request('GET', `/api/agenda?first=${first}&last=${last}`),
+    overview: () => request('GET', '/api/agenda/overview'),
+    day: (day) => request('GET', `/api/agenda/day?day=${day}`),
+    sync: () => request('POST', '/api/agenda/sync'),
+    addCalendar: (body) => request('POST', '/api/agenda/calendars', body),
+    editCalendar: (id, body) => request('PATCH', `/api/agenda/calendars/${id}`, body),
+    deleteCalendar: (id) => request('DELETE', `/api/agenda/calendars/${id}`),
+    addEvent: (body) => request('POST', '/api/agenda/events', body),
+    editEvent: (id, body) => request('PATCH', `/api/agenda/events/${id}`, body),
+    deleteEvent: (id, only) => request('DELETE', `/api/agenda/events/${id}${only ? `?only=${only}` : ''}`),
+    todo: () => request('GET', '/api/agenda/todo'),
+    addTask: (body) => request('POST', '/api/agenda/tasks', body),
+    editTask: (id, body) => request('PATCH', `/api/agenda/tasks/${id}`, body),
+    deleteTask: (id) => request('DELETE', `/api/agenda/tasks/${id}`),
+    addList: (body) => request('POST', '/api/agenda/lists', body),
+    editList: (id, body) => request('PATCH', `/api/agenda/lists/${id}`, body),
+    deleteList: (id) => request('DELETE', `/api/agenda/lists/${id}`),
+    addHabit: (body) => request('POST', '/api/agenda/habits', body),
+    editHabit: (id, body) => request('PATCH', `/api/agenda/habits/${encodeURIComponent(id)}`, body),
+    deleteHabit: (id) => request('DELETE', `/api/agenda/habits/${encodeURIComponent(id)}`),
+    logHabit: (id, day, done) => request('POST', `/api/agenda/habits/${encodeURIComponent(id)}/log`, { day, done }),
+    habitStats: (id) => request('GET', `/api/agenda/habits/${encodeURIComponent(id)}/stats`),
+    journal: (day) => request('GET', `/api/agenda/journal${day ? `?day=${day}` : ''}`),
+    journalMonth: (month) => request('GET', `/api/agenda/journal/month/${month}`),
+    saveJournal: (day, body) => request('PUT', `/api/agenda/journal/${day}`, body),
+    presets: (page) => request('GET', `/api/agenda/presets/${page}`),
+    savePreset: (page, name, modules) => request('POST', `/api/agenda/presets/${page}`, { name, modules }),
+    deletePreset: (page, name) => request('DELETE', `/api/agenda/presets/${page}/${encodeURIComponent(name)}`),
+  },
   gym: {
     page: (month) => request('GET', `/api/gym${month ? `?month=${month}` : ''}`),
     catalog: () => request('GET', '/api/gym/catalog'),
@@ -70,6 +100,11 @@ export const api = {
 // A message to Coach from the Salle page (with the live session as context).
 export function sendGymCoach(text, onEvent) {
   return streamPost('/api/gym/coach', { text }, onEvent);
+}
+
+// A message to Coach from the Calendrier page (tab and day shown as context).
+export function sendAgendaCoach(text, tab, day, onEvent) {
+  return streamPost('/api/agenda/coach', { text, tab, day }, onEvent);
 }
 
 // POST a chat message and read the server-sent events of the answer.

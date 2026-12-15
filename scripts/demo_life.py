@@ -42,7 +42,7 @@ def seed(db: Database, today: date, now: datetime) -> None:
     review.start_review_mode(db, monday - timedelta(days=7))
     db.set_state("gym_rotation", json.dumps(["Upper A", "Lower A", "Upper B", "Lower B"]))
     db.set_state("gym_next_index", "1")
-    first, last = monday - timedelta(days=7), monday + timedelta(days=13)
+    first, last = monday - timedelta(days=21), monday + timedelta(days=41)
     events = []
     timetable = {0: [("08:00", "10:00", "Maths"), ("10:15", "12:15", "Algorithmique"), ("13:30", "15:30", "Anglais")],
                  1: [("09:00", "12:00", "Réseaux"), ("13:30", "17:30", "Projet tutoré")],
@@ -95,6 +95,52 @@ def seed(db: Database, today: date, now: datetime) -> None:
     db.add_life_reminder("Racheter du skyr et des œufs", now - timedelta(days=1))
     done = db.add_life_reminder("Rendre le livre à la BU", now - timedelta(days=6))
     db.set_life_reminder_done(done, True, now)
+    seed_agenda(db, today, now)
+
+
+def seed_agenda(db: Database, today: date, now: datetime) -> None:
+    """Calendrier page: two Eterland calendars, a few events (one weekly), to-dos in lists, a habit added from the
+    page with three weeks of history, journal pages."""
+    from core import agenda
+    from core.config import load_config
+    from core.program import load_program
+    import yaml
+    config = load_config(EXAMPLE_HOME / "config", db=db)
+    agenda.ensure_calendars(db, config, now)
+    agenda.ensure_lists(db, now)
+    sport = agenda.add_calendar(db, "Sport", "#15846e", now)["id"]
+    agenda.add_event(db, config, now, title="Course au parc", day=(today - timedelta(days=today.weekday() - 2)).isoformat(),
+                     start="07:15", end="08:00", calendar_id=sport, repeat="weekly", location="Parc de la Colombière")
+    agenda.add_event(db, config, now, title="Anniversaire de Léa", day=(today + timedelta(days=9)).isoformat(), all_day=True)
+    agenda.add_event(db, config, now, title="Révisions partiel", day=(today + timedelta(days=1)).isoformat(), start="17:30",
+                     end="19:30", alert_min=15)
+    agenda.add_event(db, config, now, title="Ciné avec Tom", day=(today + timedelta(days=5)).isoformat(), start="20:30",
+                     end="22:45", location="Cinéma Olympia")
+    lists = {l["name"]: l["id"] for l in agenda.lists(db)}
+    agenda.add_task(db, now, title="Payer le loyer", due_date=(today + timedelta(days=2)).isoformat(), urgent=True,
+                    list_id=lists["Perso"], repeat="monthly")
+    agenda.add_task(db, now, title="Rendre le TP de réseaux", due_date=today.isoformat(), due_time="18:00", list_id=lists["IUT"])
+    agenda.add_task(db, now, title="Lire le chapitre 4 de BD", due_date=(today - timedelta(days=1)).isoformat(), list_id=lists["IUT"])
+    agenda.add_task(db, now, title="Arroser les plantes", due_date=today.isoformat(), repeat="weekly", list_id=lists["Perso"])
+    for back, title in ((1, "Imprimer le rapport"), (2, "Mail au tuteur"), (3, "Courses"), (5, "Laverie"), (8, "Réserver le train")):
+        tid = agenda.add_task(db, now - timedelta(days=back + 1), title=title, list_id=lists["Perso"],
+                              due_date=(today - timedelta(days=back)).isoformat())["id"]
+        db.set_life_reminder_done(tid, True, at(today - timedelta(days=back), "18:00"))
+    docs = {n: yaml.safe_load((EXAMPLE_HOME / "config" / f"{n}.yaml").read_text(encoding="utf-8")) for n in ("program", "settings")}
+    key = agenda.add_habit(db, docs, load_program(EXAMPLE_HOME / "config", db=db), now - timedelta(days=24),
+                           label="Lecture 20 min", weekdays=["mon", "tue", "wed", "thu", "fri", "sun"], color="#9b5de5")["id"]
+    for back in range(1, 24):
+        d = today - timedelta(days=back)
+        if d.weekday() != 5:
+            db.set_habit(d.isoformat(), key, back % 5 != 0, at(d, "22:00"))
+    notes = {1: ("Bonne séance ce matin, j'ai enfin passé 60 kg au squat. Après-midi un peu longue en réseaux.", "60 kg au squat", 4),
+             2: ("Journée chargée, pas trop d'énergie. J'ai quand même avancé le projet.", "Le projet avance", 3),
+             3: ("Soirée avec Tom, on a refait le monde. Content d'avoir pris le temps.", "Soirée avec Tom", 5),
+             7: ("Semaine qui commence bien. Objectif : finir le TP avant jeudi.", "", 4)}
+    for back, (text, highlight, mood) in notes.items():
+        d = today - timedelta(days=back)
+        agenda.save_journal(db, at(d, "22:30"), d, text=text, highlight=highlight, mood=mood,
+                            gratitude=["Le soleil ce matin", "Un appel de ma sœur", ""] if back == 1 else None)
 
 
 def seed_gym(db: Database, today: date) -> None:
