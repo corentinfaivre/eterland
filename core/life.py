@@ -85,7 +85,7 @@ def set_water_target(db: Database, glasses: int | None, glass_ml: int | None) ->
 
 
 # ---------------------------------------------------------------------- module layout (Accueil, Life)
-LAYOUT_PAGES = ("home", "life")
+LAYOUT_PAGES = ("home", "life", "agenda")
 
 
 def layout(db: Database, page: str) -> list[dict] | None:

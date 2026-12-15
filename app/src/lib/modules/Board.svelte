@@ -50,6 +50,29 @@
     api.life.saveLayout(page, null).catch(() => {});
   }
 
+  // Saved layouts ("dispositions"): name the current choice, bring one back in a tap.
+  let presets = $state(null);
+  let presetName = $state('');
+  let presetsOpen = $state(false);
+  async function openPresets() {
+    presetsOpen = !presetsOpen;
+    if (presetsOpen && !presets) presets = (await api.agenda.presets(page).catch(() => ({ presets: [] }))).presets;
+  }
+  async function savePreset(event) {
+    event.preventDefault();
+    if (!presetName.trim()) return;
+    presets = (await api.agenda.savePreset(page, presetName.trim(), $state.snapshot(order)).catch(() => ({ presets }))).presets;
+    presetName = '';
+  }
+  function applyPreset(p) {
+    order = merge(p.modules);
+    persist();
+    presetsOpen = false;
+  }
+  async function deletePreset(p) {
+    presets = (await api.agenda.deletePreset(page, p.name).catch(() => ({ presets }))).presets;
+  }
+
   // drag and drop (pointer with a mouse; the arrows work everywhere)
   let dragging = $state(null);
   function over(event, id) {
@@ -67,6 +90,25 @@
   <div class="editbar" role="status">
     <Icon name="grid" size={16} />
     <span>Choisis les modules à afficher et leur ordre.</span>
+    <span class="presets">
+      <button class="link" aria-expanded={presetsOpen} onclick={openPresets}>Dispositions</button>
+      {#if presetsOpen}
+        <div class="pmenu" role="dialog" aria-label="Dispositions enregistrées">
+          {#each presets ?? [] as p (p.name)}
+            <div class="prow">
+              <button class="papply" onclick={() => applyPreset(p)}>{p.name}<small>{p.modules.filter((m) => !m.hidden).length} modules</small></button>
+              <button class="pdel" onclick={() => deletePreset(p)} aria-label="Supprimer {p.name}">×</button>
+            </div>
+          {:else}
+            <p class="pempty">Aucune disposition enregistrée.</p>
+          {/each}
+          <form onsubmit={savePreset}>
+            <input bind:value={presetName} placeholder="Nom (ex. Semaine de partiels)" maxlength="40" aria-label="Nom de la disposition" />
+            <button disabled={!presetName.trim()}>Enregistrer</button>
+          </form>
+        </div>
+      {/if}
+    </span>
     <button class="link" onclick={reset}>Par défaut</button>
     <button class="done" onclick={() => (editing = false)}>Terminé</button>
   </div>
@@ -116,10 +158,25 @@
   .tools button { width: 1.9rem; height: 1.9rem; border-radius: 10px; border: none; background: none; color: var(--text); display: grid; place-items: center; }
   .tools button:hover { background: var(--hover); }
   .tools button.off { color: var(--muted); }
-  .editbar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.6rem 0.7rem 0.6rem 0.9rem; border-radius: 16px;
+  .editbar { position: relative; z-index: 25; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.6rem 0.7rem 0.6rem 0.9rem; border-radius: 16px;
     background: var(--surface); font-size: 0.86rem; animation: drop 0.35s var(--ease-out) both; }
   .editbar span { flex: 1; min-width: 12rem; }
   .done { border: none; border-radius: 999px; padding: 0.4rem 1rem; background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 0.82rem; }
+  .presets { position: relative; }
+  .pmenu { position: absolute; z-index: 20; right: 0; top: calc(100% + 0.4rem); width: min(19rem, 86vw); padding: 0.5rem; border-radius: 16px; background: var(--palette-bg);
+    box-shadow: var(--palette-shadow); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); display: flex; flex-direction: column; gap: 0.2rem;
+    animation: drop 0.3s var(--ease-out) both; }
+  .prow { display: flex; align-items: center; }
+  .papply { flex: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; border: none; background: none; border-radius: 10px;
+    padding: 0.45rem 0.6rem; text-align: left; color: var(--text); font-size: 0.88rem; }
+  .papply:hover { background: var(--hover); }
+  .papply small { color: var(--muted); font-size: 0.74rem; }
+  .pdel { border: none; background: none; color: var(--muted); padding: 0 0.5rem; font-size: 1rem; }
+  .pempty { margin: 0.3rem 0.5rem; font-size: 0.8rem; color: var(--muted); }
+  .pmenu form { display: flex; gap: 0.35rem; margin-top: 0.3rem; }
+  .pmenu input { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--surface-strong); border-radius: 10px; padding: 0.4rem 0.55rem; font: inherit; font-size: 0.84rem; color: var(--text); }
+  .pmenu form button { border: none; border-radius: 10px; background: var(--accent); color: var(--accent-ink); padding: 0 0.7rem; font-size: 0.8rem; font-weight: 600; }
+  .pmenu form button:disabled { opacity: 0.4; }
   @keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
   @keyframes wobble { 30% { transform: scale(0.985); } }
   @media (prefers-reduced-motion: reduce) { .cell, .tools, .editbar { animation: none; } }

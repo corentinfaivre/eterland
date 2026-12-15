@@ -15,6 +15,7 @@
   import GymWeek from './modules/GymWeek.svelte';
   import Upcoming from './life/Upcoming.svelte';
   import AgentPanel from './agent/AgentPanel.svelte';
+  import AgendaModule from './agenda/AgendaModule.svelte';
 
   let { go, onunauthorized } = $props();
   let recent = $state([]);
@@ -24,6 +25,8 @@
   let layout = $state(undefined);
   let editing = $state(false);
   let coach = $state(false);
+  let agendaData = $state(null);
+  const loadAgenda = () => api.agenda.overview().then((d) => (agendaData = d)).catch(() => {});
 
   const MODULES = [
     { id: 'equipe', label: 'Équipe', w: 2 },
@@ -33,6 +36,14 @@
     { id: 'avenir', label: 'À venir', w: 1 },
     { id: 'activite', label: 'Activité récente', w: 2 },
     { id: 'mondes', label: 'Mondes', w: 2 },
+    { id: 'agenda-todo', label: 'To-do', w: 1 },
+    { id: 'agenda-habits', label: 'Habitudes du jour', w: 1 },
+    { id: 'agenda-journal', label: 'Journal', w: 1, hidden: true },
+    { id: 'agenda-jour', label: "Agenda du jour", w: 2, hidden: true },
+    { id: 'agenda-semaine', label: 'Charge de la semaine', w: 2, hidden: true },
+    { id: 'agenda-mois', label: 'Ce mois', w: 1, hidden: true },
+    { id: 'agenda-avenir', label: 'À venir (détaillé)', w: 2, hidden: true },
+    { id: 'agenda-stats', label: 'Constance', w: 2, hidden: true },
     { id: 'notifications', label: 'Notifications', w: 1, hidden: true },
   ];
 
@@ -67,6 +78,7 @@
     if (life.status === 'fulfilled') { day = life.value; }
     else fail(life.reason);
     try { layout = (await api.life.layout('home')).modules; } catch { layout = null; }
+    loadAgenda();
     loaded = true;
   });
 
@@ -180,6 +192,8 @@
               </div>
             </div>
           </Module>
+        {:else if id.startsWith('agenda-')}
+          {#if agendaData}<AgendaModule kind={id.slice(7)} data={agendaData} onchanged={loadAgenda} />{/if}
         {:else if id === 'notifications'}
           <Module title="Notifications" icon="bell">
             <p class="big small">{push === 'on' ? 'Actives' : push === 'unsupported' ? '—' : 'Coupées'}</p>

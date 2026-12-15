@@ -12,7 +12,7 @@
   import { renderMarkdown } from '../markdown.js';
 
   let { open = $bindable(false), agent = 'coach', name = 'Coach', context = '', send: sender = null, suggestions = [],
-    empty = '', tools = {}, page = `#${agent}`, onunauthorized } = $props();
+    empty = '', tools = {}, page = `#${agent}`, onunauthorized, ondone = null } = $props();
 
   let messages = $state([]);
   let text = $state('');
@@ -106,6 +106,7 @@
         else if (event.type === 'error') error = event.text;
         bottom();
       });
+      ondone?.();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) onunauthorized?.();
       else error = e.message;

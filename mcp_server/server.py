@@ -20,7 +20,7 @@ from core.main import load_env
 from core import home
 from core.planner import build_day_plan, calendar_known, plan_day
 from core.program import load_program, topup
-from core import consistency, overrides, review, shopping, stats
+from core import agenda, consistency, overrides, review, shopping, stats
 from core.rich import send_rich_sync
 from core.views import review_view, week_review_view
 from core.wake import set_wake as apply_wake_change
@@ -752,6 +752,137 @@ def set_day_choice(day: str, transport_in: str | None = None, transport_out: str
         plan_day(DB, CONFIG, target, now())
     DB.audit(now(), "coach", "set_day_choice", f"{day} {changes}")
     return {"ok": True, "plan": describe_tomorrow(build_day_plan(DB, CONFIG, target))}
+
+
+# ---------------------------------------------------------------------- Calendrier page (Eterland's own data)
+def _yaml_docs() -> dict:
+    import yaml
+    return {name: yaml.safe_load((home.config_dir() / f"{name}.yaml").read_text(encoding="utf-8"))
+            for name in overrides.FILES}
+
+
+def _agenda_ready() -> None:
+    agenda.ensure_calendars(DB, CONFIG, now())
+    agenda.ensure_lists(DB, now())
+
+
+def _guard(fn):
+    @functools.wraps(fn)
+    def wrapper(*a, **k):
+        try:
+            return fn(*a, **k)
+        except agenda.AgendaError as exc:
+            return {"error": str(exc)}
+    return wrapper
+
+
+@server.tool()
+@_guard
+def agenda_overview(start_day: str | None = None, days: int = 7) -> dict:
+    """Page Calendrier : événements (iCloud, ENT et calendriers Eterland, répétitions dépliées), to-do avec
+    échéance, sur une période ; plus la liste des calendriers et des listes de to-do. Les ids `l:<n>:<date>`
+    sont des événements Eterland (supprimables avec agenda_delete_event(n))."""
+    _agenda_ready()
+    first = parse_day(start_day)
+    last = first + timedelta(days=min(max(days, 1), 62) - 1)
+    return {"calendars": [{k: c[k] for k in ("id", "name", "source", "hidden", "editable")} for c in agenda.calendars(DB)],
+            "lists": agenda.lists(DB),
+            "events": [{k: e[k] for k in ("id", "title", "calendar", "date", "start", "end", "all_day", "location", "repeat")}
+                       for e in agenda.events(DB, first, last)],
+            "tasks_due": agenda.tasks(DB, now(), first=first, last=last)}
+
+
+@server.tool()
+@_guard
+def agenda_add_event(title: str, day: str, start: str | None = None, end: str | None = None,
+                     all_day: bool = False, end_day: str | None = None, calendar: str | None = None,
+                     location: str = "", notes: str = "", repeat: str = "never", alert_min: int | None = None) -> dict:
+    """Ajoute un événement dans un calendrier Eterland (par défaut « Eterland » ; jamais dans iCloud : pour iCloud,
+    create_event). repeat : never | daily | weekdays | weekly | biweekly | monthly | yearly. alert_min : rappel
+    (notification) N minutes avant. Visible tout de suite sur la page Calendrier."""
+    _agenda_ready()
+    cid = agenda.local_calendar(DB, calendar)
+    result = agenda.add_event(DB, CONFIG, now(), title=title, day=day, start=start, end=end, end_day=end_day,
+                              all_day=all_day, calendar_id=cid, location=location, notes=notes, repeat=repeat,
+                              alert_min=alert_min, actor="coach")
+    return {"ok": True, **result}
+
+
+@server.tool()
+@_guard
+def agenda_delete_event(event_id: int, only_day: str | None = None) -> dict:
+    """Supprime un événement Eterland (id numérique, voir agenda_overview). only_day = une seule date d'un
+    événement répété. Demande confirmation à l'utilisateur avant."""
+    agenda.delete_event(DB, now(), event_id, only_day, actor="coach")
+    return {"ok": True}
+
+
+@server.tool()
+@_guard
+def todo_list() -> dict:
+    """To-do (rappels) ouverts et faits récemment, avec liste, échéance, urgence, répétition ; et les stats."""
+    _agenda_ready()
+    return {"lists": agenda.lists(DB), "tasks": agenda.tasks(DB, now()), "stats": agenda.task_stats(DB, now())}
+
+
+@server.tool()
+@_guard
+def todo_add(title: str, due_date: str | None = None, due_time: str | None = None, list_name: str | None = None,
+             urgent: bool = False, repeat: str = "never", notes: str = "") -> dict:
+    """Ajoute un to-do / rappel. due_time HH:MM = notification à l'heure. list_name : une liste existante
+    (todo_list), sinon la boîte de réception."""
+    _agenda_ready()
+    list_id = None
+    if list_name:
+        match = next((l for l in agenda.lists(DB) if l["name"].lower() == list_name.lower()), None)
+        if match is None:
+            return {"error": f"liste inconnue : {list_name}", "lists": [l["name"] for l in agenda.lists(DB)]}
+        list_id = match["id"]
+    return {"ok": True, **agenda.add_task(DB, now(), title=title, notes=notes, list_id=list_id, due_date=due_date,
+                                          due_time=due_time, urgent=urgent, repeat=repeat, actor="coach")}
+
+
+@server.tool()
+@_guard
+def todo_done(task_id: int, done: bool = True) -> dict:
+    """Coche (ou décoche) un to-do. Un to-do répété crée le suivant."""
+    return agenda.set_task_done(DB, now(), task_id, done, actor="coach")
+
+
+@server.tool()
+@_guard
+def todo_delete(task_id: int) -> dict:
+    """Supprime un to-do (après accord de l'utilisateur)."""
+    agenda.delete_task(DB, now(), task_id, actor="coach")
+    return {"ok": True}
+
+
+@server.tool()
+@_guard
+def habit_add(label: str, weekdays: list[str] | None = None, per_week: int | None = None, detail: str = "") -> dict:
+    """Crée une habitude suivie (page To-do & Habits, bilan de 21:30). weekdays parmi mon..sun (défaut : tous),
+    per_week = objectif hebdo. Pour la cocher : log_habit avec l'id renvoyé."""
+    result = agenda.add_habit(DB, _yaml_docs(), PROGRAM, now(), label=label, detail=detail, weekdays=weekdays,
+                              per_week=per_week)
+    reload_if_changed()
+    return {"ok": True, **result}
+
+
+@server.tool()
+@_guard
+def journal_write(text: str | None = None, day: str | None = None, append: bool = True,
+                  highlight: str | None = None, gratitude: list[str] | None = None,
+                  mood: int | None = None, energy: int | None = None) -> dict:
+    """Écrit dans le journal du jour (= note du jour de Life). append=true ajoute à la suite du texte existant.
+    highlight = moment fort, gratitude = jusqu'à 3 choses, mood/energy de 1 à 5. N'écris que ce que
+    l'utilisateur a dit ou validé."""
+    target = parse_log_day(day)
+    if text is not None and append:
+        current = agenda.journal_day(DB, now(), target)["text"]
+        text = f"{current}\n\n{text}".strip() if current else text
+    agenda.save_journal(DB, now(), target, text, gratitude, highlight, mood, energy)
+    DB.audit(now(), "coach", "journal_write", target.isoformat())
+    return {"ok": True, "day": target.isoformat()}
 
 
 def main() -> None:

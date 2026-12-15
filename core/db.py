@@ -158,6 +158,43 @@ CREATE TABLE IF NOT EXISTS life_reminders (
     done_at    TEXT
 );
 
+-- Calendrier page (core/agenda.py). Calendars seen in iCloud/ENT get a row for their colour and visibility;
+-- "local" calendars are Eterland's own (created and deleted from the page), with their events below.
+CREATE TABLE IF NOT EXISTS agenda_calendars (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,
+    color      TEXT NOT NULL,
+    source     TEXT NOT NULL,     -- local | icloud | ent
+    hidden     INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agenda_events (
+    id          INTEGER PRIMARY KEY,
+    calendar_id INTEGER NOT NULL REFERENCES agenda_calendars(id) ON DELETE CASCADE,
+    title       TEXT NOT NULL,
+    start       TEXT NOT NULL,    -- ISO datetime (all-day: midnight)
+    end         TEXT NOT NULL,
+    all_day     INTEGER NOT NULL DEFAULT 0,
+    location    TEXT NOT NULL DEFAULT '',
+    notes       TEXT NOT NULL DEFAULT '',
+    url         TEXT NOT NULL DEFAULT '',
+    repeat      TEXT NOT NULL DEFAULT 'never',
+    skips       TEXT NOT NULL DEFAULT '[]',   -- dates of a repeating event deleted one by one
+    alert_min   INTEGER,                      -- minutes before the start, NULL = no alert
+    notified_at TEXT,                         -- start of the last occurrence notified
+    created_at  TEXT NOT NULL
+);
+
+-- To-do lists (the to-dos themselves are life_reminders rows, so the Life page shows them too)
+CREATE TABLE IF NOT EXISTS agenda_lists (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,
+    color      TEXT NOT NULL,
+    position   INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id     INTEGER PRIMARY KEY,
     ts     TEXT NOT NULL,
@@ -196,6 +233,14 @@ class Database:
             if name not in columns:
                 self.conn.execute(f"ALTER TABLE workout_sets ADD COLUMN {name} {kind}")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_workout_sets_ref ON workout_sets (exercise_ref)")
+        # Calendrier page: a Life reminder became a full to-do (list, due date and time, repeat, urgent)
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(life_reminders)")}
+        for name, kind in (("list_id", "INTEGER"), ("notes", "TEXT NOT NULL DEFAULT ''"), ("due_date", "TEXT"),
+                           ("due_time", "TEXT"), ("urgent", "INTEGER NOT NULL DEFAULT 0"),
+                           ("repeat", "TEXT NOT NULL DEFAULT 'never'"), ("notified_at", "TEXT"),
+                           ("position", "INTEGER NOT NULL DEFAULT 0")):
+            if name not in columns:
+                self.conn.execute(f"ALTER TABLE life_reminders ADD COLUMN {name} {kind}")
 
     # ------------------------------------------------------------------ config overrides
     def config_overrides(self, file: str) -> list[sqlite3.Row]:

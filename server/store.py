@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import functools
 import sqlite3
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -37,9 +39,20 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def _locked(method):
+    """One query at a time on the shared connection: requests run in a thread pool, and two threads reading
+    through one sqlite3 connection at once can get each other's rows."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self.lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 class WebStore:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.RLock()
         self.conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
@@ -47,6 +60,7 @@ class WebStore:
         self.conn.executescript(SCHEMA)
 
     # ------------------------------------------------------------------ sessions
+    @_locked
     def create_session(self, user_agent: str = "") -> str:
         """Returns the raw token (only its hash is stored)."""
         token = secrets.token_urlsafe(32)
@@ -58,6 +72,7 @@ class WebStore:
                            user_agent[:200]))
         return token
 
+    @_locked
     def session_valid(self, token: str | None) -> bool:
         if not token:
             return False
@@ -65,14 +80,17 @@ class WebStore:
                                 (_hash(token),)).fetchone()
         return bool(row) and datetime.fromisoformat(row["expires_at"]) > utcnow()
 
+    @_locked
     def delete_session(self, token: str | None) -> None:
         if token:
             self.conn.execute("DELETE FROM web_sessions WHERE token_hash = ?", (_hash(token),))
 
+    @_locked
     def delete_all_sessions(self) -> None:
         self.conn.execute("DELETE FROM web_sessions")
 
     # ------------------------------------------------------------------ chat
+    @_locked
     def add_message(self, agent: str, role: str, content: str, session_id: str = "") -> dict:
         created = utcnow().isoformat()
         cursor = self.conn.execute(
@@ -80,6 +98,7 @@ class WebStore:
             (agent, role, content, session_id, created))
         return {"id": int(cursor.lastrowid), "role": role, "content": content, "created_at": created}
 
+    @_locked
     def messages(self, agent: str, before: int | None = None, limit: int = 50) -> list[dict]:
         """Newest `limit` messages (older than `before`), returned oldest first."""
         sql = "SELECT id, role, content, session_id, created_at FROM chat_messages WHERE agent = ?"

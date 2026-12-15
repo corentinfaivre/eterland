@@ -6,7 +6,9 @@ A meal sent from the page (text and/or photo) goes to Coach, in the day's sessio
 """
 from __future__ import annotations
 
+import functools
 import re
+import threading
 from datetime import date, datetime
 from pathlib import Path
 
@@ -21,6 +23,19 @@ from core.review import current_day
 
 PHOTO = re.compile(r"^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$")
 MAX_PHOTO_CHARS = 6_000_000   # ~4.5 MB once decoded; the page sends ~1600 px JPEGs, well under
+
+
+# One request at a time on the shared SQLite connection (Life, Salle and Calendrier pages load several
+# things at once; two threads reading through one connection can get each other's rows).
+LOCK = threading.RLock()
+
+
+def locked(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        with LOCK:
+            return func(*args, **kwargs)
+    return wrapper
 
 
 class LifeService:
@@ -124,10 +139,12 @@ def life_router(service: LifeService, user, stream_coach) -> APIRouter:
         return life.day_page(service.db, service.config, service.program, day, service.now())
 
     @router.get("")
+    @locked
     def get_day(day: str | None = None):
         return page(service.day(day))
 
     @router.post("/check")
+    @locked
     def check(body: CheckBody):
         day = service.day(body.day)
         service.reload()
@@ -142,6 +159,7 @@ def life_router(service: LifeService, user, stream_coach) -> APIRouter:
         return page(day)
 
     @router.put("/water/target")
+    @locked
     def water_target(body: WaterTargetBody, day: str | None = None):
         try:
             life.set_water_target(service.db, body.glasses, body.glass_ml)
@@ -150,6 +168,7 @@ def life_router(service: LifeService, user, stream_coach) -> APIRouter:
         return page(service.day(day))
 
     @router.post("/note")
+    @locked
     def note(body: NoteBody):
         day = service.day(body.day)
         try:
@@ -159,10 +178,12 @@ def life_router(service: LifeService, user, stream_coach) -> APIRouter:
         return {"ok": True}
 
     @router.get("/layout/{name}")
+    @locked
     def get_layout(name: str):
         return {"modules": life.layout(service.db, name)}
 
     @router.put("/layout/{name}")
+    @locked
     def put_layout(name: str, body: LayoutBody):
         try:
             life.set_layout(service.db, name, body.modules)
@@ -171,6 +192,7 @@ def life_router(service: LifeService, user, stream_coach) -> APIRouter:
         return {"modules": life.layout(service.db, name)}
 
     @router.post("/water")
+    @locked
     def water(body: CountBody):
         day = service.day(body.day)
         life.set_water(service.db, service.program, day, body.count, service.now())
@@ -185,14 +207,17 @@ def life_router(service: LifeService, user, stream_coach) -> APIRouter:
         return page(day)
 
     @router.post("/mood")
+    @locked
     def mood(body: LevelBody):
         return level("mood", body)
 
     @router.post("/energy")
+    @locked
     def energy(body: LevelBody):
         return level("energy", body)
 
     @router.post("/weight")
+    @locked
     def weight(body: WeightBody):
         day = service.day(body.day)
         try:
@@ -202,22 +227,26 @@ def life_router(service: LifeService, user, stream_coach) -> APIRouter:
         return page(day)
 
     @router.post("/precheck")
+    @locked
     def precheck(body: PrecheckBody, day: str | None = None):
         life.set_precheck(service.db, body.on)
         return page(service.day(day))
 
     @router.post("/reminders")
+    @locked
     def add_reminder(body: ReminderBody, day: str | None = None):
         service.db.add_life_reminder(body.text.strip(), service.now())
         return page(service.day(day))
 
     @router.patch("/reminders/{reminder_id}")
+    @locked
     def done_reminder(reminder_id: int, body: ReminderPatch, day: str | None = None):
         if not service.db.set_life_reminder_done(reminder_id, body.done, service.now()):
             raise HTTPException(404, "rappel inconnu")
         return page(service.day(day))
 
     @router.delete("/reminders/{reminder_id}")
+    @locked
     def delete_reminder(reminder_id: int, day: str | None = None):
         if not service.db.delete_life_reminder(reminder_id):
             raise HTTPException(404, "rappel inconnu")

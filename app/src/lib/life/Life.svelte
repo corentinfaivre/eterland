@@ -18,6 +18,7 @@
   import Module from '../modules/Module.svelte';
   import GymWeek from '../modules/GymWeek.svelte';
   import Icon from '../look/Icon.svelte';
+  import AgendaModule from '../agenda/AgendaModule.svelte';
 
   let { onunauthorized, go } = $props();
   let coach = $state(false);
@@ -27,6 +28,9 @@
   let editing = $state(false);
   let newReminder = $state('');
   let vw = $state(1200);
+  let agendaData = $state(null);
+  const loadAgenda = () => api.agenda.overview().then((d) => (agendaData = d)).catch(() => {});
+  const tab = (t) => () => (location.hash = `#calendrier?t=${t}`);
 
   const MODULES = [
     { id: 'planning', label: 'Planning', w: 2 },
@@ -38,6 +42,12 @@
     { id: 'rappels', label: 'Rappels', w: 1 },
     { id: 'habitudes', label: 'Habitudes', w: 1 },
     { id: 'note', label: 'Note du jour', w: 1 },
+    { id: 'agenda-journal', label: 'Journal', w: 1 },
+    { id: 'agenda-jour', label: "Agenda du jour", w: 2, hidden: true },
+    { id: 'agenda-semaine', label: 'Charge de la semaine', w: 2, hidden: true },
+    { id: 'agenda-mois', label: 'Ce mois', w: 1, hidden: true },
+    { id: 'agenda-avenir', label: 'À venir (détaillé)', w: 2, hidden: true },
+    { id: 'agenda-stats', label: 'Constance', w: 2, hidden: true },
   ];
 
   const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
@@ -59,6 +69,7 @@
   const load = (day) => call(api.life.day(day));
   onMount(() => {
     load();
+    loadAgenda();
     const again = () => document.visibilityState === 'visible' && !sheet && !editing && load(data?.date);
     document.addEventListener('visibilitychange', again);
     return () => document.removeEventListener('visibilitychange', again);
@@ -260,7 +271,7 @@
             <Upcoming items={data.coming_up} tomorrow={data.tomorrow} today={data.today} limit={3} />
           </Module>
         {:else if id === 'rappels'}
-          <Module title="Rappels" icon="bell" count={openReminders.length ? `${openReminders.length} à faire` : ''} to="calendrier" {go} linkLabel="ouvrir le calendrier">
+          <Module title="Rappels" icon="bell" count={openReminders.length ? `${openReminders.length} à faire` : ''} to="todo" go={tab('todo')} linkLabel="ouvrir les to-do">
             <ul class="list">
               {#each openReminders.slice(0, 4) as r (r.id)}
                 <li>
@@ -277,7 +288,7 @@
             </form>
           </Module>
         {:else if id === 'habitudes'}
-          <Module title="Habitudes" icon="life" count={habitsPlanned ? `${habitsDone}/${habitsPlanned}` : ''} to="calendrier" {go} linkLabel="ouvrir le calendrier">
+          <Module title="Habitudes" icon="life" count={habitsPlanned ? `${habitsDone}/${habitsPlanned}` : ''} to="todo" go={tab('todo')} linkLabel="ouvrir les habitudes">
             <ul class="list">
               {#each data.habits as h (h.id)}
                 <li class:muted={!h.planned}>
@@ -293,8 +304,10 @@
               {/each}
             </ul>
           </Module>
+        {:else if id.startsWith('agenda-')}
+          {#if agendaData}<AgendaModule kind={id.slice(7)} data={agendaData} onchanged={loadAgenda} />{/if}
         {:else if id === 'note'}
-          <Module title="Note du jour" icon="note" count={noteState === 'saving' ? 'enregistrement…' : noteState === 'saved' ? 'enregistrée' : ''}>
+          <Module title="Note du jour" icon="note" count={noteState === 'saving' ? 'enregistrement…' : noteState === 'saved' ? 'enregistrée' : ''} to="journal" go={tab('journal')} linkLabel="ouvrir le journal">
             <textarea class="note" value={data.note} oninput={typed} rows="5" maxlength="4000"
               placeholder="Comment s'est passée ta journée ? Ce que tu retiens, ce qui t'a pesé…" aria-label="Note du jour"></textarea>
           </Module>
