@@ -6,13 +6,15 @@
   import { Tween } from 'svelte/motion';
   import { cubicOut } from 'svelte/easing';
   import { api, ApiError } from '../api.js';
-  import Ring from './Ring.svelte';
+  import Ring from '../charts/Ring.svelte';
   import Check from './Check.svelte';
   import Segmented from './Segmented.svelte';
   import Water from './Water.svelte';
   import MealSheet from './MealSheet.svelte';
+  import AgentPanel from '../agent/AgentPanel.svelte';
 
   let { onunauthorized } = $props();
+  let coach = $state(false);
   let data = $state(null);
   let error = $state('');
   let sheet = $state(null);          // the meal open in the sheet
@@ -143,6 +145,9 @@
         <span>{weekRange}</span>
         <button class="round" aria-label="Semaine suivante" onclick={() => load(shift(data.date, 7))}>›</button>
         {#if !isToday}<button class="chip" onclick={() => load()}>Aujourd'hui</button>{/if}
+        <button class="chip coach" onclick={() => (coach = true)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V15h.5A2.5 2.5 0 0 1 5 12.5z" /></svg>Coach
+        </button>
       </div>
     </header>
 
@@ -302,6 +307,9 @@
   {/if}
 </div>
 
+<AgentPanel bind:open={coach} agent="coach" name="Coach" context="Life" {onunauthorized}
+  suggestions={['Comment se passe ma journée ?', 'Il me manque combien de protéines ?', 'Que manger ce soir ?']}
+  empty="Un repas, ton poids, ta journée, une question : écris à Coach." />
 <MealSheet bind:meal={sheet} day={data?.date} onchanged={mealLogged} onfixed={fixedMeal} {onunauthorized} />
 
 <style>
@@ -312,6 +320,8 @@
   .warn { margin: 0.4rem 0 0; font-size: 0.85rem; color: #c2410c; }
 
   /* header */
+  .coach { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .coach svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; animation: enter 0.7s var(--ease-out) both; }
   h1 { margin: 0.15rem 0 0; font: 300 clamp(2.4rem, 6vw, 3.9rem)/0.95 var(--font-display); letter-spacing: -0.03em;
     font-variation-settings: 'SOFT' 100, 'opsz' 144; }

@@ -42,6 +42,14 @@
   --scrim: rgba(23, 25, 28, 0.18);
   --water: #3b82c4;
   --class: #5b6ee1;
+  /* Salle: muscle map and heat scale (weekly sets per muscle) */
+  --body-base: #ebe8e3;
+  --body-off: #f3f1ee;
+  --body-line: #ffffff;
+  --heat-1: #f8d9c4;
+  --heat-2: #f2a979;
+  --heat-3: #e8590c;
+  --heat-4: #a83a0b;
 }
 
 /* ---------- Papier, dark: the same page at night. Warm ink-black, never pure black or pure white;
@@ -69,6 +77,13 @@
   --scrim: rgba(0, 0, 0, 0.45);
   --water: #6fb2e6;
   --class: #9aa6f5;
+  --body-base: #2b2925;
+  --body-off: #211f1c;
+  --body-line: #141311;
+  --heat-1: #4d3123;
+  --heat-2: #94502c;
+  --heat-3: #ec7a3c;
+  --heat-4: #ffb07a;
 }
 
 ::view-transition-old(root) { animation: none; mix-blend-mode: normal; }

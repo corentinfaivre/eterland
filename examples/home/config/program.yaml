@@ -113,6 +113,66 @@ training:
         - {id: farmers_walk, name: "Farmer walk (haltères lourds)", hevy: ["Farmers Walk"], sets: 3, target: "30–40 m", rest: 120}
         - {id: finisher, name: "Finisher : vélo ou rameur", hevy: ["Cycling", "Rowing Machine"], sets: 1, target: "8 min : 30 s fort / 30 s facile", rest: 0, optional: true}
 
+  # Other weekly frequencies, shown on the Salle page ("Planning"). Adopting one changes rotation,
+  # sessions_per_week and weekly_success (a Réglages change, revertable); sessions listed here and not
+  # above are added. Same exercise fields as sessions.
+  plans:
+    3:
+      label: "3 séances · Full body"
+      note: "Chaque muscle 2 fois par semaine sur la rotation. Séances un peu plus longues, 1 jour de repos entre deux."
+      rotation: ["Full A", "Full B", "Full C"]
+      sessions:
+        Full A:
+          duration_min: 75
+          exercises:
+            - {id: db_bench, name: "Développé couché haltères", hevy: ["Bench Press (Dumbbell)"], sets: 3, reps: [6, 10], rest: 180, alt: "Chest press machine", key: true}
+            - {id: weighted_pullup, name: "Tractions lestées", hevy: ["Pull Up (Weighted)", "Weighted Pull Up"], sets: 3, reps: [6, 10], rest: 180, alt: "Tirage vertical", key: true}
+            - {id: back_squat, name: "Squat barre", hevy: ["Squat (Barbell)"], sets: 3, reps: [5, 8], rest: 210, rest_note: "3–4 min", alt: "Hack squat ou presse", key: true}
+            - {id: db_lateral_raise, name: "Élévations latérales haltères", hevy: ["Lateral Raise (Dumbbell)"], sets: 4, reps: [12, 20], rest: 120, alt: "Élévations latérales poulie"}
+            - {id: lying_leg_curl, name: "Leg curl couché", hevy: ["Lying Leg Curl (Machine)"], sets: 2, reps: [10, 15], rest: 120, alt: "Leg curl assis"}
+            - {id: seated_db_curl, name: "Curl assis haltères", hevy: ["Seated Incline Curl (Dumbbell)", "Seated Bicep Curl (Dumbbell)"], sets: 2, reps: [8, 12], rest: 120, alt: "Curl barre"}
+            - {id: rope_pushdown, name: "Triceps poulie corde", hevy: ["Triceps Rope Pushdown"], sets: 2, reps: [10, 15], rest: 120, alt: "Extension triceps haltère"}
+        Full B:
+          duration_min: 75
+          exercises:
+            - {id: db_shoulder_press, name: "Shoulder press haltères assis", hevy: ["Seated Overhead Press (Dumbbell)", "Shoulder Press (Dumbbell)"], sets: 3, reps: [6, 10], rest: 180, alt: "Shoulder press machine"}
+            - {id: seated_cable_row, name: "Rowing assis poulie", hevy: ["Seated Cable Row - V Grip (Cable)", "Seated Cable Row - Bar Grip", "Seated Row (Machine)"], sets: 3, reps: [8, 12], rest: 150, alt: "Rowing haltère un bras"}
+            - {id: barbell_rdl, name: "Soulevé de terre roumain barre", hevy: ["Romanian Deadlift (Barbell)"], sets: 3, reps: [6, 10], rest: 180, alt: "RDL haltères"}
+            - {id: cable_lateral_raise, name: "Élévations latérales poulie", hevy: ["Lateral Raise (Cable)", "Single Arm Lateral Raise (Cable)"], sets: 4, reps: [12, 20], rest: 120, alt: "Élévations latérales haltères"}
+            - {id: leg_extension, name: "Leg extension", hevy: ["Leg Extension (Machine)"], sets: 2, reps: [12, 15], rest: 120, alt: "Fentes marchées"}
+            - {id: standing_calf_raise, name: "Mollets debout", hevy: ["Standing Calf Raise (Machine)", "Standing Calf Raise"], sets: 3, reps: [10, 15], rest: 120, alt: "Mollets à la presse"}
+            - {id: cable_crunch, name: "Crunch à la poulie", hevy: ["Cable Crunch"], sets: 3, reps: [10, 15], rest: 120, alt: "Crunch au sol lesté"}
+        Full C:
+          duration_min: 80
+          exercises:
+            - {id: incline_db_press, name: "Développé incliné haltères", hevy: ["Incline Bench Press (Dumbbell)"], sets: 3, reps: [8, 12], rest: 150, alt: "Chest press inclinée"}
+            - {id: lat_pulldown, name: "Tirage vertical", hevy: ["Lat Pulldown (Cable)"], sets: 3, reps: [8, 12], rest: 150, alt: "Tractions"}
+            - {id: leg_press, name: "Presse à cuisses", hevy: ["Leg Press (Machine)"], sets: 3, reps: [8, 12], rest: 180, alt: "Squat goblet"}
+            - {id: db_lateral_raise, name: "Élévations latérales haltères", hevy: ["Lateral Raise (Dumbbell)"], sets: 3, reps: [12, 20], rest: 120, alt: "Élévations latérales poulie"}
+            - {id: cable_reverse_fly, name: "Reverse fly poulie", hevy: ["Rear Delt Reverse Fly (Cable)", "Reverse Fly (Cable)"], sets: 3, reps: [12, 20], rest: 120, alt: "Reverse pec deck"}
+            - {id: preacher_curl, name: "Curl pupitre", hevy: ["Preacher Curl (Machine)", "Preacher Curl (Barbell)"], sets: 2, reps: [10, 12], rest: 120, alt: "Curl haltère incliné"}
+            - {id: overhead_triceps, name: "Extension triceps poulie au-dessus de la tête", hevy: ["Overhead Triceps Extension (Cable)"], sets: 2, reps: [10, 12], rest: 120, alt: "Extension haltère au-dessus de la tête"}
+            - {id: seated_calf_raise, name: "Mollets machine assis", hevy: ["Seated Calf Raise"], sets: 2, reps: [12, 20], rest: 120, alt: "Mollets debout"}
+    4:
+      label: "4 séances · Upper / Lower ×2"
+      note: "Le programme actuel : haut et bas alternent, chaque muscle 2 fois par semaine."
+      rotation: ["Upper A", "Lower A", "Upper B", "Lower B"]
+    5:
+      label: "5 séances · Upper / Lower + Épaules & bras"
+      note: "Les 4 séances actuelles plus une 5e plus courte pour les épaules et les bras, les points à rattraper."
+      rotation: ["Upper A", "Lower A", "Upper B", "Lower B", "Épaules & bras"]
+      sessions:
+        Épaules & bras:
+          duration_min: 55
+          exercises:
+            - {id: db_lateral_raise, name: "Élévations latérales haltères", hevy: ["Lateral Raise (Dumbbell)"], sets: 4, reps: [12, 20], rest: 120, alt: "Élévations latérales poulie"}
+            - {id: machine_shoulder_press, name: "Shoulder press machine", hevy: ["Seated Shoulder Press (Machine)", "Shoulder Press (Machine)"], sets: 3, reps: [8, 12], rest: 150, alt: "Shoulder press haltères"}
+            - {id: cable_reverse_fly, name: "Reverse fly poulie", hevy: ["Reverse Fly Single Arm (Cable)", "Rear Delt Reverse Fly (Cable)"], sets: 3, reps: [12, 20], rest: 120, alt: "Reverse pec deck"}
+            - {id: seated_db_curl, name: "Curl assis haltères", hevy: ["Seated Incline Curl (Dumbbell)"], sets: 3, reps: [8, 12], rest: 120, alt: "Curl barre"}
+            - {id: rope_pushdown, name: "Triceps poulie corde", hevy: ["Triceps Rope Pushdown"], sets: 3, reps: [10, 15], rest: 120, alt: "Extension triceps haltère"}
+            - {id: hammer_curl, name: "Curl marteau", hevy: ["Hammer Curl (Dumbbell)", "Hammer Curl (Cable)"], sets: 2, reps: [10, 12], rest: 90, alt: "Curl marteau poulie"}
+            - {id: overhead_triceps, name: "Extension triceps poulie au-dessus de la tête", hevy: ["Overhead Triceps Extension (Cable)"], sets: 2, reps: [10, 12], rest: 120, alt: "Extension haltère au-dessus de la tête"}
+
 measurements:
   every_weeks: 2               # waist, arm, thigh, neck, Sunday morning fasted
   photos: first_sunday_of_month

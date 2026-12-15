@@ -187,6 +187,15 @@ class Database:
         for name in ("fat_g", "carbs_g"):   # macros of a meal, NULL when the estimate did not give them
             if name not in columns:
                 self.conn.execute(f"ALTER TABLE meals ADD COLUMN {name} REAL")
+        # Salle page: the workout note, and per exercise its catalog id, superset group and note
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(workouts)")}
+        if "note" not in columns:
+            self.conn.execute("ALTER TABLE workouts ADD COLUMN note TEXT")
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(workout_sets)")}
+        for name, kind in (("exercise_ref", "TEXT"), ("superset", "INTEGER"), ("exercise_note", "TEXT")):
+            if name not in columns:
+                self.conn.execute(f"ALTER TABLE workout_sets ADD COLUMN {name} {kind}")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_workout_sets_ref ON workout_sets (exercise_ref)")
 
     # ------------------------------------------------------------------ config overrides
     def config_overrides(self, file: str) -> list[sqlite3.Row]:
@@ -470,21 +479,24 @@ class Database:
             if twin:
                 self.conn.execute("DELETE FROM workouts WHERE id = ?", (twin["id"],))
             self.conn.execute(
-                "INSERT INTO workouts (id, date, title, session, start, end, routine_id, source, updated_at, logged_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET date = excluded.date, "
+                "INSERT INTO workouts (id, date, title, session, start, end, routine_id, source, updated_at, logged_at, note) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET date = excluded.date, "
                 "title = excluded.title, session = excluded.session, start = excluded.start, end = excluded.end, "
-                "routine_id = excluded.routine_id, updated_at = excluded.updated_at",
+                "routine_id = excluded.routine_id, updated_at = excluded.updated_at, note = excluded.note",
                 (workout["id"], start.date().isoformat(), workout.get("title") or "Séance", workout.get("session"),
                  start.isoformat(), workout["end"].isoformat() if workout.get("end") else None,
-                 workout.get("routine_id"), workout["source"], workout.get("updated_at"), now.isoformat()))
+                 workout.get("routine_id"), workout["source"], workout.get("updated_at"), now.isoformat(),
+                 workout.get("note") or None))
             self.conn.execute("DELETE FROM workout_sets WHERE workout_id = ?", (workout["id"],))
             for e_idx, exercise in enumerate(workout["exercises"]):
                 for s_idx, st in enumerate(exercise["sets"]):
                     self.conn.execute(
                         "INSERT INTO workout_sets (workout_id, exercise_idx, exercise, exercise_key, set_idx, set_type, "
-                        "weight_kg, reps, distance_m, duration_s, rpe) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "weight_kg, reps, distance_m, duration_s, rpe, exercise_ref, superset, exercise_note) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (workout["id"], e_idx, exercise["title"], exercise.get("key"), s_idx, st.get("type") or "normal",
-                         st.get("weight_kg"), st.get("reps"), st.get("distance_m"), st.get("duration_s"), st.get("rpe")))
+                         st.get("weight_kg"), st.get("reps"), st.get("distance_m"), st.get("duration_s"), st.get("rpe"),
+                         exercise.get("ref"), exercise.get("superset"), exercise.get("note") or None))
         return new
 
     def delete_workout(self, workout_id: str) -> bool:

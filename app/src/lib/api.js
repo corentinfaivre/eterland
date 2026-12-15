@@ -34,7 +34,39 @@ export const api = {
     doneReminder: (day, id, done) => request('PATCH', `/api/life/reminders/${id}?day=${day}`, { done }),
     deleteReminder: (day, id) => request('DELETE', `/api/life/reminders/${id}?day=${day}`),
   },
+  gym: {
+    page: (month) => request('GET', `/api/gym${month ? `?month=${month}` : ''}`),
+    catalog: () => request('GET', '/api/gym/catalog'),
+    addExercise: (body) => request('POST', '/api/gym/catalog', body),
+    exercise: (ref) => request('GET', `/api/gym/exercises/${encodeURIComponent(ref)}`),
+    info: (refs) => request('GET', `/api/gym/info?refs=${refs.map(encodeURIComponent).join(',')}`),
+    workouts: (before) => request('GET', `/api/gym/workouts${before ? `?before=${encodeURIComponent(before)}` : ''}`),
+    workout: (id) => request('GET', `/api/gym/workouts/${encodeURIComponent(id)}`),
+    deleteWorkout: (id) => request('DELETE', `/api/gym/workouts/${encodeURIComponent(id)}`),
+    editWorkout: (id, changes) => request('PUT', `/api/gym/workouts/${encodeURIComponent(id)}`, changes),
+    stats: (span = '90') => request('GET', `/api/gym/stats?span=${encodeURIComponent(span)}`),
+    addMark: (mark) => request('POST', '/api/gym/marks', mark),
+    deleteMark: (id) => request('DELETE', `/api/gym/marks/${id}`),
+    live: () => request('GET', '/api/gym/live'),
+    start: (session) => request('POST', '/api/gym/live', { session }),
+    save: (live) => request('PUT', '/api/gym/live', live),
+    discard: () => request('DELETE', '/api/gym/live'),
+    finish: (body) => request('POST', '/api/gym/live/finish', body),
+    plans: () => request('GET', '/api/gym/plans'),
+    adopt: (n) => request('POST', `/api/gym/plans/${n}`),
+    importCsv: async (text) => {
+      const response = await fetch('/api/gym/import', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'text/csv' }, body: text });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new ApiError(response.status, data.detail || `Erreur ${response.status}`);
+      return data;
+    },
+  },
 };
+
+// A message to Coach from the Salle page (with the live session as context).
+export function sendGymCoach(text, onEvent) {
+  return streamPost('/api/gym/coach', { text }, onEvent);
+}
 
 // POST a chat message and read the server-sent events of the answer.
 export function sendChat(agent, text, onEvent) {
