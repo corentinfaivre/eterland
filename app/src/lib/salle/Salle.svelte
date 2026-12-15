@@ -355,7 +355,7 @@
       </section>
     </div>
   {:else if tab === 'planning'}
-    <Plans {labels} nextSession={data.next?.name} onstart={start} onexercise={(r) => (exerciseRef = r)} onchanged={load} {onunauthorized} />
+    <Plans {labels} oncoach={() => (coach = true)} nextSession={data.next?.name} onstart={start} onexercise={(r) => (exerciseRef = r)} onchanged={load} {onunauthorized} />
   {:else if tab === 'historique'}
     <div class="hist">
       <label class="import">

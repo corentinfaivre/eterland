@@ -7,11 +7,14 @@
   import Icon from './lib/look/Icon.svelte';
   import CommandPalette from './lib/look/CommandPalette.svelte';
   import { modes, look, setMode } from './lib/theme.svelte.js';
-  import { tabs, upcoming } from './tabs.js';
+  import { tabs, upcoming, aliases, phoneTabs } from './tabs.js';
 
   let state = $state('loading'); // loading | login | app | offline
   let configured = $state(true);
-  let current = $state(tabs.find((t) => `#${t.id}` === location.hash.split('?')[0])?.id ?? tabs[0].id);
+  const fromHash = () => { const h = location.hash.slice(1).split('?')[0]; return tabs.find((t) => t.id === (aliases[h] ?? h))?.id; };
+  let current = $state(fromHash() ?? tabs[0].id);
+  const byGroup = (g) => tabs.filter((t) => t.group === g);
+  const parentOf = (id) => (tabs.find((t) => t.id === id)?.group === 'life' ? 'life' : null);
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   let hideInstall = $state(localStorage.getItem('hide-install') === '1');
@@ -41,7 +44,7 @@
   // links and panels can move to another page by changing the hash (e.g. the Coach panel's "Agrandir")
   onMount(() => {
     const follow = () => {
-      const id = tabs.find((t) => `#${t.id}` === location.hash.split('?')[0])?.id;
+      const id = fromHash();
       if (id && id !== current) current = id;
     };
     window.addEventListener('hashchange', follow);
@@ -72,21 +75,36 @@
     {/if}
     <aside class="sidebar">
       <div class="brand"><Logo size={26} /><span>Eterland</span></div>
-      <p class="section">Pages</p>
-      {#each tabs as tab (tab.id)}
-        <button class="nav" class:active={tab.id === current} onclick={() => select(tab.id)}>
+      <p class="section">Espaces</p>
+      {#each byGroup('main') as tab (tab.id)}
+        <button class="nav" class:active={tab.id === current} class:parent={parentOf(current) === tab.id}
+          aria-current={tab.id === current ? 'page' : undefined} onclick={() => select(tab.id)}>
           <Icon name={tab.icon} />{tab.label}
         </button>
+        {#if tab.id === 'life'}
+          <div class="sub" role="group" aria-label="Pages de Life">
+            {#each byGroup('life') as page (page.id)}
+              <button class="nav small" class:active={page.id === current} aria-current={page.id === current ? 'page' : undefined}
+                onclick={() => select(page.id)}><Icon name={page.icon} size={16} />{page.label}</button>
+            {/each}
+          </div>
+        {/if}
       {/each}
-      <p class="section">À venir</p>
-      {#each upcoming as name}<span class="nav off">{name}</span>{/each}
+      {#each upcoming.main as u}<span class="nav off" title="Bientôt"><Icon name={u.icon} />{u.label}</span>{/each}
+      <p class="section">Bientôt</p>
+      {#each upcoming.pages as u}<span class="nav off small" title="Bientôt"><Icon name={u.icon} size={16} />{u.label}</span>{/each}
+      <div class="bottom">
+        {#each byGroup('system') as tab (tab.id)}
+          <button class="nav" class:active={tab.id === current} onclick={() => select(tab.id)}><Icon name={tab.icon} />{tab.label}</button>
+        {/each}
+      </div>
       <div class="modes" role="radiogroup" aria-label="Apparence">
         {#each modes as m}
           <button role="radio" aria-checked={m.id === look.mode} class:on={m.id === look.mode}
             onclick={(e) => setMode(m.id, e)}>{m.name}</button>
         {/each}
       </div>
-      <button class="nav search" onclick={() => (palette = true)}><Icon name="command" />Commandes<kbd>⌘K</kbd></button>
+      <button class="nav" onclick={() => (palette = true)}><Icon name="command" />Commandes<kbd>⌘K</kbd></button>
       <button class="nav logout" onclick={logout}><Icon name="logout" />Déconnexion</button>
     </aside>
     <main>
@@ -95,8 +113,8 @@
       {/key}
     </main>
     <nav class="tabbar">
-      {#each tabs as tab (tab.id)}
-        <button class:active={tab.id === current} onclick={() => select(tab.id)} aria-label={tab.label}>
+      {#each phoneTabs.map((id) => tabs.find((t) => t.id === id)) as tab (tab.id)}
+        <button class:active={tab.id === current || parentOf(current) === tab.id && !phoneTabs.includes(current)} onclick={() => select(tab.id)} aria-label={tab.label}>
           <Icon name={tab.icon} size={22} /><span>{tab.label}</span>
         </button>
       {/each}

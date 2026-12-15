@@ -194,3 +194,18 @@ def test_api_meal_goes_to_coach_with_the_photo(api):
     assert client.post("/api/life/meal", json={"slot": "lunch"}).status_code == 422
     assert client.post("/api/life/meal", json={"slot": "lunch", "photo": "data:text/html;base64,AA"}).status_code == 422
     assert client.post("/api/life/meal", json={"slot": "brunch", "text": "x"}).status_code == 422
+
+
+def test_api_dashboard_settings(api):
+    client, _ = api
+    client.post("/api/login", json={"password": PASSWORD})
+    page = client.put("/api/life/water/target", json={"glasses": 8, "glass_ml": 300}).json()
+    assert page["water"]["glasses"] == 8 and page["water"]["custom"]
+    assert client.put("/api/life/water/target", json={}).json()["water"]["glasses"] == 10
+    assert client.post("/api/life/note", json={"text": "Journée calme"}).json() == {"ok": True}
+    assert client.get("/api/life").json()["note"] == "Journée calme"
+    assert client.put("/api/life/layout/life", json={"modules": [{"id": "eau", "hidden": True}]}).json()["modules"] == [
+        {"id": "eau", "hidden": True}]
+    assert client.get("/api/life/layout/life").json()["modules"][0]["id"] == "eau"
+    assert client.put("/api/life/layout/other", json={"modules": []}).status_code == 422
+    assert client.get("/api/gym/plans").json()["this_week"]["days"][5]["planned"]["source"] == "fixed"

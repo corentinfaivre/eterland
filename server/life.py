@@ -63,6 +63,20 @@ class CountBody(BaseModel):
     count: int = Field(ge=0, le=100)
 
 
+class WaterTargetBody(BaseModel):
+    glasses: int | None = None
+    glass_ml: int | None = None
+
+
+class NoteBody(BaseModel):
+    day: str | None = None
+    text: str = ""
+
+
+class LayoutBody(BaseModel):
+    modules: list[dict] | None = None
+
+
 class LevelBody(BaseModel):
     day: str | None = None
     value: int | None = Field(default=None, ge=1, le=5)
@@ -126,6 +140,35 @@ def life_router(service: LifeService, user, stream_coach) -> APIRouter:
         except life.LifeError as exc:
             raise HTTPException(422, str(exc)) from None
         return page(day)
+
+    @router.put("/water/target")
+    def water_target(body: WaterTargetBody, day: str | None = None):
+        try:
+            life.set_water_target(service.db, body.glasses, body.glass_ml)
+        except life.LifeError as exc:
+            raise HTTPException(422, str(exc)) from None
+        return page(service.day(day))
+
+    @router.post("/note")
+    def note(body: NoteBody):
+        day = service.day(body.day)
+        try:
+            life.set_note(service.db, day, body.text, service.now())
+        except life.LifeError as exc:
+            raise HTTPException(422, str(exc)) from None
+        return {"ok": True}
+
+    @router.get("/layout/{name}")
+    def get_layout(name: str):
+        return {"modules": life.layout(service.db, name)}
+
+    @router.put("/layout/{name}")
+    def put_layout(name: str, body: LayoutBody):
+        try:
+            life.set_layout(service.db, name, body.modules)
+        except life.LifeError as exc:
+            raise HTTPException(422, str(exc)) from None
+        return {"modules": life.layout(service.db, name)}
 
     @router.post("/water")
     def water(body: CountBody):
