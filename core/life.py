@@ -18,9 +18,11 @@ from datetime import date, datetime, time, timedelta
 from . import review
 from .calendar_source import Event
 from .config import Config
-from .day_context import LUNCH_LABEL, TRANSPORT_LABEL, WAKE_EVENT_PREFIX, DayPlan, is_gym
+import json
+
+from .day_context import LUNCH_LABEL, TRANSPORT_LABEL, WAKE_EVENT_PREFIX, DayPlan, is_gym, session_name
 from .db import Database
-from .planner import build_day_plan
+from .planner import build_day_plan, calendar_known, default_session
 from .program import Program
 from .review import FIXED_SLOTS, current_day
 
@@ -30,6 +32,8 @@ EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]\\s?")
 MOODS = ("Lourd", "Bas", "Correct", "Bien", "Au top")
 ENERGY_LEVELS = 5
 WEEKDAYS_SHORT = ("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
+WEEKDAY_KEYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+NOTE_MAX = 4000
 
 # Routine lines of the schedule: anchor -> label. Meals, weigh-in, gym and habits are added apart.
 ROUTINE = {
@@ -51,11 +55,86 @@ def set_precheck(db: Database, on: bool) -> None:
     db.set_state(PRECHECK_KEY, "on" if on else "off")
 
 
-def water_target(program: Program) -> dict:
+WATER_KEY = "life_water"          # {"glasses": n, "glass_ml": n} set from the page, wins over program.yaml
+WATER_MAX = 30                     # glasses a day, whatever the target
+
+
+def water_target(program: Program, db: Database | None = None) -> dict:
     life = program.raw.get("life", {}) or {}
     glass = int(life.get("glass_ml", 250))
     litres = float(program.raw.get("daily", {}).get("water_l", 2.0))
-    return {"glass_ml": glass, "glasses": max(1, round(litres * 1000 / glass)), "litres": litres}
+    glasses = max(1, round(litres * 1000 / glass))
+    own = json.loads(db.get_state(WATER_KEY) or "{}") if db else {}
+    if own:
+        glass = int(own.get("glass_ml") or glass)
+        glasses = int(own.get("glasses") or glasses)
+        litres = round(glasses * glass / 1000, 2)
+    return {"glass_ml": glass, "glasses": glasses, "litres": litres, "custom": bool(own)}
+
+
+def set_water_target(db: Database, glasses: int | None, glass_ml: int | None) -> None:
+    """None for both = back to program.yaml."""
+    if glasses is None and glass_ml is None:
+        db.set_state(WATER_KEY, None)
+        return
+    if glasses is not None and not 1 <= glasses <= WATER_MAX:
+        raise LifeError(f"objectif : de 1 à {WATER_MAX} verres")
+    if glass_ml is not None and not 50 <= glass_ml <= 1500:
+        raise LifeError("verre : de 50 à 1500 ml")
+    db.set_state(WATER_KEY, json.dumps({"glasses": glasses, "glass_ml": glass_ml}))
+
+
+# ---------------------------------------------------------------------- module layout (Accueil, Life)
+LAYOUT_PAGES = ("home", "life")
+
+
+def layout(db: Database, page: str) -> list[dict] | None:
+    """The modules of a page in the order chosen, each {"id", "hidden"}. None = the page's default."""
+    raw = db.get_state(f"layout:{page}")
+    return json.loads(raw) if raw else None
+
+
+def set_layout(db: Database, page: str, modules: list[dict] | None) -> None:
+    if page not in LAYOUT_PAGES:
+        raise LifeError(f"page inconnue : {page}")
+    if modules is None:
+        db.set_state(f"layout:{page}", None)
+        return
+    clean = [{"id": str(m["id"])[:40], "hidden": bool(m.get("hidden"))} for m in modules[:40]]
+    db.set_state(f"layout:{page}", json.dumps(clean))
+
+
+# ---------------------------------------------------------------------- gym days of the week
+def gym_week(db: Database, config: Config, program: Program, day: date) -> dict:
+    """The gym days of the week around `day`: the sessions put in the calendar (chosen each Sunday with
+    Coach), the day types that always have one (Saturday), and the workouts done. `chosen` is False while
+    no session of that week is in the calendar yet."""
+    monday = day - timedelta(days=day.weekday())
+    settings = config.settings
+    done: dict[str, list[str]] = {}
+    for w in db.workouts_between(monday.isoformat(), (monday + timedelta(days=6)).isoformat()):
+        done.setdefault(w["date"], []).append(w["title"])
+    days, chosen, known = [], False, False
+    for offset in range(7):
+        d = monday + timedelta(days=offset)
+        planned = None
+        if calendar_known(db, d):
+            known = True
+            gym = sorted((e for e in db.events_for_date(d) if is_gym(e, config)), key=lambda e: e.start)
+            if gym:
+                chosen = True
+                planned = {"session": session_name(gym[0].title, config) or None, "time": f"{gym[0].start:%H:%M}",
+                           "source": "calendar"}
+        if planned is None:
+            template = settings.day_types.get(settings.week[WEEKDAY_KEYS[d.weekday()]], {})
+            if "gym_start" in template:
+                planned = {"session": None, "time": f"{template['gym_start']:%H:%M}", "source": "fixed"}
+        days.append({"date": d.isoformat(), "weekday": WEEKDAYS_SHORT[d.weekday()], "day": d.day,
+                     "planned": planned, "done": done.get(d.isoformat(), [])})
+    training = program.raw.get("training") or {}
+    return {"days": days, "chosen": chosen, "calendar_known": known,
+            "goal": int(training.get("sessions_per_week") or 4),
+            "done": sum(len(v) for v in done.values()), "next": default_session(db) or None}
 
 
 # ---------------------------------------------------------------------- schedule
@@ -306,7 +385,7 @@ def day_page(db: Database, config: Config, program: Program, day: date, now: dat
     plan = build_day_plan(db, config, day)
     entries = schedule(db, config, program, day, now, plan)
     marks = {k: v for (_, k), v in db.life_marks(day.isoformat()).items()}
-    water = water_target(program)
+    water = water_target(program, db)
     mood = marks.get("mood")
     energy = marks.get("energy")
     return {
@@ -332,6 +411,9 @@ def day_page(db: Database, config: Config, program: Program, day: date, now: dat
         "coming_up": coming_up(db, config, day, now),
         "tomorrow": tomorrow_line(db, config, day),
         "review": review.review_status(db, day, now),
+        "note": marks.get("note", ""),
+        "gym": gym_week(db, config, program, day),
+        "layout": layout(db, "life"),
     }
 
 
@@ -368,9 +450,16 @@ def clear_check(db: Database, day: date, entry_id: str, now: datetime) -> None:
 
 
 def set_water(db: Database, program: Program, day: date, count: int, now: datetime) -> int:
-    count = max(0, min(int(count), water_target(program)["glasses"] * 2))
+    count = max(0, min(int(count), WATER_MAX))
     db.set_life_mark(day.isoformat(), "water", str(count), now)
     return count
+
+
+def set_note(db: Database, day: date, text: str, now: datetime) -> None:
+    text = (text or "").strip()
+    if len(text) > NOTE_MAX:
+        raise LifeError(f"note trop longue ({NOTE_MAX} caractères au plus)")
+    db.set_life_mark(day.isoformat(), "note", text or None, now)
 
 
 def set_level(db: Database, day: date, key: str, value: int | None, now: datetime) -> None:
@@ -395,10 +484,11 @@ def review_block(db: Database, config: Config, program: Program, day: date, now:
     assumed, water, mood, energy and open reminders. Lines left ticked by default are done."""
     entries = schedule(db, config, program, day, now)
     marks = {k: v for (_, k), v in db.life_marks(day.isoformat()).items()}
-    water = water_target(program)
+    water = water_target(program, db)
     mood = marks.get("mood")
     energy = marks.get("energy")
     return {
+        "note": marks.get("note") or None,
         "precheck": precheck_on(db),
         "done": [e["label"] for e in entries if e["state"] == "done" and e["kind"] != "class"],
         "assumed_done": [e["label"] for e in entries if e["state"] == "assumed"],

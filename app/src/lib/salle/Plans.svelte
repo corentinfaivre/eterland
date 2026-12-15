@@ -7,7 +7,7 @@
   import Body from './Body.svelte';
   import { minutes } from './format.js';
 
-  let { labels, onstart, onexercise, onchanged, onunauthorized, nextSession = null } = $props();
+  let { labels, onstart, onexercise, onchanged, onunauthorized, oncoach = null, nextSession = null } = $props();
   let data = $state(null);
   let n = $state(null);
   let error = $state('');
@@ -73,6 +73,31 @@
         <Body values={plan.muscles} {labels} height={190} />
       </section>
 
+      {#if plan.active && data.this_week}
+        {@const tw = data.this_week}
+        <div class="wk-head">
+          <h3>Cette semaine</h3>
+          <span class="muted small">{tw.chosen ? 'jours choisis avec Coach' : 'jours pas encore choisis'}</span>
+        </div>
+        {#if !tw.chosen}
+          <button class="choose" onclick={() => oncoach?.()}>
+            <span><strong>Choisis tes jours de salle</strong>
+              <small>Chaque dimanche, Coach regarde ton emploi du temps avec toi et cale les séances. Le samedi reste un jour de salle.</small></span>
+            <span class="arrow" aria-hidden="true">→</span>
+          </button>
+        {/if}
+        <div class="week this" aria-label="Cette semaine">
+          {#each tw.days as d, i (d.date)}
+            <div class="day" class:rest={!d.planned && !d.done.length} class:done={d.done.length} class:fixed={d.planned?.source === 'fixed' && !d.done.length}
+              style="--i:{i}">
+              <span class="dn">{d.weekday} {d.day}</span>
+              <span class="ds">{d.done.length ? `✓ ${d.done[0]}` : d.planned ? (d.planned.session ?? 'Programme à choisir') : 'Repos'}</span>
+              {#if d.planned && !d.done.length}<span class="dt">{d.planned.time}{d.planned.source === 'fixed' ? ' · fixe' : ''}</span>{/if}
+            </div>
+          {/each}
+        </div>
+        <h3 class="wk-head type">Semaine type</h3>
+      {/if}
       <div class="week" aria-label="Semaine type">
         {#each plan.week as d, i (i)}
           <div class="day" class:rest={!d.session} style="--i:{i}">
@@ -81,7 +106,7 @@
           </div>
         {/each}
       </div>
-      <p class="small muted hint">Semaine type. Tu fais toujours la suivante de la rotation : un jour sauté décale, rien ne se perd.</p>
+      <p class="small muted hint">{plan.active ? 'Jours par défaut quand rien n’est choisi.' : 'Semaine type.'} Tu fais toujours la suivante de la rotation : un jour sauté décale, rien ne se perd.</p>
 
       <div class="sessions">
         {#each Object.entries(plan.sessions) as [name, s], i (name)}
@@ -131,6 +156,19 @@
     background: var(--surface-strong); color: var(--muted); }
   .rotation li.next { background: var(--peach); color: var(--on-peach); }
   .rotation small { font-size: 0.68rem; opacity: 0.8; }
+  .wk-head { display: flex; align-items: baseline; gap: 0.6rem; margin: 0.2rem 0 -0.2rem; }
+  .wk-head h3, h3.wk-head { margin: 0; font: 500 0.95rem var(--font-ui); }
+  h3.wk-head.type { margin-top: 0.6rem; }
+  .choose { display: flex; align-items: center; gap: 0.8rem; text-align: left; width: 100%; padding: 0.75rem 0.9rem; border-radius: 16px;
+    border: 1px dashed color-mix(in srgb, var(--heat-3) 55%, transparent); background: color-mix(in srgb, var(--heat-3) 7%, transparent); color: var(--text); }
+  .choose:hover { background: color-mix(in srgb, var(--heat-3) 12%, transparent); }
+  .choose span:first-child { flex: 1; display: flex; flex-direction: column; gap: 0.15rem; }
+  .choose strong { font-size: 0.92rem; }
+  .choose small { font-size: 0.78rem; color: var(--muted); }
+  .choose .arrow { color: var(--heat-3); font-size: 1.1rem; }
+  .this .day.done { background: color-mix(in srgb, var(--heat-3) 16%, var(--surface)); color: var(--text); }
+  .this .day.fixed { background: transparent; color: var(--text); border: 1.5px dashed var(--heat-3); }
+  .dt { font-size: 0.7rem; opacity: 0.7; font-variant-numeric: tabular-nums; }
   .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.35rem; }
   .day { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.55rem 0.45rem; border-radius: 14px; background: var(--text); color: var(--canvas); min-height: 4.4rem;
     animation: enter 0.5s var(--ease-out) both; animation-delay: calc(var(--i) * 40ms); }

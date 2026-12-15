@@ -15,7 +15,7 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from core import gym, overrides
+from core import gym, life, overrides
 from core.review import current_day
 from core.training import load_training
 from server.life import LifeService
@@ -281,7 +281,12 @@ def gym_router(service: GymService, user, stream_coach) -> APIRouter:
     @locked
     def get_plans():
         service.reload()
-        return gym.plans(service.catalog, service.training, service.life.program.raw)
+        return with_week(gym.plans(service.catalog, service.training, service.life.program.raw))
+
+    def with_week(out: dict) -> dict:
+        """The active plan also shows the days chosen this week (calendar) next to its typical week."""
+        out["this_week"] = life.gym_week(service.db, service.life.config, service.life.program, service.today())
+        return out
 
     @router.post("/plans/{n}")
     @locked
@@ -292,7 +297,7 @@ def gym_router(service: GymService, user, stream_coach) -> APIRouter:
         except gym.GymError as exc:
             fail(exc)
         service.reload()
-        return gym.plans(service.catalog, service.training, service.life.program.raw)
+        return with_week(gym.plans(service.catalog, service.training, service.life.program.raw))
 
     # ---------------------------------------------------------------- import, coach
     @router.post("/import")

@@ -1,15 +1,40 @@
 <script>
+  // Accueil: the greeting, then modules you choose ("Personnaliser": show, hide, reorder). Each module
+  // sums up one part of Eterland and opens its page: the team of agents, today in Life, the gym week,
+  // the evening review, what's coming, the last messages, the worlds.
   import { onMount } from 'svelte';
   import { api, ApiError } from './api.js';
   import { pushState } from './notifications.js';
   import { period, look, setMode } from './theme.svelte.js';
   import Icon from './look/Icon.svelte';
   import Orrery from './look/Orrery.svelte';
+  import Ring from './charts/Ring.svelte';
+  import Board from './modules/Board.svelte';
+  import Module from './modules/Module.svelte';
+  import Team from './modules/Team.svelte';
+  import GymWeek from './modules/GymWeek.svelte';
+  import Upcoming from './life/Upcoming.svelte';
+  import AgentPanel from './agent/AgentPanel.svelte';
 
   let { go, onunauthorized } = $props();
   let recent = $state([]);
   let push = $state('unsupported');
   let loaded = $state(false);
+  let day = $state(null);
+  let layout = $state(undefined);
+  let editing = $state(false);
+  let coach = $state(false);
+
+  const MODULES = [
+    { id: 'equipe', label: 'Équipe', w: 2 },
+    { id: 'journee', label: "Aujourd'hui", w: 2 },
+    { id: 'salle', label: 'Salle', w: 2 },
+    { id: 'bilan', label: 'Bilan du soir', w: 1 },
+    { id: 'avenir', label: 'À venir', w: 1 },
+    { id: 'activite', label: 'Activité récente', w: 2 },
+    { id: 'mondes', label: 'Mondes', w: 2 },
+    { id: 'notifications', label: 'Notifications', w: 1, hidden: true },
+  ];
 
   const now = new Date();
   const part = period(now);
@@ -17,16 +42,9 @@
   const today = now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   const reviewToday = now.getHours() < 21 || (now.getHours() === 21 && now.getMinutes() < 30);
 
-  const agents = [
-    { id: 'coach', name: 'Coach', letter: 'C', color: '#7c8cff', live: true },
-    { id: 'rappels', name: 'Rappels', letter: 'R', color: '#3ecf8e', live: true },
-    { id: 'reglages', name: 'Réglages', letter: 'G', color: '#f5a524', live: true },
-    { name: 'Salle', letter: 'S', color: '#ff6b8b' }, { name: 'Chercheur', letter: 'H', color: '#38bdf8' },
-    { name: 'Finance', letter: 'F', color: '#a78bfa' }, { name: 'Dev', letter: 'D', color: '#94a3b8' },
-  ];
   const poles = [
-    { name: 'Life', live: true }, { name: 'Salle', live: true }, { name: 'Bibliothèque' }, { name: 'Recherche' },
-    { name: 'Finance' }, { name: 'Learn' }, { name: 'Dev' },
+    { name: 'Life', live: true }, { name: 'Salle', live: true }, { name: 'Nutrition', live: true }, { name: 'Bibliothèque' },
+    { name: 'Recherche' }, { name: 'Finance' }, { name: 'Learn' },
   ];
 
   function ago(iso) {
@@ -37,99 +55,210 @@
   }
   function line(message) {
     const text = (message.content || '').replace(/<[^>]+>/g, ' ').replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim();
-    return text.length > 110 ? `${text.slice(0, 110)}…` : text;
+    return text.length > 120 ? `${text.slice(0, 120)}…` : text;
   }
+  const fail = (e) => { if (e instanceof ApiError && e.status === 401) onunauthorized(); };
 
   onMount(async () => {
     push = await pushState().catch(() => 'unsupported');
-    try {
-      const data = await api.history('coach');
-      recent = data.messages.filter((m) => m.content).slice(-5).reverse();
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) onunauthorized();
-    }
+    const [history, life] = await Promise.allSettled([api.history('coach'), api.life.day()]);
+    if (history.status === 'fulfilled') recent = history.value.messages.filter((m) => m.content).slice(-4).reverse();
+    else fail(history.reason);
+    if (life.status === 'fulfilled') { day = life.value; }
+    else fail(life.reason);
+    try { layout = (await api.life.layout('home')).modules; } catch { layout = null; }
     loaded = true;
   });
 
+  // Coach is "at work" for two minutes after its last answer (it streams its replies).
+  const coachBusy = $derived(recent.length > 0 && recent[0].role !== 'user' && Date.now() - new Date(recent[0].created_at) < 120000);
+  const agents = $derived([
+    { id: 'coach', name: 'Coach', letter: 'C', color: '#6d7cf2', status: coachBusy ? 'work' : 'on' },
+    { id: 'reglages', name: 'Réglages', letter: 'R', color: '#e8a33a', status: 'on' },
+    { name: 'Chercheur', letter: 'H', color: '#38a8d6', status: 'soon' },
+    { name: 'Biblio', letter: 'B', color: '#3fb58a', status: 'soon' },
+    { name: 'Finance', letter: 'F', color: '#9a7af0', status: 'soon' },
+    { name: 'Learn', letter: 'L', color: '#e06a92', status: 'soon' },
+    { name: 'Dev', letter: 'D', color: '#7f8a9c', status: 'soon' },
+    { name: 'Monde', letter: 'M', color: '#d9773b', status: 'soon' },
+  ]);
+  const working = $derived(agents.filter((a) => a.status === 'work').length);
+
+  const share = $derived(day ? day.progress.done / Math.max(day.progress.total, 1) : 0);
+  const kcal = $derived(day ? Math.round((day.nutrition.kcal[0] + day.nutrition.kcal[1]) / 2) : 0);
+  const nextLine = $derived(day ? day.schedule.find((e) => e.time > day.now && e.kind !== 'class') : null);
   const summary = $derived(
-    `Bilan ${reviewToday ? "ce soir à 21:30" : 'demain à 21:30'}. ` +
-    (recent.length ? `Dernier échange avec Coach ${ago(recent[0].created_at)}.` : 'Coach attend ton premier message.'));
+    (day ? `${day.progress.done} sur ${day.progress.total} de ta journée faits. ` : '') +
+    `Bilan ${reviewToday ? 'ce soir à 21:30' : 'demain à 21:30'}.`);
+  const nf = (n) => Math.round(n).toLocaleString('fr-FR');
+
+  function openAgent(a) {
+    if (a.id === 'coach') coach = true;
+    else if (a.id) go(a.id);
+  }
 </script>
 
 <div class="home">
   <section class="hero">
-    <button class="mode-toggle" onclick={(e) => setMode(look.dark ? 'light' : 'dark', e)}
-      aria-label={look.dark ? 'Passer en clair' : 'Passer en sombre'}><Icon name={look.dark ? 'sun' : 'moon'} size={20} /></button>
     <div class="hello">
       <p class="date">{today}</p>
       <h1>{greeting}.</h1>
       <p class="summary">{summary}</p>
+      <div class="actions">
+        <button class="chip" class:on={editing} aria-pressed={editing} onclick={() => (editing = !editing)}><Icon name="grid" size={15} />Personnaliser</button>
+        <button class="chip" onclick={() => (coach = true)}><Icon name="chat" size={15} />Coach</button>
+        <button class="chip round" onclick={(e) => setMode(look.dark ? 'light' : 'dark', e)}
+          aria-label={look.dark ? 'Passer en clair' : 'Passer en sombre'}><Icon name={look.dark ? 'sun' : 'moon'} size={16} /></button>
+      </div>
     </div>
-    <div class="art"><Orrery {poles} /></div>
+    <div class="art" aria-hidden="true"><Orrery {poles} size={300} /></div>
   </section>
 
-  <section class="tiles">
-    <button class="tile" onclick={() => go('coach')}>
-      <span class="label">Coach</span>
-      <strong>{recent.length ? ago(recent[0].created_at) : '—'}</strong>
-      <span class="sub">dernier échange</span>
-    </button>
-    <div class="tile accent">
-      <span class="label">Bilan du soir</span>
-      <strong>21:30</strong>
-      <span class="sub">{reviewToday ? "aujourd'hui" : 'demain'}, revue de la semaine le dimanche</span>
-    </div>
-    <div class="tile">
-      <span class="label">Notifications</span>
-      <strong>{push === 'on' ? 'Actives' : push === 'unsupported' ? '—' : 'Coupées'}</strong>
-      <span class="sub">{push === 'on' ? 'sur cet appareil' : 'à activer dans Coach'}</span>
-    </div>
-    <div class="tile">
-      <span class="label">Agents</span>
-      <strong>3<small>/7</small></strong>
-      <span class="sub">en ligne, les autres arrivent</span>
-    </div>
-  </section>
-
-  <section class="columns">
-    <div class="panel">
-      <div class="head"><h2>Activité récente</h2><button class="link" onclick={() => go('coach')}>Ouvrir Coach</button></div>
-      {#if recent.length}
-        <ul class="feed">
-          {#each recent as m, i (m.id)}
-            <li style="--i:{i}"><span class="who" class:me={m.role === 'user'}>{m.role === 'user' ? 'Toi' : 'Coach'}</span>
-              <p>{line(m)}</p><span class="when">{ago(m.created_at)}</span></li>
-          {/each}
-        </ul>
-      {:else if loaded}
-        <p class="sub">Rien pour l'instant. Écris à Coach : un repas, ton poids, une séance.</p>
-      {/if}
-    </div>
-    <div class="panel">
-      <div class="head"><h2>Équipe</h2><span class="online">3 en ligne</span></div>
-      <ul class="team">
-        {#each agents as a}
-          <li class:off={!a.live}>
-            <button disabled={!a.live} onclick={() => go(a.id)} style="--c:{a.color}">
-              <span class="avatar">{a.letter}</span><span>{a.name}</span>
-              <span class="state">{a.live ? 'en ligne' : 'bientôt'}</span>
-            </button>
-          </li>
-        {/each}
-      </ul>
-    </div>
-  </section>
-
-  <section class="worlds">
-    <button class="world" onclick={() => go('life')}>
-      <span class="name">Monde Life</span>
-      <span class="desc">Repas, salle, poids, habitudes. Une planète par pôle de ta vie.</span>
-      <span class="go">Entrer</span>
-    </button>
-    <div class="world soon">
-      <span class="name">Monde Business</span>
-      <span class="desc">Tes projets et leurs agents. Arrive à l'étape 5.</span>
-      <span class="go">Bientôt</span>
-    </div>
-  </section>
+  {#if loaded}
+    <Board page="home" modules={MODULES} bind:editing saved={layout}>
+      {#snippet cell(id)}
+        {#if id === 'equipe'}
+          <Module title="Équipe" icon="team">
+            {#snippet action()}<span class="busy" class:live={working}><i></i>{working} au travail</span>{/snippet}
+            <Team {agents} onopen={openAgent} />
+          </Module>
+        {:else if id === 'journee'}
+          <Module title="Aujourd'hui" icon="life" count={day ? day.day_label.replace(/ \d{4}$/, '') : ''} to="life" {go} linkLabel="ouvrir Life">
+            {#if day}
+              <div class="today">
+                <Ring value={share} size={84} stroke={7} color="var(--good)" track="var(--line)">
+                  <span class="pct">{Math.round(share * 100)}<small>%</small></span>
+                </Ring>
+                <dl class="stats">
+                  <div><dt>Journée</dt><dd>{day.progress.done}<small>/{day.progress.total}</small></dd></div>
+                  <div><dt>Énergie</dt><dd>{nf(kcal)}<small> kcal</small></dd></div>
+                  <div><dt>Eau</dt><dd>{day.water.count}<small>/{day.water.glasses} verres</small></dd></div>
+                </dl>
+              </div>
+              {#if nextLine}<p class="next"><span>Ensuite</span>{nextLine.time} · {nextLine.label}</p>{/if}
+            {:else}<p class="muted">Life n'a pas répondu.</p>{/if}
+          </Module>
+        {:else if id === 'salle'}
+          <Module title="Salle" icon="gym" count={day ? `${day.gym.done}/${day.gym.goal} cette semaine` : ''} to="salle" {go} linkLabel="ouvrir la salle">
+            {#if day}<GymWeek gym={day.gym} today={day.today} onchoose={() => (coach = true)} />{/if}
+          </Module>
+        {:else if id === 'bilan'}
+          <Module title="Bilan du soir" icon="moon" tone="ink">
+            <p class="big">21:30</p>
+            <p class="sub">{reviewToday ? "aujourd'hui" : 'demain'} avec Coach. Revue de la semaine le dimanche : tes jours de salle s'y décident.</p>
+          </Module>
+        {:else if id === 'avenir'}
+          <Module title="À venir" icon="calendar" to="calendrier" {go} linkLabel="ouvrir le calendrier">
+            {#if day}<Upcoming items={day.coming_up} today={day.today} limit={3} />{/if}
+          </Module>
+        {:else if id === 'activite'}
+          <Module title="Activité récente" icon="chat">
+            {#snippet action()}<button class="mini" onclick={() => (coach = true)}>Écrire à Coach</button>{/snippet}
+            {#if recent.length}
+              <ul class="feed">
+                {#each recent as m, i (m.id)}
+                  <li style="--i:{i}"><span class="who" class:me={m.role === 'user'}>{m.role === 'user' ? 'Toi' : 'C'}</span>
+                    <p>{line(m)}</p><span class="when">{ago(m.created_at)}</span></li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="sub">Rien pour l'instant. Écris à Coach : un repas, ton poids, une séance.</p>
+            {/if}
+          </Module>
+        {:else if id === 'mondes'}
+          <Module title="Mondes" icon="world">
+            <div class="worlds">
+              <button class="world life" onclick={() => go('life')}>
+                <span class="planet" aria-hidden="true"></span>
+                <span class="name">Monde Life</span>
+                <span class="desc">Salle, nutrition, calendrier : ton QG de tous les jours.</span>
+              </button>
+              <div class="world soon">
+                <span class="planet" aria-hidden="true"></span>
+                <span class="name">Monde Business</span>
+                <span class="desc">Tes projets, tes idées et leurs agents. Bientôt.</span>
+              </div>
+            </div>
+          </Module>
+        {:else if id === 'notifications'}
+          <Module title="Notifications" icon="bell">
+            <p class="big small">{push === 'on' ? 'Actives' : push === 'unsupported' ? '—' : 'Coupées'}</p>
+            <p class="sub">{push === 'on' ? 'sur cet appareil' : 'à activer depuis la page Coach'}</p>
+          </Module>
+        {/if}
+      {/snippet}
+    </Board>
+  {/if}
 </div>
+
+<AgentPanel bind:open={coach} agent="coach" name="Coach" context="Accueil" {onunauthorized}
+  suggestions={['Comment se passe ma journée ?', 'Aide-moi à choisir mes jours de salle', 'Qu’est-ce qui m’attend demain ?']}
+  empty="Ta journée, un repas, une séance, une question : écris à Coach." />
+
+<style>
+  .home { width: 100%; max-width: 84rem; margin: 0 auto; padding: 1.1rem 1rem 2.5rem; display: flex; flex-direction: column; gap: 1rem; }
+  .hero { position: relative; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1rem; min-height: 13rem;
+    border-radius: 26px; padding: 1.4rem 1.5rem; overflow: hidden; animation: enter 0.7s var(--ease-out) both;
+    background: radial-gradient(120% 140% at 100% 0%, var(--glow), transparent 60%), var(--surface); }
+  .date { margin: 0; font-size: 0.85rem; color: var(--muted); }
+  .date::first-letter { text-transform: uppercase; }
+  h1 { margin: 0.2rem 0 0.5rem; font: 300 clamp(2.6rem, 7vw, 4.4rem)/0.95 var(--font-display); letter-spacing: -0.03em;
+    font-variation-settings: 'SOFT' 100, 'opsz' 144; }
+  .summary { margin: 0; color: var(--muted); max-width: 32rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 1rem; }
+  .chip { display: inline-flex; align-items: center; gap: 0.35rem; border: 1px solid var(--line); background: var(--surface-strong); border-radius: 999px;
+    padding: 0.35rem 0.85rem; font-size: 0.8rem; color: var(--text); transition: background 0.2s, transform 0.25s var(--spring); }
+  .chip:active { transform: scale(0.95); }
+  .chip.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .chip.round { padding: 0; width: 2.05rem; height: 2.05rem; justify-content: center; }
+  .art { margin: -2.5rem -1.5rem -2.5rem 0; opacity: 0.95; }
+  @media (max-width: 700px) {
+    .hero { grid-template-columns: 1fr; min-height: 0; }
+    .art { position: absolute; right: -6rem; top: -5rem; opacity: 0.18; pointer-events: none; margin: 0; }
+  }
+
+  .busy { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.76rem; color: var(--muted); padding-right: 0.4rem; }
+  .busy i { width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--muted); opacity: 0.5; }
+  .busy.live { color: var(--good); }
+  .busy.live i { background: var(--good); opacity: 1; }
+
+  .today { display: flex; align-items: center; gap: 1.2rem; }
+  .pct { font: 400 1.45rem/1 var(--font-display); font-variant-numeric: tabular-nums; }
+  .pct small { font-size: 0.75rem; color: var(--muted); }
+  .stats { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; margin: 0; }
+  .stats dt { font-size: 0.72rem; color: var(--muted); }
+  .stats dd { margin: 0.1rem 0 0; font: 400 1.35rem/1.1 var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stats small { font: 0.72rem var(--font-ui); color: var(--muted); }
+  .next { margin: 0.9rem 0 0; padding: 0.5rem 0.7rem; border-radius: 12px; background: var(--surface); font-size: 0.84rem; }
+  .next span { font-size: 0.7rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-right: 0.5rem; }
+  @media (max-width: 460px) { .today { flex-direction: column; align-items: stretch; } .today :global(svg) { align-self: center; } }
+
+  .big { margin: 0.2rem 0 0.3rem; font: 300 2.6rem/1 var(--font-display); letter-spacing: -0.02em; }
+  .big.small { font-size: 1.8rem; }
+  .sub { margin: 0; font-size: 0.82rem; color: var(--muted); line-height: 1.45; }
+  :global(.ink) .sub { color: inherit; opacity: 0.72; }
+
+  .mini { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 0.25rem 0.7rem; font-size: 0.75rem; color: var(--text); }
+  .feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .feed li { display: grid; grid-template-columns: auto 1fr auto; gap: 0.7rem; align-items: start; padding: 0.55rem 0; border-bottom: 1px solid var(--line);
+    animation: enter 0.5s var(--ease-out) both; animation-delay: calc(0.2s + var(--i) * 60ms); }
+  .feed li:last-child { border-bottom: none; }
+  .who { width: 1.7rem; height: 1.7rem; border-radius: 8px; display: grid; place-items: center; font-size: 0.68rem; font-weight: 600; color: #fff;
+    background: #6d7cf2; }
+  .who.me { background: var(--surface); color: var(--muted); }
+  .feed p { margin: 0; font-size: 0.86rem; line-height: 1.4; overflow-wrap: anywhere; }
+  .when { font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
+
+  .worlds { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; flex: 1; }
+  .world { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; text-align: left;
+    padding: 0.9rem 1rem; border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--text); min-height: 7.5rem;
+    transition: transform 0.35s var(--spring), border-color 0.25s; }
+  button.world:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--text) 20%, var(--line)); }
+  .planet { position: absolute; right: -1.4rem; bottom: -1.6rem; width: 5.5rem; height: 5.5rem; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ffd9bf, #e8590c 70%); box-shadow: 0 0 0 8px color-mix(in srgb, #e8590c 10%, transparent); }
+  .world.soon .planet { background: radial-gradient(circle at 35% 30%, #d9dcff, #6d7cf2 70%); box-shadow: 0 0 0 8px color-mix(in srgb, #6d7cf2 10%, transparent); opacity: 0.55; }
+  .world .name { font: 400 1.25rem/1.1 var(--font-display); position: relative; }
+  .world .desc { font-size: 0.78rem; color: var(--muted); max-width: 70%; position: relative; }
+  .world.soon { opacity: 0.75; }
+  @media (max-width: 460px) { .worlds { grid-template-columns: 1fr; } }
+</style>
