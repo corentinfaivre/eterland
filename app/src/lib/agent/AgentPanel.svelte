@@ -1,7 +1,7 @@
 <script>
   // Floating chat with an agent, opened from any page (no menu entry needed). On a computer it floats on the
-  // right of the screen, can be dragged by its header anywhere (the spot is remembered) and reduced to a
-  // small bubble; the page stays usable and "Agrandir" goes to the agent's full page. On a phone it takes
+  // right of the screen, can be dragged by its header anywhere (the spot is remembered), snaps back to full
+  // height when dropped against the left or right edge, and can be reduced to a small bubble; the page stays usable and "Agrandir" goes to the agent's full page. On a phone it takes
   // the whole screen and slides down to close (drag the header, or the chevron).
   // Same conversation as the agent's page: the page decides how a message is sent (`send`), so the server
   // can add its context ("[Page Salle] …").
@@ -29,9 +29,11 @@
   const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } })();
   let pos = $state(saved.pos ?? null);
   let reduced = $state(saved.reduced ?? false);
+  let side = $state(saved.side ?? 'right');   // edge it is docked to while pos is null
+  let near = $state(null);                    // edge under the pointer while dragging
   let moving = $state(null);
   let panel = $state(null);
-  const remember = () => localStorage.setItem(KEY, JSON.stringify({ pos, reduced }));
+  const remember = () => localStorage.setItem(KEY, JSON.stringify({ pos, reduced, side }));
   function clamp(x, y) {
     const r = panel?.getBoundingClientRect() ?? { width: 416, height: 600 };
     return { x: Math.round(Math.min(Math.max(8, x), innerWidth - r.width - 8)), y: Math.round(Math.min(Math.max(8, y), innerHeight - Math.min(r.height, 80) - 8)) };
@@ -42,16 +44,35 @@
     moving = { dx: e.clientX - r.left, dy: e.clientY - r.top };
     e.currentTarget.setPointerCapture(e.pointerId);
   }
-  function drift(e) { if (moving) pos = clamp(e.clientX - moving.dx, e.clientY - moving.dy); }
-  function drop() { if (moving) { moving = null; remember(); } }
+  const EDGE = 56;
+  function drift(e) {
+    if (!moving) return;
+    pos = clamp(e.clientX - moving.dx, e.clientY - moving.dy);
+    near = e.clientX < EDGE ? 'left' : e.clientX > innerWidth - EDGE ? 'right' : null;
+  }
+  function drop() {
+    if (!moving) return;
+    moving = null;
+    if (near) { side = near; pos = null; near = null; }
+    remember();
+  }
   function toggleReduced() { reduced = !reduced; remember(); if (!reduced) bottom(false); }
-  function reset() { pos = null; remember(); }
+  function reset() { pos = null; side = 'right'; remember(); }
 
   $effect(() => {
     const query = window.matchMedia('(min-width: 900px)');
     const update = () => (wide = query.matches);
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
+  });
+  // docked against an edge: the page makes room for it (main gets a margin on that side), so nothing hides
+  // behind the panel, the page's own Coach button included
+  $effect(() => {
+    const root = document.documentElement;
+    const docked = open && wide && !pos && !reduced;
+    root.style.setProperty('--agent-right', docked && side === 'right' ? 'calc(min(26rem, 100vw - 2rem) + 1rem)' : '0px');
+    root.style.setProperty('--agent-left', docked && side === 'left' ? 'calc(min(26rem, 100vw - 2rem) + 1rem)' : '0px');
+    return () => { root.style.setProperty('--agent-right', '0px'); root.style.setProperty('--agent-left', '0px'); };
   });
   $effect(() => { if (open) untrack(() => { load(); if (pos) requestAnimationFrame(() => (pos = clamp(pos.x, pos.y))); }); });
 
@@ -101,13 +122,14 @@
 
 <svelte:window onkeydown={(e) => open && e.key === 'Escape' && close()} />
 
+{#if open && wide && near}<div class="dock-hint {near}" transition:fly={{ x: near === 'left' ? -20 : 20, duration: 200 }} aria-hidden="true"></div>{/if}
 {#if open}
-  <aside bind:this={panel} class="panel" class:wide class:reduced={wide && reduced} class:placed={wide && pos} class:dragging={startY !== null || moving}
+  <aside bind:this={panel} class="panel" class:wide class:reduced={wide && reduced} class:placed={wide && pos} class:left={wide && !pos && side === 'left'} class:dragging={startY !== null || moving}
     style="--drag:{drag}px;{wide && pos ? `left:${pos.x}px;top:${pos.y}px;` : ''}" aria-label="Discussion avec {name}"
     transition:fly={wide ? { x: 40, duration: 380, easing: cubicOut, opacity: 0 } : { y: 60, duration: 420, easing: cubicOut, opacity: 0 }}>
     <div class="head" role="presentation" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
       <span class="grab" aria-hidden="true"></span>
-      {#if wide}<span class="handle" aria-hidden="true" ondblclick={reset} title="Glisser pour déplacer, double-clic pour replacer à droite">⠿</span>{/if}
+      {#if wide}<span class="handle" aria-hidden="true" ondblclick={reset} title="Glisser pour déplacer, contre un bord pour l'y fixer">⠿</span>{/if}
       <span class="avatar" aria-hidden="true">{name[0]}<i class:busy></i></span>
       <div class="who">
         <strong>{name}</strong>
@@ -172,6 +194,11 @@
     touch-action: none; user-select: none; }
   .wide .head { cursor: grab; }
   .wide.dragging .head { cursor: grabbing; }
+  .panel.wide.left { inset: 1rem auto 1rem 1rem; }
+  .dock-hint { position: fixed; z-index: 69; top: 1rem; bottom: 1rem; width: min(26rem, calc(100vw - 2rem)); border-radius: 26px; pointer-events: none;
+    background: color-mix(in srgb, var(--heat-3) 10%, transparent); border: 2px dashed color-mix(in srgb, var(--heat-3) 55%, transparent); }
+  .dock-hint.right { right: 1rem; }
+  .dock-hint.left { left: 1rem; }
   .panel.wide.placed { inset: auto; height: min(44rem, calc(100vh - 2rem)); }
   .panel.wide.reduced { bottom: auto; height: auto; width: 20rem; border-radius: 999px; }
   .panel.wide.reduced .head { border-bottom: none; padding: 0.55rem 0.55rem 0.55rem 0.7rem; }

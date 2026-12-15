@@ -145,7 +145,7 @@
         <span>{weekRange}</span>
         <button class="round" aria-label="Semaine suivante" onclick={() => load(shift(data.date, 7))}>›</button>
         {#if !isToday}<button class="chip" onclick={() => load()}>Aujourd'hui</button>{/if}
-        <button class="chip coach" onclick={() => (coach = true)}>
+        <button class="chip coach" class:on={coach} aria-expanded={coach} onclick={() => (coach = !coach)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V15h.5A2.5 2.5 0 0 1 5 12.5z" /></svg>Coach
         </button>
       </div>
@@ -320,6 +320,7 @@
   .warn { margin: 0.4rem 0 0; font-size: 0.85rem; color: #c2410c; }
 
   /* header */
+  .coach.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
   .coach { display: inline-flex; align-items: center; gap: 0.35rem; }
   .coach svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; animation: enter 0.7s var(--ease-out) both; }

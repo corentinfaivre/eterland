@@ -34,15 +34,26 @@
     ondone(set.done);
   }
 
+  // the swipe can start anywhere on the row, fields and buttons included: it only takes over once the
+  // finger clearly moves sideways, and then the tap that ends it is swallowed.
+  let swiped = false;
   function down(event) {
-    if (event.target.closest('input, button')) return;
-    start = { x: event.clientX, y: event.clientY, t: performance.now(), locked: null };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (event.pointerType === 'mouse' && event.target.closest('input')) return;   // let a mouse select text
+    start = { x: event.clientX, y: event.clientY, t: performance.now(), locked: null, el: event.currentTarget, id: event.pointerId };
+  }
+  function swallow(event) {
+    if (swiped) { event.preventDefault(); event.stopPropagation(); swiped = false; }
   }
   function move(event) {
     if (!start) return;
     const ddx = event.clientX - start.x, ddy = event.clientY - start.y;
-    if (start.locked === null && Math.hypot(ddx, ddy) > 6) start.locked = Math.abs(ddx) > Math.abs(ddy) ? 'x' : 'y';
+    if (start.locked === null && Math.hypot(ddx, ddy) > 8) {
+      start.locked = Math.abs(ddx) > Math.abs(ddy) * 1.2 ? 'x' : 'y';
+      if (start.locked === 'x') {
+        start.el.setPointerCapture?.(start.id);
+        document.activeElement?.blur?.();
+      }
+    }
     if (start.locked !== 'x') return;
     dragging = true;
     dx = ddx > 0 ? ddx * 0.2 : ddx;     // rubber band to the right
@@ -50,6 +61,7 @@
   function up() {
     if (!start) return;
     const v = dx / Math.max(1, performance.now() - start.t);
+    if (start.locked === 'x') { swiped = true; setTimeout(() => (swiped = false), 350); }
     start = null;
     dragging = false;
     if (dx < -120 || (v < -0.6 && dx < -40)) {
@@ -64,7 +76,7 @@
 <div class="wrap" class:leaving>
   <div class="behind" style="opacity:{Math.min(1, -dx / 90)}" aria-hidden="true"><span>Supprimer</span></div>
   <div class="row" class:done={set.done} class:dragging style="transform:translateX({dx}px)"
-    onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} role="group" aria-label="Série {number}">
+    onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onclickcapture={swallow} role="group" aria-label="Série {number}">
     <button class="n {set.type}" onclick={cycle} aria-label="Type de série : {set.type}">{MARK[set.type] ?? number}</button>
     <button class="prev" onclick={usePrevious} disabled={!previous} aria-label="Reprendre la série précédente">{previous ? setText(previous) : '—'}</button>
     <input class="kg" inputmode="decimal" placeholder={kgHint !== null ? fmtKg(kgHint) : 'kg'} aria-label="Charge en kg"

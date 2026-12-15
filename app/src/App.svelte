@@ -38,6 +38,15 @@
   }
 
   onMount(check);
+  // links and panels can move to another page by changing the hash (e.g. the Coach panel's "Agrandir")
+  onMount(() => {
+    const follow = () => {
+      const id = tabs.find((t) => `#${t.id}` === location.hash.split('?')[0])?.id;
+      if (id && id !== current) current = id;
+    };
+    window.addEventListener('hashchange', follow);
+    return () => window.removeEventListener('hashchange', follow);
+  });
   const active = $derived(tabs.find((t) => t.id === current));
 </script>
 
