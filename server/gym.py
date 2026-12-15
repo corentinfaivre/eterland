@@ -67,6 +67,21 @@ class FinishBody(BaseModel):
     title: str | None = Field(default=None, max_length=120)
     note: str | None = Field(default=None, max_length=4000)
     live: dict | None = None
+    rating: int | None = Field(default=None, ge=1, le=5)
+    energy: int | None = Field(default=None, ge=1, le=5)
+
+
+class WorkoutEdit(BaseModel):
+    title: str | None = Field(default=None, max_length=120)
+    note: str | None = Field(default=None, max_length=4000)
+    rating: int | None = Field(default=None, ge=1, le=5)
+    energy: int | None = Field(default=None, ge=1, le=5)
+
+
+class MarkBody(BaseModel):
+    date: str = Field(max_length=10)
+    kind: str = Field(default="start", max_length=20)
+    label: str | None = Field(default=None, max_length=60)
 
 
 class CustomBody(BaseModel):
@@ -180,6 +195,39 @@ def gym_router(service: GymService, user, stream_coach) -> APIRouter:
             raise HTTPException(404, "séance inconnue")
         return {"ok": True}
 
+    @router.put("/workouts/{workout_id}")
+    @locked
+    def edit_workout(workout_id: str, body: WorkoutEdit):
+        try:
+            return gym.update_workout(service.db, service.catalog, workout_id, body.model_dump(exclude_unset=True))
+        except gym.GymError as exc:
+            fail(exc)
+
+    # ---------------------------------------------------------------- detailed stats and calendar marks
+    @router.get("/stats")
+    @locked
+    def stats(span: str = "90"):
+        service.reload()
+        try:
+            return gym.stats(service.db, service.catalog, service.training, service.life.program.raw,
+                             service.today(), span)
+        except gym.GymError as exc:
+            fail(exc)
+
+    @router.post("/marks")
+    @locked
+    def add_mark(body: MarkBody):
+        try:
+            return gym.add_mark(service.db, body.date, body.kind, body.label, service.now())
+        except gym.GymError as exc:
+            fail(exc)
+
+    @router.delete("/marks/{mark_id}")
+    @locked
+    def delete_mark(mark_id: int):
+        gym.delete_mark(service.db, mark_id)
+        return {"ok": True}
+
     # ---------------------------------------------------------------- live session
     @router.get("/live")
     @locked
@@ -224,7 +272,7 @@ def gym_router(service: GymService, user, stream_coach) -> APIRouter:
         service.reload()
         try:
             return gym.finish_live(service.db, service.catalog, service.training, service.now(), body.title,
-                                   body.note, body.live)
+                                   body.note, body.live, body.rating, body.energy)
         except gym.GymError as exc:
             fail(exc)
 

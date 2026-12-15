@@ -98,13 +98,15 @@ def seed(db: Database, today: date, now: datetime) -> None:
 
 
 def seed_gym(db: Database, today: date) -> None:
-    """10 weeks of the example program: 4 sessions a week, loads creeping up, a missed week, body weight."""
+    """26 weeks of the example program: 4 sessions a week, loads creeping up, two missed weeks, a program change,
+    how each session felt, body weight."""
     from core import gym
     from core.program import load_program
     from core.training import load_training
     training = load_training(load_program(EXAMPLE_HOME / "config"))
     catalog = gym.load_catalog(db)
-    start = today - timedelta(weeks=10)
+    WEEKS = 26
+    start = today - timedelta(weeks=WEEKS)
     base = {"db_bench": 20, "weighted_pullup": 0, "seated_cable_row": 45, "db_lateral_raise": 8, "pec_deck": 40,
             "seated_db_curl": 10, "rope_pushdown": 20, "back_squat": 50, "barbell_rdl": 45, "leg_extension": 35,
             "seated_calf_raise": 30, "hanging_leg_raise": 0, "db_shoulder_press": 14, "lat_pulldown": 45,
@@ -112,12 +114,13 @@ def seed_gym(db: Database, today: date) -> None:
             "overhead_triceps": 15, "leg_press": 100, "bulgarian_split_squat": 12, "lying_leg_curl": 30,
             "standing_calf_raise": 40, "cable_crunch": 30, "farmers_walk": 24}
     workouts, index = [], 0
-    for week in range(10):
-        if week == 6:
-            continue                      # a week off
+    feel = []
+    for week in range(WEEKS + 1):
+        if week in (6, 17):
+            continue                      # weeks off
         for n, weekday in enumerate((0, 1, 3, 5)):
             day = start + timedelta(weeks=week, days=weekday - start.weekday())
-            if day >= today or (week == 3 and n == 2):
+            if day >= today or (week in (3, 11, 20) and n == 2):
                 continue
             name = training.rotation[index % len(training.rotation)]
             index += 1
@@ -126,7 +129,7 @@ def seed_gym(db: Database, today: date) -> None:
             for e in training.sessions[name]:
                 if e.optional:
                     continue
-                load = base.get(e.id, 10) + (2 if e.id in ("db_bench", "back_squat", "leg_press") else 1) * (week // 2)
+                load = base.get(e.id, 10) + (2 if e.id in ("db_bench", "back_squat", "leg_press") else 1) * (week // 3) + (week % 4 == 3) * -1
                 low, high = e.reps or (8, 10)
                 reps = [min(high, low + (week % 3) + 1 - i) for i in range(e.sets)]
                 exercises.append({"title": e.name, "ref": gym.program_ref(catalog, e), "superset": None, "note": None,
@@ -134,13 +137,20 @@ def seed_gym(db: Database, today: date) -> None:
                                             "duration_s": None, "rpe": None} for r in reps]})
             exercises[0]["sets"].insert(0, {"type": "warmup", "weight_kg": round(base.get(training.sessions[name][0].id, 20) * 0.5),
                                             "reps": 10, "distance_m": None, "duration_s": None, "rpe": None})
+            feel.append((f"demo:{day}", 3 + (week + n) % 3, 2 + (week * 3 + n) % 4))
             workouts.append({"id": f"demo:{day}", "source": "csv", "title": name, "session": name, "start": begin,
                              "end": begin + timedelta(minutes=62 + (week * 7) % 20), "routine_id": None,
                              "updated_at": None, "note": None, "exercises": exercises})
     from core.training import ingest
     ingest(db, training, workouts, at(today, "08:00"))
     db.set_state("gym_next_index", str(index % len(training.rotation)))
-    for back in range(8, 110, 2):
+    for workout_id, rating, energy in feel[:-1]:
+        gym.set_feel(db, workout_id, rating, energy)
+    now = at(today, "08:00")
+    first = min(w["start"] for w in workouts).date()
+    gym.add_mark(db, first.isoformat(), "start", "Reprise", now)
+    gym.add_mark(db, (start + timedelta(weeks=12)).isoformat(), "program", "Upper / Lower 4 jours", now)
+    for back in range(8, 190, 2):
         d = today - timedelta(days=back)
         db.log_weight(d.isoformat(), round(70.6 - back * 0.012 + (back % 6) * 0.05, 2), at(d, "07:25"))
 

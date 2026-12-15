@@ -169,8 +169,6 @@
     border-radius: 12px; text-align: left; transition: background 0.2s; }
   .item:hover { background: var(--hover); }
   .item.on { background: color-mix(in srgb, var(--heat-3) 12%, transparent); }
-  .glyph { width: 2.3rem; height: 2.3rem; flex: none; border-radius: 12px; display: grid; place-items: center; font: 400 1.1rem var(--font-display);
-    background: var(--surface); color: var(--text); }
   .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
   .name { font-size: 0.95rem; }
   .sub { font-size: 0.76rem; color: var(--muted); }

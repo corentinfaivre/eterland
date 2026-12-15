@@ -131,6 +131,39 @@ def test_plans_and_switching_frequency(setup):
         gym.adopt_plan(db, docs, program.raw, 6, NOW)
 
 
+def test_feel_marks_and_stats(setup):
+    db, program, training, catalog = setup
+    gym.import_csv(db, catalog, training, CSV, PARIS, NOW)
+    catalog = gym.load_catalog(db)
+    live = gym.start_live(db, catalog, training, None, NOW - timedelta(minutes=50))
+    live["exercises"].append({"uid": "a", "ref": "bench_db", "name": "x", "rest": 120, "note": "", "superset": None,
+                              "sets": [{"uid": "s", "type": "normal", "kg": 26, "reps": 8, "done": True}]})
+    gym.save_live(db, live)
+    done = gym.finish_live(db, catalog, training, NOW, None, None, rating=4, energy=2)
+    assert done["rating"] == 4 and done["energy"] == 2
+    with pytest.raises(gym.GymError):
+        gym.update_workout(db, catalog, done["id"], {"rating": 9})
+    edited = gym.update_workout(db, catalog, done["id"], {"energy": 5, "note": "en forme"})
+    assert edited["rating"] == 4 and edited["energy"] == 5 and edited["note"] == "en forme"
+
+    gym.add_mark(db, "2026-12-01", "start", "", NOW)
+    with pytest.raises(gym.GymError):
+        gym.add_mark(db, "hier", "start", "", NOW)
+    data = gym.stats(db, catalog, training, program.raw, NOW.date(), "30")
+    assert data["totals"]["sessions"] == 2 and data["totals"]["rating"] == 4
+    assert data["marks"][0]["label"] == "Début"
+    assert data["groups"]["now"]["Pectoraux"] > 0 and data["groups"]["before"]["Pectoraux"] == 0
+    assert data["streak"]["since"] == 0 and data["streak"]["best"] >= 0
+    assert data["sessions"][-1]["energy"] == 5
+    assert gym.stats(db, catalog, training, program.raw, NOW.date(), "all")["first"] == "2026-12-08"
+    with pytest.raises(gym.GymError):
+        gym.stats(db, catalog, training, program.raw, NOW.date(), "7000")
+    page = gym.overview(db, catalog, training, program.raw, NOW.date(), NOW)
+    assert page["week"]["days"][1]["minutes"] == 50 and page["week"]["target"] > 0
+    series = gym.exercise_history(db, catalog, training, "bench_db")["series"]
+    assert series[-1]["kgs"] == [26] and series[0]["kgs"] == [24, 24]
+
+
 # ---------------------------------------------------------------------- API
 @pytest.fixture
 def api(tmp_path):
@@ -171,6 +204,12 @@ def test_api_flow(api):
                               "superset": None, "sets": [{"uid": "s", "type": "normal", "kg": 26, "reps": 6, "done": True}]})
     assert client.put("/api/gym/live", json=live).json() == {"ok": True}
     assert client.get("/api/gym/live").json()["live"]["exercises"][0]["sets"][0]["kg"] == 26
+    assert client.get("/api/gym/stats?span=90").json()["totals"]["sessions"] == 1
+    mark = client.post("/api/gym/marks", json={"date": "2026-12-10", "kind": "program", "label": "Programme 4 jours"}).json()
+    assert client.get("/api/gym").json()["marks"][0]["id"] == mark["id"]
+    assert client.delete(f"/api/gym/marks/{mark['id']}").json() == {"ok": True}
+    first = client.get("/api/gym/workouts").json()[0]["id"]
+    assert client.put(f"/api/gym/workouts/{first}", json={"rating": 5}).json()["rating"] == 5
     info = client.get("/api/gym/info?refs=bench_db").json()["bench_db"]
     assert info["previous_date"] == "2026-12-08"
 

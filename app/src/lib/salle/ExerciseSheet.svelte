@@ -4,12 +4,15 @@
   import Sheet from './Sheet.svelte';
   import Body from './Body.svelte';
   import Line from './Line.svelte';
-  import { day, kg, num, setText } from './format.js';
+  import Period from '../charts/Period.svelte';
+  import { day, kg, num, setText, isoDay } from './format.js';
 
   let { reference = $bindable(null), labels, equipment = {} } = $props();
   let data = $state(null);
   let error = $state('');
-  let metric = $state('e1rm');
+  let metric = $state('sets');
+  let span = $state('all');
+  const METRICS = [['sets', 'Poids par série'], ['e1rm', '1RM estimé'], ['volume', 'Volume'], ['reps', 'Répétitions']];
 
   $effect(() => {
     if (!reference) return;
@@ -17,7 +20,13 @@
     api.gym.exercise(reference).then((d) => (data = d)).catch((e) => (error = e.message));
   });
   const values = $derived(data ? Object.fromEntries([...data.primary.map((m) => [m, 2]), ...data.secondary.map((m) => [m, 1])]) : {});
-  const points = $derived(data ? data.series.filter((s) => s[metric]).map((s) => ({ date: s.date, value: s[metric] })) : []);
+  const since = $derived(span === 'all' ? '' : isoDay(new Date(Date.now() - (Number(span) - 1) * 86400000)));
+  const inSpan = $derived(data ? data.series.filter((s) => s.date >= since) : []);
+  const key = $derived(metric === 'sets' ? 'heaviest' : metric);
+  const points = $derived(inSpan.filter((s) => s[key]).map((s) => ({ date: s.date, value: s[key] })));
+  const scatter = $derived(metric === 'sets' ? inSpan.flatMap((s) => s.kgs.map((v) => ({ date: s.date, value: v }))) : []);
+  const delta = $derived(points.length > 1 ? points[points.length - 1].value - points[0].value : null);
+  const unitOf = $derived(metric === 'reps' ? ' reps' : ' kg');
 </script>
 
 <Sheet open={!!reference} label="Exercice" wide onclose={() => (reference = null)}>
@@ -38,12 +47,23 @@
       </div>
     </div>
     {#if data.series.length > 1}
-      <div class="seg" role="radiogroup" aria-label="Courbe">
-        {#each [['e1rm', '1RM estimé'], ['heaviest', 'Charge max'], ['volume', 'Volume']] as [k, l] (k)}
-          <button role="radio" aria-checked={metric === k} class:on={metric === k} onclick={() => (metric = k)}>{l}</button>
-        {/each}
-      </div>
-      {#key metric}<Line {points} format={kg} unit=" kg" height={150} />{/key}
+      <section class="chart">
+        <div class="chead">
+          <div class="seg" role="radiogroup" aria-label="Courbe">
+            {#each METRICS as [k, l] (k)}
+              <button role="radio" aria-checked={metric === k} class:on={metric === k} onclick={() => (metric = k)}>{l}</button>
+            {/each}
+          </div>
+          {#if delta !== null}
+            <span class="delta" class:up={delta > 0} class:down={delta < 0}>{delta > 0 ? '+' : ''}{metric === 'reps' ? Math.round(delta) : kg(Math.round(delta * 10) / 10)}{unitOf} sur la période</span>
+          {/if}
+        </div>
+        <Period bind:value={span} />
+        {#key `${metric}-${span}`}
+          <Line {points} {scatter} format={metric === 'reps' ? (v) => Math.round(v) : metric === 'volume' ? num : kg} unit={unitOf} height={200} />
+        {/key}
+        {#if metric === 'sets'}<p class="hint">Chaque point = une série de travail, la ligne suit la plus lourde de chaque séance.</p>{/if}
+      </section>
     {/if}
     <p class="eyebrow">Historique</p>
     <ul class="hist">
@@ -71,7 +91,14 @@
   .recs strong { font: 400 1.2rem var(--font-display); font-variant-numeric: tabular-nums; }
   .recs small { font-size: 0.72rem; }
   @media (max-width: 520px) { .ehead { grid-template-columns: 1fr; } }
-  .seg { display: flex; gap: 0.2rem; padding: 0.2rem; border-radius: 999px; border: 1px solid var(--line); width: fit-content; }
+  .chart { display: flex; flex-direction: column; gap: 0.7rem; padding: 0.9rem; border-radius: 18px; border: 1px solid var(--line); }
+  .chead { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+  .delta { font-size: 0.78rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .delta.up { color: var(--good); }
+  .delta.down { color: #d6455d; }
+  .hint { margin: 0; font-size: 0.72rem; color: var(--muted); }
+  .seg { display: flex; gap: 0.2rem; padding: 0.2rem; border-radius: 999px; border: 1px solid var(--line); width: fit-content; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .seg button { flex: none; }
   .seg button { border: none; background: none; border-radius: 999px; padding: 0.3rem 0.8rem; font-size: 0.8rem; color: var(--muted); transition: background 0.25s, color 0.25s; }
   .seg button.on { background: var(--accent); color: var(--accent-ink); }
   .hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

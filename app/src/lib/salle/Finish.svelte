@@ -6,23 +6,26 @@
   import { api, ApiError } from '../api.js';
   import Sheet from './Sheet.svelte';
   import Body from './Body.svelte';
+  import Feel from './Feel.svelte';
   import { clock, kg, minutes, num } from './format.js';
 
   let { open = $bindable(false), live, labels, worked, elapsed, volume, sets, onsaved, onunauthorized } = $props();
   let title = $state('');
   let note = $state('');
+  let rating = $state(null);
+  let energy = $state(null);
   let busy = $state(false);
   let error = $state('');
   let saved = $state(null);
   const shownVolume = new Tween(0, { duration: 1400, easing: cubicOut });
   const shownSets = new Tween(0, { duration: 1100, easing: cubicOut });
 
-  $effect(() => { if (open && !saved) { title = live.title; note = live.note ?? ''; error = ''; } });
+  $effect(() => { if (open && !saved) { title = live.title; note = live.note ?? ''; rating = null; energy = null; error = ''; } });
 
   async function save() {
     busy = true; error = '';
     try {
-      saved = await api.gym.finish({ title: title.trim() || live.title, note, live: $state.snapshot(live) });
+      saved = await api.gym.finish({ title: title.trim() || live.title, note, rating, energy, live: $state.snapshot(live) });
       shownVolume.target = saved.volume;
       shownSets.target = saved.sets;
     } catch (e) {
@@ -50,6 +53,7 @@
       <div><span>Séries</span><strong>{sets}</strong></div>
     </div>
     <label class="field"><span>Titre</span><input bind:value={title} maxlength="120" /></label>
+    <Feel bind:rating bind:energy />
     <label class="field"><span>Comment ça s'est passé ?</span>
       <textarea bind:value={note} rows="3" placeholder="Forme du jour, douleurs, réglages…"></textarea></label>
     {#if error}<p class="err">{error}</p>{/if}

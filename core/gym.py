@@ -136,6 +136,19 @@ CREATE TABLE IF NOT EXISTS gym_exercises (
     aliases    TEXT NOT NULL,      -- JSON list: titles that map to it
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS gym_feel (        -- how a session felt, kept apart so a Hevy re-sync keeps it
+    workout_id TEXT PRIMARY KEY,
+    rating     INTEGER,                      -- 1 to 5
+    energy     INTEGER                       -- 1 (vidé) to 5 (à fond)
+);
+CREATE TABLE IF NOT EXISTS gym_marks (       -- calendar marks: a start, a new program, any note
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    date       TEXT NOT NULL,
+    kind       TEXT NOT NULL,                -- start | program | note
+    label      TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gym_marks_date ON gym_marks (date);
 """
 
 
@@ -302,7 +315,8 @@ def exercise_history(db: Database, catalog: Catalog, training: Training, ref: st
         if record:
             best_ever = best
         out.append({"workout_id": item["workout_id"], "date": item["date"], "title": item["title"],
-                    "sets": item["sets"], "e1rm": best, "heaviest": heaviest or None, "volume": round(volume),
+                    "sets": item["sets"], "kgs": [s["weight_kg"] for s in work if s["weight_kg"]],
+                    "reps": sum(s["reps"] or 0 for s in work), "e1rm": best, "heaviest": heaviest or None, "volume": round(volume),
                     "record": record and len(out) > 0})
     info = exercise_info(db, catalog, training, ref)
     records = {
@@ -311,7 +325,7 @@ def exercise_history(db: Database, catalog: Catalog, training: Training, ref: st
         "volume": max((s["volume"] for s in out), default=None),
         "reps": max((s["reps"] or 0 for r in sessions.values() for s in working_sets(r["rows"])), default=None),
     }
-    return {**info, "sessions": list(reversed(out))[:limit], "series": out[-60:], "records": records,
+    return {**info, "sessions": list(reversed(out))[:limit], "series": out, "records": records,
             "count": len(out)}
 
 
@@ -331,7 +345,52 @@ def workout_summary(db: Database, row, catalog: Catalog) -> dict:
     return {"id": row["id"], "date": row["date"], "title": row["title"], "session": row["session"],
             "start": row["start"], "minutes": minutes, "source": row["source"],
             "volume": round(sum((s["weight_kg"] or 0) * (s["reps"] or 0) for s in work)),
-            "sets": len(work), "exercises": names, "note": row["note"] if "note" in row.keys() else None}
+            "sets": len(work), "exercises": names, "note": row["note"] if "note" in row.keys() else None,
+            **feel(db, row["id"])}
+
+
+def feel(db: Database, workout_id: str) -> dict:
+    row = db.conn.execute("SELECT rating, energy FROM gym_feel WHERE workout_id = ?", (workout_id,)).fetchone()
+    return {"rating": row["rating"] if row else None, "energy": row["energy"] if row else None}
+
+
+def _scale(value) -> int | None:
+    if value in (None, ""):
+        return None
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        raise GymError("note entre 1 et 5") from None
+    if not 1 <= value <= 5:
+        raise GymError("note entre 1 et 5")
+    return value
+
+
+def set_feel(db: Database, workout_id: str, rating=None, energy=None) -> None:
+    rating, energy = _scale(rating), _scale(energy)
+    with db.conn:
+        if rating is None and energy is None:
+            db.conn.execute("DELETE FROM gym_feel WHERE workout_id = ?", (workout_id,))
+        else:
+            db.conn.execute("INSERT INTO gym_feel (workout_id, rating, energy) VALUES (?, ?, ?) ON CONFLICT(workout_id) "
+                            "DO UPDATE SET rating = excluded.rating, energy = excluded.energy",
+                            (workout_id, rating, energy))
+
+
+def update_workout(db: Database, catalog: Catalog, workout_id: str, changes: dict) -> dict:
+    """Edit a past session from the page: title, note, rating, energy."""
+    row = db.workout(workout_id)
+    if row is None:
+        raise GymError("séance inconnue")
+    current = feel(db, workout_id)
+    with db.conn:
+        if "title" in changes and str(changes["title"] or "").strip():
+            db.conn.execute("UPDATE workouts SET title = ? WHERE id = ?", (str(changes["title"]).strip()[:120], workout_id))
+        if "note" in changes:
+            db.conn.execute("UPDATE workouts SET note = ? WHERE id = ?",
+                            ((str(changes["note"] or "").strip()[:2000] or None), workout_id))
+    set_feel(db, workout_id, changes.get("rating", current["rating"]), changes.get("energy", current["energy"]))
+    return workout_detail(db, catalog, workout_id)
 
 
 def workout_detail(db: Database, catalog: Catalog, workout_id: str) -> dict:
@@ -437,6 +496,7 @@ def overview(db: Database, catalog: Catalog, training: Training, program_raw: di
     last = (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
     cal = [{"date": r["date"], "title": r["title"], "session": r["session"], "id": r["id"]}
            for r in db.workouts_between(first.isoformat(), last.isoformat())]
+    cal_marks = marks(db, None, last.isoformat())
 
     seven = muscle_sets(db, catalog, (today - timedelta(days=6)).isoformat(), today.isoformat())
     thirty = {m: round(v / 30 * 7, 1) for m, v in muscle_sets(db, catalog, (today - timedelta(days=29)).isoformat(),
@@ -461,7 +521,8 @@ def overview(db: Database, catalog: Catalog, training: Training, program_raw: di
     return {
         "today": today.isoformat(), "goal": goal, "success": success, "streak": streak, "total": total,
         "month_count": month_count, "this_week": weeks[-1], "last_week": weeks[-2], "weeks": weeks,
-        "month": first.strftime("%Y-%m"), "calendar": cal,
+        "month": first.strftime("%Y-%m"), "calendar": cal, "marks": cal_marks,
+        "streaks": streaks(db, success, today), "week": this_week(db, catalog, training, today, goal),
         "muscles": {"7": seven, "30": thirty}, "muscle_labels": MUSCLES,
         "levels": [name for _, name in LEVELS],
         "weights": weights, "weight_start": program_raw.get("start_weight_kg"),
@@ -577,7 +638,7 @@ def _int(value) -> int | None:
 
 
 def finish_live(db: Database, catalog: Catalog, training: Training, now: datetime, title: str | None,
-                note: str | None, live: dict | None = None) -> dict:
+                note: str | None, live: dict | None = None, rating=None, energy=None) -> dict:
     live = live or get_live(db)
     if not live:
         raise GymError("pas de séance en cours")
@@ -591,7 +652,9 @@ def finish_live(db: Database, catalog: Catalog, training: Training, now: datetim
         best, previous = best_e1rm(rows), best_e1rm(before)
         if best and before and (previous is None or best > previous):
             records.append({"name": e["title"], "e1rm": best, "previous": previous})
+    rating, energy = _scale(rating), _scale(energy)
     ingest(db, training, [workout], now)
+    set_feel(db, workout["id"], rating, energy)
     save_live(db, None)
     summary = workout_detail(db, catalog, workout["id"])
     return {**summary, "records": records}
@@ -691,6 +754,7 @@ def adopt_plan(db: Database, yaml_docs: dict[str, dict], program_raw: dict, n: i
     if not result.get("ok"):
         raise GymError(result.get("error") or "; ".join(result.get("errors") or []))
     db.set_state("gym_next_index", "0")
+    add_mark(db, now.date().isoformat(), "program", f"Programme {n} jours", now)
     return result
 
 
@@ -705,3 +769,163 @@ def import_csv(db: Database, catalog: Catalog, training: Training, text: str, tz
     added = ingest(db, training, workouts, now)
     backfill_refs(db, catalog, now)
     return {"read": len(workouts), "added": len(added)}
+
+
+# ---------------------------------------------------------------------- calendar marks
+MARK_KINDS = {"start": "Début", "program": "Programme", "note": "Note"}
+
+
+def marks(db: Database, first: str | None = None, last: str | None = None) -> list[dict]:
+    rows = db.conn.execute("SELECT id, date, kind, label FROM gym_marks WHERE date BETWEEN ? AND ? ORDER BY date, id",
+                           (first or "0000", last or "9999")).fetchall()
+    return [dict(r) for r in rows]
+
+
+def add_mark(db: Database, day: str, kind: str, label: str, now: datetime) -> dict:
+    try:
+        date.fromisoformat(day)
+    except (TypeError, ValueError):
+        raise GymError("date invalide (AAAA-MM-JJ)") from None
+    if kind not in MARK_KINDS:
+        raise GymError("type de repère inconnu")
+    label = str(label or MARK_KINDS[kind]).strip()[:60]
+    with db.conn:
+        cur = db.conn.execute("INSERT INTO gym_marks (date, kind, label, created_at) VALUES (?, ?, ?, ?)",
+                              (day, kind, label, now.isoformat()))
+    return {"id": cur.lastrowid, "date": day, "kind": kind, "label": label}
+
+
+def delete_mark(db: Database, mark_id: int) -> None:
+    with db.conn:
+        db.conn.execute("DELETE FROM gym_marks WHERE id = ?", (mark_id,))
+
+
+# ---------------------------------------------------------------------- detailed stats
+GROUPS = {   # radar axes
+    "Dos": ("lats", "upper_back", "traps", "lower_back"),
+    "Pectoraux": ("chest",),
+    "Épaules": ("front_delts", "side_delts", "rear_delts"),
+    "Bras": ("biceps", "triceps", "forearms"),
+    "Jambes": ("quads", "hamstrings", "glutes", "calves", "adductors", "abductors"),
+    "Abdos": ("abs", "obliques"),
+}
+RANGES = {"30": 30, "90": 90, "180": 180, "365": 365}
+
+
+def _weeks(db: Database, catalog: Catalog, first: date, last: date) -> list[dict]:
+    """Per week (Monday first) between two dates: sessions, volume, working sets, minutes, mean energy."""
+    rows = db.workouts_between(monday(first).isoformat(), last.isoformat())
+    weeks: dict[str, dict] = {}
+    cursor = monday(first)
+    while cursor <= last:
+        weeks[cursor.isoformat()] = {"start": cursor.isoformat(), "sessions": 0, "volume": 0, "sets": 0, "minutes": 0}
+        cursor += timedelta(weeks=1)
+    for r in rows:
+        w = weeks.get(monday(date.fromisoformat(r["date"])).isoformat())
+        if w is None:
+            continue
+        summary = workout_summary(db, r, catalog)
+        w["sessions"] += 1
+        w["volume"] += summary["volume"]
+        w["sets"] += summary["sets"]
+        w["minutes"] += summary["minutes"] or 0
+    return list(weeks.values())
+
+
+def streaks(db: Database, success: int, today: date) -> dict:
+    """Weeks in a row with at least `success` sessions (the current week counts once it is reached) and the best run."""
+    rows = db.conn.execute("SELECT date FROM workouts ORDER BY date").fetchall()
+    if not rows:
+        return {"current": 0, "best": 0, "since": None, "last": None}
+    per_week: dict[date, int] = {}
+    for r in rows:
+        key = monday(date.fromisoformat(r["date"]))
+        per_week[key] = per_week.get(key, 0) + 1
+    week0 = monday(today)
+    best = run = 0
+    cursor = min(per_week)
+    while cursor <= week0:
+        if per_week.get(cursor, 0) >= success:
+            run += 1
+            best = max(best, run)
+        elif cursor != week0:
+            run = 0
+        cursor += timedelta(weeks=1)
+    last = rows[-1]["date"]
+    return {"current": run, "best": best, "since": (today - date.fromisoformat(last)).days, "last": last}
+
+
+def this_week(db: Database, catalog: Catalog, training: Training, today: date, goal: int) -> dict:
+    """Minutes trained each day of this week against the planned minutes (ring per day, ring for the week)."""
+    durations = [m for m in training.durations.values() if m] or [60]
+    per_session = round(sum(durations) / len(durations))
+    start = monday(today)
+    days = []
+    for i in range(7):
+        d = start + timedelta(days=i)
+        minutes = 0
+        items = db.workouts_between(d.isoformat(), d.isoformat())
+        for r in items:
+            minutes += workout_summary(db, r, catalog)["minutes"] or 0
+        days.append({"date": d.isoformat(), "minutes": minutes, "sessions": len(items)})
+    return {"days": days, "minutes": sum(d["minutes"] for d in days), "target": per_session * goal,
+            "per_session": per_session}
+
+
+def groups(values: dict[str, float]) -> dict[str, float]:
+    return {g: round(sum(values.get(m, 0) for m in ms), 1) for g, ms in GROUPS.items()}
+
+
+def stats(db: Database, catalog: Catalog, training: Training, program_raw: dict, today: date,
+          span: str = "90") -> dict:
+    """Everything the detailed views need for one period: weekly bars, consistency, muscle split against the
+    period before, the days trained with their program colour and marks, how sessions felt, body weight."""
+    raw = program_raw.get("training") or {}
+    goal = int(raw.get("sessions_per_week") or 4)
+    success = int(raw.get("weekly_success") or goal)
+    if span == "all":
+        oldest = db.conn.execute("SELECT min(date) FROM workouts").fetchone()[0]
+        first = date.fromisoformat(oldest) if oldest else today - timedelta(days=89)
+    elif span in RANGES or (span.isdigit() and 1 <= int(span) <= 3660):
+        first = today - timedelta(days=RANGES.get(span, int(span)) - 1)
+    else:
+        raise GymError("période inconnue")
+    days_n = (today - first).days + 1
+    prev_last = first - timedelta(days=1)
+    prev_first = prev_last - timedelta(days=days_n - 1)
+
+    weeks = _weeks(db, catalog, first, today)
+    full = [w for w in weeks if w["start"] != monday(today).isoformat()] or weeks
+    met = sum(1 for w in full if w["sessions"] >= success)
+
+    rows = db.workouts_between(first.isoformat(), today.isoformat())
+    sessions = [workout_summary(db, r, catalog) for r in rows]
+    felt = [s for s in sessions if s["rating"] or s["energy"]]
+    mean = lambda xs: round(sum(xs) / len(xs), 1) if xs else None  # noqa: E731
+
+    now_sets = muscle_sets(db, catalog, first.isoformat(), today.isoformat())
+    before_sets = muscle_sets(db, catalog, prev_first.isoformat(), prev_last.isoformat())
+    per_week = lambda v: round(v / days_n * 7, 1)  # noqa: E731
+
+    program_marks = marks(db, None, today.isoformat())
+    return {
+        "span": span, "first": first.isoformat(), "last": today.isoformat(), "days": days_n,
+        "goal": goal, "success": success, "weeks": weeks,
+        "consistency": {"weeks": len(full), "met": met, "rate": round(met / len(full) * 100) if full else 0,
+                        "per_week": round(len(sessions) / days_n * 7, 1)},
+        "totals": {"sessions": len(sessions), "volume": sum(s["volume"] for s in sessions),
+                   "sets": sum(s["sets"] for s in sessions),
+                   "minutes": sum(s["minutes"] or 0 for s in sessions),
+                   "avg_minutes": mean([s["minutes"] for s in sessions if s["minutes"]]),
+                   "rating": mean([s["rating"] for s in felt if s["rating"]]),
+                   "energy": mean([s["energy"] for s in felt if s["energy"]])},
+        "streak": streaks(db, success, today),
+        "muscles": {"now": {m: per_week(v) for m, v in now_sets.items()},
+                    "before": {m: per_week(v) for m, v in before_sets.items()}},
+        "groups": {"now": groups(now_sets), "before": groups(before_sets)},
+        "sessions": [{"id": s["id"], "date": s["date"], "title": s["title"], "session": s["session"],
+                      "minutes": s["minutes"], "volume": s["volume"], "rating": s["rating"], "energy": s["energy"]}
+                     for s in sessions],
+        "marks": program_marks,
+        "weights": [{"date": r["date"], "kg": r["kg"]} for r in db.weights_between(first.isoformat(), today.isoformat())],
+    }

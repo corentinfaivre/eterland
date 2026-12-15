@@ -3,9 +3,10 @@
   import { api } from '../api.js';
   import Sheet from './Sheet.svelte';
   import Body from './Body.svelte';
+  import Feel from './Feel.svelte';
   import { day, kg, minutes, num, setText } from './format.js';
 
-  let { id = $bindable(null), labels, onexercise, ondeleted } = $props();
+  let { id = $bindable(null), labels, onexercise, ondeleted, onchanged } = $props();
   let data = $state(null);
   let error = $state('');
   let confirm = $state(false);
@@ -16,6 +17,9 @@
     api.gym.workout(id).then((d) => (data = d)).catch((e) => (error = e.message));
   });
 
+  async function feel(changes) {
+    try { await api.gym.editWorkout(id, changes); onchanged?.(); } catch (e) { error = e.message; }
+  }
   async function remove() {
     if (!confirm) { confirm = true; return; }
     await api.gym.deleteWorkout(id);
@@ -39,6 +43,7 @@
       </div>
       <Body values={data.muscles} {labels} relative height={150} />
     </div>
+    <Feel bind:rating={data.rating} bind:energy={data.energy} compact onchange={feel} />
     {#if data.note}<p class="note">{data.note}</p>{/if}
     <ul class="exs">
       {#each data.exercises as e, i (i)}

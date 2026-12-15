@@ -7,7 +7,13 @@
   import Body from './Body.svelte';
   import Bars from './Bars.svelte';
   import Line from './Line.svelte';
-  import Calendar from './Calendar.svelte';
+  import MonthGrid from '../charts/MonthGrid.svelte';
+  import RingWeek from '../charts/RingWeek.svelte';
+  import Ring from '../charts/Ring.svelte';
+  import CalendarSheet from './CalendarSheet.svelte';
+  import StatsSheet from './StatsSheet.svelte';
+  import MuscleSheet from './MuscleSheet.svelte';
+  import { calendarDays } from './programs.js';
   import Mini from './Mini.svelte';
   import Live from './Live.svelte';
   import Plans from './Plans.svelte';
@@ -32,6 +38,7 @@
   let month = $state(null);
   let starting = $state(false);
   let now = $state(Date.now());
+  let sheet = $state(null);   // 'stats' | 'muscles' | 'calendar'
 
   async function guard(promise) {
     try { return await promise; } catch (e) {
@@ -80,6 +87,10 @@
     volume: { label: 'Volume', value: (w) => w.volume, format: (v) => `${(v / 1000).toFixed(1).replace('.', ',')} t` },
     minutes: { label: 'Durée', value: (w) => w.minutes, format: (v) => minutes(v) },
   };
+  const weekDays = $derived(data ? data.week.days.map((d, i) => ({ label: ['l', 'm', 'm', 'j', 'v', 's', 'd'][i], today: d.date === data.today,
+    value: d.minutes ? d.minutes / data.week.per_session : d.sessions ? 1 : 0, title: d.minutes ? minutes(d.minutes) : '' })) : []);
+  const consistency = $derived(data ? Math.round(data.weeks.slice(0, -1).filter((w) => w.sessions >= data.success).length / 15 * 100) : 0);
+  const calDays = $derived(data ? calendarDays(data.calendar, data.marks) : {});
   const ranked = $derived(data ? Object.entries(data.muscles[muscleRange]).filter(([m]) => m !== 'cardio').sort((a, b) => b[1] - a[1]) : []);
   const lagging = $derived(data && catalog ? Object.keys(labels).filter((m) => !['cardio', 'neck', 'adductors', 'abductors'].includes(m) && (data.muscles[muscleRange][m] ?? 0) < 4) : []);
 
@@ -194,16 +205,16 @@
       </section>
 
       <!-- tiles -->
-      <div class="stats" style="--i:1">
+      <button class="stats" style="--i:1" onclick={() => (sheet = 'stats')} aria-label="Statistiques détaillées">
         <div class="stat">
           <span class="label">Cette semaine</span>
           <strong>{data.this_week.sessions}<small>/{data.goal}</small></strong>
           <span class="pips">{#each Array(data.goal) as _, i (i)}<i class:full={i < data.this_week.sessions} style="--i:{i}"></i>{/each}</span>
         </div>
         <div class="stat">
-          <span class="label">Série en cours</span>
-          <strong>{data.streak}<small> sem.</small></strong>
-          <span class="sub">objectif {data.success}+ séances / sem.</span>
+          <span class="label">Séances notées</span>
+          <strong>{data.total}</strong>
+          <span class="sub">objectif {data.success}+ / semaine</span>
         </div>
         <div class="stat">
           <span class="label">Ce mois</span>
@@ -215,12 +226,12 @@
           <strong>{(data.last_week.volume / 1000).toFixed(1).replace('.', ',')}<small> t</small></strong>
           <span class="sub">{data.last_week.sets} séries · {minutes(data.last_week.minutes)}</span>
         </div>
-      </div>
+      </button>
 
       <!-- muscle map -->
       <section class="card muscles" style="--i:2">
         <div class="card-head">
-          <h3>Muscles travaillés</h3>
+          <button class="more" onclick={() => (sheet = 'muscles')}>Muscles travaillés<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M10 8h6v6" /></svg></button>
           <div class="seg" role="radiogroup" aria-label="Période">
             {#each [['7', '7 jours'], ['30', 'Moy. 30 j']] as [k, l] (k)}
               <button role="radio" aria-checked={muscleRange === k} class:on={muscleRange === k} onclick={() => (muscleRange = k)}>{l}</button>
@@ -246,10 +257,37 @@
         {/if}
       </section>
 
+      <!-- streak and consistency -->
+      <section class="card streak" style="--i:3">
+        <div class="card-head">
+          <button class="more" onclick={() => (sheet = 'stats')}>Régularité<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M10 8h6v6" /></svg></button>
+          <span class="muted small">constance 15 sem. : <b>{consistency} %</b></span>
+        </div>
+        <div class="sk">
+          <div class="flame">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="f1" d="M12 2.5c.6 3.2 4.8 5.3 4.8 10.2A4.8 4.8 0 0 1 12 17.5a4.8 4.8 0 0 1-4.8-4.8c0-2.2 1.2-3.5 2.2-4.6.3 1.5 1 2.3 1.8 2.6C11 8.3 10.8 5.2 12 2.5z" /><path class="f2" d="M12 11.2c.3 1.6 2.2 2.4 2.2 4.4a2.2 2.2 0 0 1-4.4 0c0-1 .5-1.6 1-2.1.1.6.4 1 .8 1.1-.2-1.2-.1-2.3.4-3.4z" /></svg>
+            <div><strong>{data.streaks.current}<small> sem.</small></strong><span>série en cours</span></div>
+          </div>
+          <div class="flame best">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v3a5 5 0 0 1-10 0zM7 5H4.5v1.5A3 3 0 0 0 7.4 9.5M17 5h2.5v1.5a3 3 0 0 1-2.9 3M12 12v4M8.5 20h7M10 16h4v4h-4z" /></svg>
+            <div><strong>{data.streaks.best}<small> sem.</small></strong><span>record</span></div>
+          </div>
+          <div class="flame">
+            <Ring value={data.week.minutes / data.week.target} size={46} stroke={6} color="var(--heat-3)" track="color-mix(in srgb, var(--heat-3) 15%, transparent)" />
+            <div><strong>{data.week.minutes}<small>/{data.week.target} min</small></strong><span>cette semaine</span></div>
+          </div>
+          <div class="flame">
+            <span class="since">{data.streaks.since ?? '—'}</span>
+            <div><strong>{data.streaks.since === 0 ? "Aujourd'hui" : `${data.streaks.since ?? '—'} j`}</strong><span>depuis la dernière séance</span></div>
+          </div>
+        </div>
+        <RingWeek days={weekDays} size={36} stroke={5} />
+      </section>
+
       <!-- weeks -->
       <section class="card weeks" style="--i:3">
         <div class="card-head">
-          <h3>16 dernières semaines</h3>
+          <button class="more" onclick={() => (sheet = 'stats')}>16 dernières semaines<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M10 8h6v6" /></svg></button>
           <div class="seg" role="radiogroup" aria-label="Mesure">
             {#each Object.entries(METRICS) as [k, m] (k)}
               <button role="radio" aria-checked={metric === k} class:on={metric === k} onclick={() => (metric = k)}>{m.label}</button>
@@ -264,16 +302,24 @@
 
       <!-- body weight -->
       <section class="card weight" style="--i:4">
-        <div class="card-head"><h3>Poids</h3><span class="muted small">pesées des 4 derniers mois</span></div>
-        <Line points={data.weights.map((w) => ({ date: w.date, value: w.kg }))} format={kg} unit=" kg" height={150}
-          bands={[data.weight_start && { label: 'Départ', value: data.weight_start }, data.weight_goal && { label: 'Objectif', value: data.weight_goal }].filter(Boolean)} />
+        <div class="card-head"><button class="more" onclick={() => (sheet = 'stats')}>Poids<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M10 8h6v6" /></svg></button><span class="muted small">4 derniers mois</span></div>
+        <Line points={data.weights.map((w) => ({ date: w.date, value: w.kg }))} format={kg} unit=" kg" height={150} />
+        {#if data.weight_goal}<p class="muted small goal">Objectif {kg(data.weight_goal)} kg{data.weight_start ? ` · départ ${kg(data.weight_start)} kg` : ''}</p>{/if}
       </section>
 
       <!-- calendar -->
-      <section class="card calendar" style="--i:5">
-        <div class="card-head"><h3>Calendrier</h3><span class="muted small">bande = semaine réussie</span></div>
-        <Calendar month={data.month} today={data.today} workouts={data.calendar} success={data.success}
-          onmonth={shiftMonth} onpick={(id) => (workoutId = id)} />
+      <section class="card calendar" style="--i:6">
+        <div class="card-head">
+          <button class="more" onclick={() => (sheet = 'calendar')}>Calendrier<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M10 8h6v6" /></svg></button>
+          <div class="mnav">
+            <button class="round" onclick={() => shiftMonth(-1)} aria-label="Mois précédent">‹</button>
+            <button class="round" onclick={() => shiftMonth(1)} aria-label="Mois suivant" disabled={data.month >= data.today.slice(0, 7)}>›</button>
+          </div>
+        </div>
+        {#key data.month}
+          <MonthGrid months={[data.month]} today={data.today} days={calDays} compact
+            onpick={(iso) => { const w = data.calendar.find((c) => c.date === iso); if (w) workoutId = w.id; else sheet = 'calendar'; }} />
+        {/key}
       </section>
 
       <!-- key lifts -->
@@ -365,8 +411,11 @@
     ondiscarded={() => { live = null; showLive = false; load(); }}
     oncoach={() => (coach = true)} oncatalog={loadCatalog} {onunauthorized} />
 {/if}
+<StatsSheet bind:open={() => sheet === 'stats', (v) => (sheet = v ? 'stats' : null)} weightStart={data?.weight_start} weightGoal={data?.weight_goal} />
+<MuscleSheet bind:open={() => sheet === 'muscles', (v) => (sheet = v ? 'muscles' : null)} {labels} />
+<CalendarSheet bind:open={() => sheet === 'calendar', (v) => (sheet = v ? 'calendar' : null)} onworkout={(id) => { sheet = null; workoutId = id; }} onchanged={load} />
 <CoachSheet bind:open={coach} live={!!live} {onunauthorized} />
-<WorkoutSheet bind:id={workoutId} {labels} onexercise={(r) => { workoutId = null; exerciseRef = r; }} ondeleted={() => { past = []; load(); }} />
+<WorkoutSheet bind:id={workoutId} {labels} onchanged={load} onexercise={(r) => { workoutId = null; exerciseRef = r; }} ondeleted={() => { past = []; load(); }} />
 <ExerciseSheet bind:reference={exerciseRef} {labels} equipment={catalog?.equipment} />
 
 <style>
@@ -393,8 +442,9 @@
     .next { grid-column: 1 / 5; grid-row: span 2; }
     .stats { grid-column: 5 / 7; }
     .muscles { grid-column: 5 / 7; }
-    .weeks { grid-column: 1 / 4; }
-    .weight { grid-column: 4 / 7; }
+    .streak { grid-column: 1 / 3; }
+    .weeks { grid-column: 3 / 5; }
+    .weight { grid-column: 5 / 7; }
     .calendar { grid-column: 1 / 3; }
     .lifts { grid-column: 3 / 5; }
     .recent { grid-column: 5 / 7; }
@@ -407,6 +457,30 @@
     animation: enter 0.8s var(--ease-out) both; animation-delay: calc(0.08s + var(--i) * 70ms); }
   .card-head { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; margin-bottom: 0.8rem; flex-wrap: wrap; }
   .card h3 { margin: 0; font: 500 1rem var(--font-ui); }
+  .more { display: inline-flex; align-items: center; gap: 0.3rem; border: none; background: none; padding: 0; color: var(--text); font: 500 1rem var(--font-ui); }
+  .more svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: 0.45;
+    transition: transform 0.3s var(--spring), opacity 0.2s; }
+  .more:hover svg { opacity: 1; transform: translate(2px, -2px); }
+  .small b { color: var(--text); font-weight: 600; }
+
+  /* streak */
+  .streak { display: flex; flex-direction: column; gap: 0.9rem; }
+  .sk { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; }
+  .flame { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.7rem; border-radius: 16px; background: var(--surface); min-width: 0; }
+  .flame > svg { width: 2.1rem; height: 2.1rem; flex: none; }
+  .flame .f1 { fill: var(--heat-3); animation: flick 2.4s ease-in-out infinite; transform-origin: 50% 90%; }
+  .flame .f2 { fill: var(--heat-1); }
+  .flame.best svg { fill: none; stroke: var(--class); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .flame div { display: flex; flex-direction: column; min-width: 0; }
+  .flame strong { font: 400 1.3rem/1.1 var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .flame small { font-size: 0.6em; color: var(--muted); }
+  .flame span { font-size: 0.7rem; color: var(--muted); }
+  .since { width: 2.6rem; height: 2.6rem; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--peach); color: var(--on-peach);
+    font: 400 1.2rem var(--font-display) !important; }
+  @keyframes flick { 50% { transform: scale(1.06, 0.96) skewX(-2deg); } }
+  @media (prefers-reduced-motion: reduce) { .flame .f1 { animation: none; } }
+  .mnav { display: flex; gap: 0.3rem; }
+  .round { width: 1.9rem; height: 1.9rem; border-radius: 50%; border: 1px solid var(--line); background: none; color: var(--text); }
   .small { font-size: 0.78rem; }
   .seg { display: flex; gap: 0.15rem; padding: 0.18rem; border-radius: 999px; background: var(--surface); }
   .seg button { border: none; background: none; border-radius: 999px; padding: 0.28rem 0.7rem; font-size: 0.76rem; color: var(--muted); transition: background 0.25s, color 0.25s; }
@@ -446,7 +520,7 @@
   .free { border: 1px solid color-mix(in srgb, var(--on-peach) 30%, transparent); background: none; color: inherit; border-radius: 999px; padding: 0.9rem 1.1rem; }
 
   /* stats */
-  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; animation: enter 0.8s var(--ease-out) both; animation-delay: 0.15s; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; border: none; background: none; padding: 0; text-align: left; color: inherit; animation: enter 0.8s var(--ease-out) both; animation-delay: 0.15s; }
   .stat { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.85rem 0.95rem; border-radius: 18px; background: var(--surface); }
   .stat .label { font-size: 0.76rem; color: var(--muted); }
   .stat strong { font: 400 1.7rem/1.1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -457,7 +531,8 @@
   .pips i.full { background: var(--heat-3); animation: grow 0.6s var(--ease-out) both; animation-delay: calc(0.4s + var(--i) * 90ms); transform-origin: left; }
 
   /* muscles */
-  .map { display: grid; grid-template-columns: 1fr auto; gap: 0.8rem; align-items: center; }
+  .map { display: grid; grid-template-columns: 1fr 8.5rem; gap: 0.8rem; align-items: center; }
+  .goal { margin: 0.3rem 0 0; }
   .side { display: flex; flex-direction: column; gap: 0.4rem; min-width: 7.5rem; }
   .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.72rem; color: var(--muted); }
   .legend li { display: flex; align-items: center; gap: 0.4rem; }

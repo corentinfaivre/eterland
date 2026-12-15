@@ -2,18 +2,12 @@
 
 Eterland is MIT licensed. It includes the following third-party material.
 
-## body-muscles (Apache License 2.0)
+## react-native-body-highlighter (MIT License)
 
-`app/src/lib/salle/body.js` contains the SVG paths of the front and back muscle map from
-[body-muscles](https://github.com/vulovix/body-muscles), regrouped into Eterland's muscle list.
-
-    Body Muscles
-    Copyright 2024 Ivan Vulović
-
-    This product includes software developed by Ivan Vulović.
-    https://github.com/vulovix/body-muscles
-
-Licensed under the Apache License, Version 2.0: see `licenses/body-muscles-APACHE-2.0.txt`.
+`app/src/lib/salle/body.js` contains the SVG paths of the front and back body from
+[react-native-body-highlighter](https://github.com/HichamELBSI/react-native-body-highlighter)
+(Copyright (c) 2022 ELABBASSI Hicham), regrouped into Eterland's muscle list.
+Licensed under the MIT License: see `licenses/react-native-body-highlighter-MIT.txt`.
 
 ## Exercise catalog
 

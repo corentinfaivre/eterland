@@ -19,5 +19,4 @@
   .mini { width: var(--s); height: var(--s); flex: none; display: flex; justify-content: center; align-items: flex-start; padding-top: 3px;
     border-radius: 12px; background: var(--surface); overflow: hidden; }
   .mini.low { align-items: flex-end; padding: 0 0 3px; }
-  .mini :global(path) { stroke-width: 0.3; }
 </style>

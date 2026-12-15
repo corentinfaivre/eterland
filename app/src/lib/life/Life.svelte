@@ -6,7 +6,7 @@
   import { Tween } from 'svelte/motion';
   import { cubicOut } from 'svelte/easing';
   import { api, ApiError } from '../api.js';
-  import Ring from './Ring.svelte';
+  import Ring from '../charts/Ring.svelte';
   import Check from './Check.svelte';
   import Segmented from './Segmented.svelte';
   import Water from './Water.svelte';
