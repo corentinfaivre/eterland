@@ -149,7 +149,7 @@
       <h1>Salle</h1>
     </div>
     <div class="actions">
-      <button class="pill" onclick={() => (coach = true)}>
+      <button class="pill" class:on={coach} aria-expanded={coach} onclick={() => (coach = !coach)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V15h.5A2.5 2.5 0 0 1 5 12.5z" /></svg>
         Coach
       </button>
@@ -409,7 +409,7 @@
   <Live bind:live {catalog} {labels} onminimize={() => { showLive = false; load(); }}
     onfinished={() => { live = null; showLive = false; past = []; load(); loadCatalog(); }}
     ondiscarded={() => { live = null; showLive = false; load(); }}
-    oncoach={() => (coach = true)} oncatalog={loadCatalog} {onunauthorized} />
+    oncoach={() => (coach = !coach)} oncatalog={loadCatalog} {onunauthorized} />
 {/if}
 <StatsSheet bind:open={() => sheet === 'stats', (v) => (sheet = v ? 'stats' : null)} weightStart={data?.weight_start} weightGoal={data?.weight_goal} />
 <MuscleSheet bind:open={() => sheet === 'muscles', (v) => (sheet = v ? 'muscles' : null)} {labels} />
@@ -419,12 +419,13 @@
 <ExerciseSheet bind:reference={exerciseRef} {labels} equipment={catalog?.equipment} />
 
 <style>
-  .salle { width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.2rem 1rem 6rem; display: flex; flex-direction: column; gap: 1rem; }
+  .salle { container: salle / inline-size; width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.2rem 1rem 6rem; display: flex; flex-direction: column; gap: 1rem; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; animation: enter 0.7s var(--ease-out) both; }
   .eyebrow { margin: 0; font-size: 0.76rem; color: var(--muted); letter-spacing: 0.02em; }
   h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
   .pill { display: inline-flex; align-items: center; gap: 0.45rem; border: 1px solid var(--line); background: var(--surface-strong); border-radius: 999px;
     padding: 0.55rem 1rem; font-size: 0.9rem; transition: transform 0.25s var(--spring), background 0.2s; }
+  .pill.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
   .pill:hover { background: var(--hover); }
   .pill:active { transform: scale(0.96); }
   .pill svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
@@ -437,7 +438,7 @@
   .err { color: #d6455d; }
 
   .grid { display: grid; gap: 0.8rem; }
-  @media (min-width: 1000px) {
+  @container salle (min-width: 1000px) {
     .grid { grid-template-columns: repeat(6, 1fr); align-items: start; }
     .next { grid-column: 1 / 5; grid-row: span 2; }
     .stats { grid-column: 5 / 7; }
@@ -449,7 +450,7 @@
     .lifts { grid-column: 3 / 5; }
     .recent { grid-column: 5 / 7; }
   }
-  @media (min-width: 700px) and (max-width: 999px) {
+  @container salle (min-width: 700px) and (max-width: 999px) {
     .grid { grid-template-columns: 1fr 1fr; }
     .next, .muscles, .weeks { grid-column: 1 / -1; }
   }
