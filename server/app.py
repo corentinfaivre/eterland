@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 
 from .auth import COOKIE, PasswordFile, Throttle
 from .checkins import Checkins
+from .gym import GymService, gym_router
 from .life import LifeService, life_router
 from .push import Push
 from .coach import CoachClient, CoachError, session_id
@@ -173,6 +174,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     # ------------------------------------------------------------------ Life page
     if life is not None:
         app.include_router(life_router(life, user, stream_coach))
+        app.include_router(gym_router(GymService(life), user, stream_coach))
 
     # ------------------------------------------------------------------ push
     def need_push() -> Push:

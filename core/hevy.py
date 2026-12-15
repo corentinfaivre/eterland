@@ -104,8 +104,10 @@ def workout_from_api(data: dict, tz: ZoneInfo) -> dict:
         "start": _parse_iso(data["start_time"], tz),
         "end": _parse_iso(data["end_time"], tz) if data.get("end_time") else None,
         "routine_id": data.get("routine_id"), "updated_at": data.get("updated_at"),
+        "note": (data.get("description") or "").strip() or None,
         "exercises": [{
             "title": e.get("title") or "?", "template_id": e.get("exercise_template_id"),
+            "superset": e.get("superset_id"), "note": (e.get("notes") or "").strip() or None,
             "sets": [{"type": s.get("type") or "normal", "weight_kg": s.get("weight_kg"), "reps": s.get("reps"),
                       "distance_m": s.get("distance_meters"), "duration_s": s.get("duration_seconds"),
                       "rpe": s.get("rpe")} for s in e.get("sets") or []],
@@ -144,10 +146,14 @@ def parse_csv(text: str, tz: ZoneInfo) -> list[dict]:
             start = _parse_csv_date(row["start_time"], tz)
             end = _parse_csv_date(row["end_time"], tz) if row.get("end_time") else None
             workouts[key] = {"id": f"csv:{start:%Y-%m-%dT%H:%M}", "source": "csv", "title": row["title"],
-                             "start": start, "end": end, "routine_id": None, "updated_at": None, "exercises": []}
+                             "start": start, "end": end, "routine_id": None, "updated_at": None, "exercises": [],
+                             "note": (row.get("description") or "").strip() or None}
         exercises = workouts[key]["exercises"]
         if not exercises or exercises[-1]["title"] != row["exercise_title"] or row["set_index"] == "0":
-            exercises.append({"title": row["exercise_title"], "template_id": None, "sets": []})
+            superset = (row.get("superset_id") or "").strip()
+            exercises.append({"title": row["exercise_title"], "template_id": None, "sets": [],
+                              "superset": int(superset) if superset.isdigit() else None,
+                              "note": (row.get("exercise_notes") or "").strip() or None})
         reps = _num(row.get("reps"))
         duration = _num(row.get("duration_seconds"))
         distance = _num(row.get("distance_km"))

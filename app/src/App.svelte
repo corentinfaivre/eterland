@@ -11,7 +11,7 @@
 
   let state = $state('loading'); // loading | login | app | offline
   let configured = $state(true);
-  let current = $state(tabs.find((t) => `#${t.id}` === location.hash)?.id ?? tabs[0].id);
+  let current = $state(tabs.find((t) => `#${t.id}` === location.hash.split('?')[0])?.id ?? tabs[0].id);
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   let hideInstall = $state(localStorage.getItem('hide-install') === '1');
