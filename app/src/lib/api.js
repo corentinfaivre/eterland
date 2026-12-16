@@ -78,6 +78,25 @@ export const api = {
     mode: (id, mode) => request('PUT', `/api/settings/calendars/${id}/mode`, { mode }),
     sync: () => request('POST', '/api/settings/sync'),
   },
+  nutrition: {
+    page: (day, month) => request('GET', `/api/nutrition?${new URLSearchParams({ ...(day ? { day } : {}), ...(month ? { month } : {}) })}`),
+    day: (day) => request('GET', `/api/nutrition/day${day ? `?day=${day}` : ''}`),
+    foods: (q = '', scope = 'all', limit = 30) => request('GET', `/api/nutrition/foods?${new URLSearchParams({ q, scope, limit })}`),
+    offSearch: (q) => request('GET', `/api/nutrition/foods/off?${new URLSearchParams({ q })}`),
+    keepOff: (code) => request('POST', `/api/nutrition/foods/off/${encodeURIComponent(code)}`),
+    food: (key) => request('GET', `/api/nutrition/foods/${encodeURIComponent(key)}`),
+    addFood: (food) => request('POST', '/api/nutrition/foods', food),
+    editFood: (key, food) => request('PUT', `/api/nutrition/foods/${encodeURIComponent(key)}`, food),
+    deleteFood: (key) => request('DELETE', `/api/nutrition/foods/${encodeURIComponent(key)}`),
+    favorite: (key, on) => request('PUT', `/api/nutrition/foods/${encodeURIComponent(key)}/favorite`, { on }),
+    barcode: (code) => request('GET', `/api/nutrition/barcode/${encodeURIComponent(code)}`),
+    addMeal: (meal) => request('POST', '/api/nutrition/meals', meal),
+    meal: (id) => request('GET', `/api/nutrition/meals/${id}`),
+    editMeal: (id, changes) => request('PUT', `/api/nutrition/meals/${id}`, changes),
+    deleteMeal: (id) => request('DELETE', `/api/nutrition/meals/${id}`),
+    fixed: (day, slot, eaten) => request('POST', '/api/nutrition/fixed', { day, slot, eaten }),
+    targets: (t) => request('PUT', '/api/nutrition/targets', t),
+  },
   gym: {
     page: (month) => request('GET', `/api/gym${month ? `?month=${month}` : ''}`),
     catalog: () => request('GET', '/api/gym/catalog'),
@@ -110,6 +129,16 @@ export const api = {
 // A message to Coach from the Salle page (with the live session as context).
 export function sendGymCoach(text, onEvent) {
   return streamPost('/api/gym/coach', { text }, onEvent);
+}
+
+// The AI scan of the Nutrition page: photo and/or text -> Coach; the `done` event carries `result`.
+export function sendScan(scan, onEvent) {
+  return streamPost('/api/nutrition/scan', scan, onEvent);
+}
+
+// A message to Coach from the Nutrition page (the day's totals as context).
+export function sendNutritionCoach(text, onEvent, day) {
+  return streamPost('/api/nutrition/coach', { text, day }, onEvent);
 }
 
 // A message to Coach from the Calendrier page (tab and day shown as context).

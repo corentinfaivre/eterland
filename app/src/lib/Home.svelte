@@ -13,6 +13,7 @@
   import Module from './modules/Module.svelte';
   import Team from './modules/Team.svelte';
   import GymWeek from './modules/GymWeek.svelte';
+  import NutriWeek from './modules/NutriWeek.svelte';
   import Upcoming from './life/Upcoming.svelte';
   import AgentPanel from './agent/AgentPanel.svelte';
   import AgendaModule from './agenda/AgendaModule.svelte';
@@ -32,6 +33,7 @@
     { id: 'equipe', label: 'Équipe', w: 2 },
     { id: 'journee', label: "Aujourd'hui", w: 2 },
     { id: 'salle', label: 'Salle', w: 2 },
+    { id: 'nutrition', label: 'Nutrition', w: 1 },
     { id: 'bilan', label: 'Bilan du soir', w: 1 },
     { id: 'avenir', label: 'À venir', w: 1 },
     { id: 'activite', label: 'Activité récente', w: 2 },
@@ -154,6 +156,15 @@
           <Module title="Salle" icon="gym" count={day ? `${day.gym.done}/${day.gym.goal} cette semaine` : ''} to="salle" {go} linkLabel="ouvrir la salle">
             {#if day}<GymWeek gym={day.gym} today={day.today} onchoose={() => (coach = true)} />{/if}
           </Module>
+        {:else if id === 'nutrition'}
+          <Module title="Nutrition" icon="food" count={day ? (day.nutrition.streak ? `🔥 ${day.nutrition.streak} j de suite` : `${day.nutrition.meals_counted} repas`) : ''} to="nutrition" {go} linkLabel="ouvrir la nutrition">
+            {#if day}
+              {@const left = Math.max(0, day.nutrition.kcal_target[0] - kcal)}
+              <p class="big">{nf(left)}<small> kcal</small></p>
+              <p class="sub">{left > 0 ? 'encore à manger pour tenir ta journée' : 'journée tenue, bravo'}</p>
+              {#if day.nutrition.week}<div class="nweek"><NutriWeek week={day.nutrition.week} today={day.today} showStreak={false} color="var(--heat-3)" size={28} /></div>{/if}
+            {/if}
+          </Module>
         {:else if id === 'bilan'}
           <Module title="Bilan du soir" icon="moon" tone="ink">
             <p class="big">21:30</p>
@@ -249,6 +260,8 @@
 
   .big { margin: 0.2rem 0 0.3rem; font: 300 2.6rem/1 var(--font-display); letter-spacing: -0.02em; }
   .big.small { font-size: 1.8rem; }
+  .big small { font: 400 0.85rem var(--font-ui); color: var(--muted); letter-spacing: 0; }
+  .nweek { margin-top: 0.9rem; }
   .sub { margin: 0; font-size: 0.82rem; color: var(--muted); line-height: 1.45; }
   :global(.ink) .sub { color: inherit; opacity: 0.72; }
 

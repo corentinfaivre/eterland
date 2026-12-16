@@ -20,6 +20,7 @@ from .settings import StateSessions, settings_router
 from .themis import ThemisClient
 from .gym import GymService, gym_router
 from .life import LifeService, life_router
+from .nutrition import nutrition_router
 from .push import Push
 from .coach import CoachClient, CoachError, session_id
 from .store import SESSION_DAYS, WebStore
@@ -136,15 +137,16 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     async def send_coach(body: ChatBody):
         return await stream_coach(body.text, body.text, [])
 
-    async def stream_coach(prompt: str, shown: str, images: list[str]) -> StreamingResponse:
+    async def stream_coach(prompt: str, shown: str, images: list[str], finish=None) -> StreamingResponse:
         """Sends `prompt` (and images) to Coach in the day's session, stores `shown` as the user's message
         and streams the answer as server-sent events. Used by the chat and by the Life page."""
         sid = session_id()
-        return await stream_agent("coach", lambda: coach.stream(prompt, sid, images), shown, sid)
+        return await stream_agent("coach", lambda: coach.stream(prompt, sid, images), shown, sid, finish=finish)
 
-    async def stream_agent(agent: str, produce, shown: str, sid: str = "") -> StreamingResponse:
+    async def stream_agent(agent: str, produce, shown: str, sid: str = "", finish=None) -> StreamingResponse:
         """Stores `shown` as the user's message in `agent`'s conversation, streams what `produce()` yields
-        (delta / tool events) as server-sent events, and stores the answer."""
+        (delta / tool events) as server-sent events, and stores the answer. `finish(text)`, when given, turns
+        the answer into data for the page (the `done` event carries it as `result`, or `result_error`)."""
         sid = sid or session_id()
         sent = store.add_message(agent, "user", shown, sid)
         queue: asyncio.Queue = asyncio.Queue()
@@ -159,7 +161,13 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
                     await queue.put(event)
                 text = "".join(parts).strip() or "(pas de réponse)"
                 saved = store.add_message(agent, "assistant", text, sid)
-                await queue.put({"type": "done", "id": saved["id"], "text": text, "created_at": saved["created_at"]})
+                done = {"type": "done", "id": saved["id"], "text": text, "created_at": saved["created_at"]}
+                if finish is not None:
+                    try:
+                        done["result"] = finish(text)
+                    except ValueError as exc:
+                        done["result_error"] = str(exc)
+                await queue.put(done)
             except CoachError as exc:
                 log.warning("%s: %s", agent, exc)
                 await queue.put({"type": "error", "text": str(exc)})
@@ -190,6 +198,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     if life is not None:
         app.include_router(life_router(life, user, stream_coach))
         app.include_router(gym_router(GymService(life), user, stream_coach))
+        app.include_router(nutrition_router(life, user, stream_coach))
         app.include_router(agenda_router(agenda_service, user, stream_coach))
         app.include_router(settings_router(agenda_service, user, stream_agent, stream_coach,
                                            themis or ThemisClient(sessions=StateSessions(life.db))))

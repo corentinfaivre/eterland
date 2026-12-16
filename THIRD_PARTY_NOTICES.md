@@ -13,3 +13,21 @@ Licensed under the MIT License: see `licenses/react-native-body-highlighter-MIT.
 
 `core/gym_exercises.json` (French names, equipment, muscles) was written for Eterland. Exercise titles listed as
 aliases match the names used by the Hevy app so its CSV export can be imported; no Hevy data or artwork is included.
+
+## Table de composition nutritionnelle Ciqual 2025 (Licence Ouverte / Etalab 2.0)
+
+`core/ciqual.json.gz` holds names, groups and per-100 g values (energy, protein, carbohydrates, fat, fibre,
+sugars, salt) taken from the Anses Ciqual 2025 food composition table, built by `scripts/build_ciqual.py`.
+Source: Anses, Table de composition nutritionnelle des aliments Ciqual 2025, https://ciqual.anses.fr/,
+under the Licence Ouverte / Open Licence 2.0 (Etalab). Values were reduced to the columns above.
+
+## Open Food Facts (Open Database License)
+
+Products scanned by barcode are fetched from the Open Food Facts API (https://openfoodfacts.org) at use time and
+kept in the user's own database. Open Food Facts data is available under the Open Database License (ODbL).
+
+## barcode-detector and zxing-wasm (MIT License)
+
+The barcode scanner uses [barcode-detector](https://github.com/Sec-ant/barcode-detector) and
+[zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (Copyright (c) Ze-Zheng Wu), MIT License, bundled as npm
+dependencies; the ZXing C++ core is Apache-2.0.

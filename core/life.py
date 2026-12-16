@@ -340,7 +340,18 @@ def nutrition(db: Database, config: Config, program: Program, day: date, now: da
         "fat_g": round(fat), "fat_target": fat_target,
         "carbs_g": round(carbs), "carbs_target": carbs_target,
         "macros_partial": unknown > 0, "meals_counted": len(s["logged"]),
+        **_nutrition_run(db, config, program, day, now),
     }
+
+
+def _nutrition_run(db: Database, config: Config, program: Program, day: date, now: datetime) -> dict:
+    """The week of calorie rings (Monday first) and the current streak, for the Life and Accueil modules."""
+    from . import nutrition as food
+    monday = day - timedelta(days=day.weekday())
+    days = food.history(db, config, program, min(monday, day - timedelta(days=59)), monday + timedelta(days=6), now)
+    run = food.streaks([d for d in days if d["date"] <= day.isoformat()])
+    week = [{"date": d["date"], "share": d["share"], "held": d["held"]} for d in days[-7:]]
+    return {"week": week, "streak": run["current"], "best_streak": run["best"]}
 
 
 def meals_tracker(db: Database, config: Config, program: Program, day: date, now: datetime,
