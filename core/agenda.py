@@ -22,7 +22,7 @@ from calendar import monthrange
 from datetime import date, datetime, time, timedelta
 
 from . import overrides, review
-from .calendar_source import Event, fetch_icloud, fetch_ics
+from . import settings
 from .config import Config
 from .db import Database
 from .program import Program
@@ -142,10 +142,19 @@ def calendars(db: Database) -> list[dict]:
         "SELECT calendar_id, COUNT(*) AS n FROM agenda_events GROUP BY calendar_id")}
     out = []
     for r in db.conn.execute("SELECT * FROM agenda_calendars ORDER BY source = 'local' DESC, source = 'ent', name"):
+        own = _writable(r)
         out.append({"id": r["id"], "name": r["name"], "color": r["color"], "source": r["source"],
-                    "hidden": bool(r["hidden"]), "editable": r["source"] == "local",
-                    "count": local.get(r["id"], 0) if r["source"] == "local" else counts.get(r["name"], 0)})
+                    "hidden": bool(r["hidden"]), "editable": own, "sync_mode": r["sync_mode"], "account": r["account"],
+                    "count": local.get(r["id"], 0) if own else counts.get(r["name"], 0)})
     return out
+
+
+def _writable(row) -> bool:
+    """Eterland's own calendars, and iCloud/Google calendars synced both ways (core/sync.py)."""
+    return row["source"] == "local" or row["sync_mode"] == "two_way"
+
+
+READ_ONLY = "ce calendrier est en lecture seule : passe-le en « deux sens » dans Réglages pour l'éditer ici"
 
 
 def add_calendar(db: Database, name: str, color: str | None, now: datetime) -> dict:
@@ -203,9 +212,14 @@ def local_calendar(db: Database, name: str | None) -> int:
         row = db.conn.execute("SELECT id, source FROM agenda_calendars WHERE name = ?", (name,)).fetchone()
         if row is None:
             raise AgendaError(f"calendrier inconnu : {name}")
-        if row["source"] != "local":
-            raise AgendaError(f"{name} est un calendrier iCloud : lecture seule depuis Eterland")
+        if not _writable(db.conn.execute("SELECT * FROM agenda_calendars WHERE id = ?", (row["id"],)).fetchone()):
+            raise AgendaError(f"{name} : {READ_ONLY}")
         return row["id"]
+    chosen = settings.get(db, "agenda.default_calendar")
+    if chosen:
+        row = db.conn.execute("SELECT * FROM agenda_calendars WHERE id = ?", (chosen,)).fetchone()
+        if row is not None and _writable(row):
+            return row["id"]
     row = db.conn.execute("SELECT id FROM agenda_calendars WHERE source = 'local' ORDER BY id LIMIT 1").fetchone()
     if row is None:
         raise AgendaError("aucun calendrier Eterland")
@@ -276,10 +290,14 @@ def events(db: Database, first: date, last: date, include_hidden: bool = False) 
     """Every event touching [first, last]: the iCloud/ENT snapshot plus Eterland's own (repeats expanded),
     sorted by start. Hidden calendars are left out unless asked."""
     meta = _external_meta(db)
+    mirrored = {(r["name"], r["uid"]) for r in db.conn.execute(
+        "SELECT c.name, l.uid FROM agenda_links l JOIN agenda_calendars c ON c.id = l.calendar_id")}
     out = []
     for e in db.events_from(first - timedelta(days=1), last):
         m = meta.get(e.calendar, {"id": None, "color": "#8a8f98", "hidden": False, "source": e.source})
         if m["hidden"] and not include_hidden:
+            continue
+        if (e.calendar, e.uid) in mirrored:   # two-way calendar: its Eterland copy is listed below
             continue
         if e.end.date() < first and not (e.all_day and e.start.date() >= first):
             continue
@@ -338,15 +356,15 @@ def add_event(db: Database, config: Config, now: datetime, *, title: str, day: s
     tz = config.settings.timezone
     begin, finish = _event_times(target, start, end, all_day, _date(end_day, "fin"), tz)
     cid = calendar_id or local_calendar(db, None)
-    if _calendar(db, cid)["source"] != "local":
-        raise AgendaError("ce calendrier vient d'iCloud : lecture seule depuis Eterland pour l'instant")
+    if not _writable(_calendar(db, cid)):
+        raise AgendaError(READ_ONLY)
     if alert_min is not None and not 0 <= int(alert_min) <= 7 * 24 * 60:
         raise AgendaError("alerte invalide")
     eid = db.conn.execute(
         "INSERT INTO agenda_events (calendar_id, title, start, end, all_day, location, notes, url, repeat, alert_min, "
-        "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (cid, title, begin.isoformat(), finish.isoformat(), int(all_day), _clean(location, 200, "lieu"),
-         _clean(notes, 4000, "notes"), _clean(url, 500, "lien"), _repeat(repeat), alert_min, now.isoformat())).lastrowid
+         _clean(notes, 4000, "notes"), _clean(url, 500, "lien"), _repeat(repeat), alert_min, now.isoformat(), now.isoformat())).lastrowid
     db.audit(now, actor, "agenda_add_event", f"{title} {begin.isoformat()}")
     return {"id": eid}
 
@@ -365,7 +383,8 @@ def update_event(db: Database, config: Config, now: datetime, event_id: int, **f
         end_day = day
     begin, finish = _event_times(day, fields.get("start") or f"{start:%H:%M}", fields.get("end") or f"{end:%H:%M}",
                                  all_day, end_day, config.settings.timezone)
-    values = {"start": begin.isoformat(), "end": finish.isoformat(), "all_day": int(all_day), "notified_at": None}
+    values = {"start": begin.isoformat(), "end": finish.isoformat(), "all_day": int(all_day), "notified_at": None,
+              "updated_at": now.isoformat()}
     if fields.get("title") is not None:
         values["title"] = _clean(fields["title"], 200, "titre", required=True)
     for key, limit in (("location", 200), ("notes", 4000), ("url", 500)):
@@ -376,8 +395,8 @@ def update_event(db: Database, config: Config, now: datetime, event_id: int, **f
     if "alert_min" in fields:
         values["alert_min"] = fields["alert_min"]
     if fields.get("calendar_id") is not None:
-        if _calendar(db, fields["calendar_id"])["source"] != "local":
-            raise AgendaError("ce calendrier vient d'iCloud : lecture seule depuis Eterland pour l'instant")
+        if not _writable(_calendar(db, fields["calendar_id"])):
+            raise AgendaError(READ_ONLY)
         values["calendar_id"] = fields["calendar_id"]
     columns = ", ".join(f"{k} = :{k}" for k in values)
     db.conn.execute(f"UPDATE agenda_events SET {columns} WHERE id = :id", {**values, "id": event_id})
@@ -390,7 +409,8 @@ def delete_event(db: Database, now: datetime, event_id: int, only: str | None = 
         raise AgendaError("événement inconnu")
     if only and row["repeat"] != "never":
         skips = set(json.loads(row["skips"] or "[]")) | {_date(only).isoformat()}
-        db.conn.execute("UPDATE agenda_events SET skips = ? WHERE id = ?", (json.dumps(sorted(skips)), event_id))
+        db.conn.execute("UPDATE agenda_events SET skips = ?, updated_at = ? WHERE id = ?",
+                        (json.dumps(sorted(skips)), now.isoformat(), event_id))
     else:
         db.conn.execute("DELETE FROM agenda_events WHERE id = ?", (event_id,))
     db.audit(now, actor, "agenda_delete_event", f"{row['title']} {only or ''}".strip())
@@ -411,47 +431,24 @@ def sync_due(db: Database, now: datetime, first: date, last: date) -> bool:
     return now - datetime.fromisoformat(at) > SYNC_EVERY
 
 
-def sync_window(db: Database, config: Config, now: datetime, icloud: tuple[str, str] | None, ent_url: str,
-                first: date | None = None, last: date | None = None, lock=None) -> dict:
-    """Reads iCloud and the ENT link for a wide window (default: a month back, six months ahead) into the
-    events snapshot. Same rules as the core sync: the ENT link wins over the iCloud copy of the timetable,
-    and when it fails the iCloud copy (or the last snapshot) is kept. The network part runs outside `lock`
-    (the web server's database lock), the writes inside."""
-    import contextlib
-    lock = lock or contextlib.nullcontext()
-    if not (icloud or ent_url):
-        return {"ok": False, "error": "aucun agenda configuré (ICLOUD_USERNAME / ENT_ICAL_URL dans .env)"}
-    if not _sync_lock.acquire(blocking=False):
-        return {"ok": False, "error": "synchro déjà en cours"}
-    try:
-        today = now.date()
-        first = first or (today.replace(day=1) - timedelta(days=31))
-        last = last or (today + timedelta(days=190))
-        tz = config.settings.timezone
-        school = config.settings.calendars.school_calendar
-        found: list[Event] = []
-        names: list[str] = []
-        ent_failed = False
-        if icloud:
-            found, names = fetch_icloud(icloud[0], icloud[1], first, last + timedelta(days=1), tz, exclude=set())
-        if ent_url:
-            try:
-                ent = fetch_ics(ent_url, school, first, last + timedelta(days=1), tz)
-            except Exception as exc:  # noqa: BLE001 - keep what we have
-                log.warning("ENT link unusable for the calendar page: %s", exc)
-                ent_failed = True
-            else:
-                found = [e for e in found if e.calendar != school] + ent
-        with lock:
-            if ent_failed and not any(e.calendar == school for e in found):
-                found += db.events_between(first, last, calendar=school)
-            db.replace_events(first, last, found)
+def sync_window(db: Database, config: Config, now: datetime, icloud: tuple[str, str] | None = None,
+                ent_url: str = "", first: date | None = None, last: date | None = None, lock=None) -> dict:
+    """Reads every linked account (Réglages, or iCloud / ENT_ICAL_URL in .env) for a wide window (default: a
+    month back, six months ahead) into the events snapshot, and syncs the two-way calendars (core/sync.py).
+    The ENT link wins over the iCloud copy of the timetable; an account that fails keeps its last snapshot.
+    `icloud` and `ent_url` are kept for old callers: the accounts are read from the database and .env."""
+    from . import sync
+    first = first or (now.date().replace(day=1) - timedelta(days=31))
+    last = last or (now.date() + timedelta(days=190))
+    result = sync.sync(db, now, config.settings.timezone, config.settings.calendars.school_calendar, first, last,
+                       lock=lock)
+    if result.get("at"):
+        import contextlib
+        with lock or contextlib.nullcontext():
             db.set_state(SYNC_KEY, now.isoformat())
             db.set_state(SYNC_RANGE_KEY, f"{first.isoformat()}/{last.isoformat()}")
             ensure_calendars(db, config, now)
-        return {"ok": True, "events": len(found), "calendars": names}
-    finally:
-        _sync_lock.release()
+    return result
 
 
 # ---------------------------------------------------------------------- to-dos (reminders)

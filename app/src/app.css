@@ -86,6 +86,27 @@
   --heat-4: #ffb07a;
 }
 
+/* ---------- Liquid glass (Réglages > Apparence, off by default): the same Papier, surfaces turned to
+   frosted glass over the coloured background of look/Paper.svelte ---------- */
+[data-glass='on'] {
+  --surface: rgba(255, 255, 255, 0.5);
+  --surface-strong: rgba(255, 255, 255, 0.62);
+  --hover: rgba(255, 255, 255, 0.55);
+  --line: rgba(255, 255, 255, 0.78);
+  --blur: blur(26px) saturate(175%);
+  --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 14px 36px -14px rgba(52, 38, 70, 0.22);
+}
+[data-mode='dark'][data-glass='on'] {
+  --surface: rgba(38, 36, 33, 0.48);
+  --surface-strong: rgba(48, 45, 41, 0.52);
+  --hover: rgba(255, 255, 255, 0.07);
+  --line: rgba(255, 255, 255, 0.09);
+  --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 44px -18px rgba(0, 0, 0, 0.7);
+}
+[data-glass='on'] :is(.module, .glass, .sheet, .top) {
+  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--shadow);
+}
+
 ::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
 ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 

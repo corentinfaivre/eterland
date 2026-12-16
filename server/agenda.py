@@ -17,7 +17,7 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core import agenda, overrides
+from core import agenda, overrides, settings
 from core.review import current_day
 from server.gym import LOCK
 from server.life import LifeService
@@ -69,7 +69,8 @@ class AgendaService:
 
     @property
     def configured(self) -> bool:
-        return bool(self.icloud or self.ent_url)
+        with LOCK:
+            return bool(settings.accounts(self.db, self.life.config.settings.calendars.school_calendar))
 
     def sync(self, first: date | None = None, last: date | None = None) -> dict:
         try:
@@ -82,12 +83,12 @@ class AgendaService:
             self.last_error = f"lecture de l'agenda en échec ({exc.__class__.__name__})"
             return {"ok": False, "error": self.last_error}
 
-    def sync_in_background(self, first: date, last: date) -> bool:
-        """Start a refresh if the window is stale. Returns True if one started."""
+    def sync_in_background(self, first: date, last: date, force: bool = False) -> bool:
+        """Start a refresh if the window is stale (or `force`). Returns True if one started."""
         if not self.configured or self._syncing:
             return False
         with LOCK:
-            due = agenda.sync_due(self.db, self.now(), first, last)
+            due = force or agenda.sync_due(self.db, self.now(), first, last)
         if not due:
             return False
         self._syncing = True
@@ -478,3 +479,22 @@ async def alerts_loop(service: AgendaService, push, every: float = 30.0) -> None
         except Exception:  # noqa: BLE001 - never stop the loop
             log.exception("agenda alerts failed")
         await asyncio.sleep(every)
+
+
+async def sync_loop(service: AgendaService, first_wait: float = 60.0) -> None:
+    """Every few minutes (Réglages: agenda.every_min), read the linked agendas and sync the two-way ones."""
+    await asyncio.sleep(first_wait)
+    while True:
+        try:
+            if service.configured and not service._syncing:
+                service._syncing = True
+                try:
+                    await asyncio.to_thread(service.sync)
+                finally:
+                    service._syncing = False
+            with LOCK:
+                every = int(settings.get(service.db, "agenda.every_min") or 5)
+        except Exception:  # noqa: BLE001 - never stop the loop
+            log.exception("agenda sync loop failed")
+            every = 5
+        await asyncio.sleep(every * 60)

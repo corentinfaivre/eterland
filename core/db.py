@@ -195,6 +195,30 @@ CREATE TABLE IF NOT EXISTS agenda_lists (
     created_at TEXT NOT NULL
 );
 
+-- Réglages page (core/settings.py): linked accounts (iCloud, Google, CalDAV, iCal link…). `data` holds what the
+-- provider needs (login, tokens); the database stays on the server, never in a repository.
+CREATE TABLE IF NOT EXISTS accounts (
+    id         TEXT PRIMARY KEY,   -- icloud | google | caldav-<n> | ics-<n>
+    provider   TEXT NOT NULL,
+    label      TEXT NOT NULL,
+    data       TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
+-- Two-way calendars (core/sync.py): each Eterland event of a two-way calendar and its copy in iCloud/Google.
+-- event_id becomes NULL when the event is deleted in Eterland: the next sync deletes the copy, then the row.
+CREATE TABLE IF NOT EXISTS agenda_links (
+    id          INTEGER PRIMARY KEY,
+    calendar_id INTEGER NOT NULL REFERENCES agenda_calendars(id) ON DELETE CASCADE,
+    event_id    INTEGER REFERENCES agenda_events(id) ON DELETE SET NULL,
+    uid         TEXT NOT NULL,
+    href        TEXT NOT NULL DEFAULT '',
+    etag        TEXT NOT NULL DEFAULT '',
+    local_hash  TEXT NOT NULL DEFAULT '',
+    synced_at   TEXT NOT NULL,
+    UNIQUE (calendar_id, uid)
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id     INTEGER PRIMARY KEY,
     ts     TEXT NOT NULL,
@@ -241,6 +265,14 @@ class Database:
                            ("position", "INTEGER NOT NULL DEFAULT 0")):
             if name not in columns:
                 self.conn.execute(f"ALTER TABLE life_reminders ADD COLUMN {name} {kind}")
+        # Réglages page: which account a calendar comes from, its id there, and how it syncs
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(agenda_calendars)")}
+        for name, kind in (("account", "TEXT"), ("remote_id", "TEXT"), ("sync_mode", "TEXT NOT NULL DEFAULT 'read'")):
+            if name not in columns:
+                self.conn.execute(f"ALTER TABLE agenda_calendars ADD COLUMN {name} {kind}")
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(agenda_events)")}
+        if "updated_at" not in columns:
+            self.conn.execute("ALTER TABLE agenda_events ADD COLUMN updated_at TEXT")
 
     # ------------------------------------------------------------------ config overrides
     def config_overrides(self, file: str) -> list[sqlite3.Row]:

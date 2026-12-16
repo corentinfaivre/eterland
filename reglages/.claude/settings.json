@@ -13,7 +13,9 @@
       "mcp__plugin_telegram_telegram__react",
       "mcp__plugin_telegram_telegram__edit_message",
       "mcp__eterland-config__apply_change",
-      "mcp__eterland-config__revert_change"
+      "mcp__eterland-config__revert_change",
+      "mcp__eterland-config__get_settings",
+      "mcp__eterland-config__set_setting"
     ],
     "deny": [
       "Bash",
