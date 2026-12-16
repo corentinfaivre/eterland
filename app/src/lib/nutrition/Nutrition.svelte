@@ -576,11 +576,12 @@
 
   /* week */
   .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.25rem; padding: 0.5rem; }
-  .wd { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; border: none; background: none; color: var(--text); border-radius: 999px; padding: 0.55rem 0 0.65rem;
+  .wd { justify-self: center; width: min(100%, 3.5rem); display: flex; flex-direction: column; align-items: center; gap: 0.3rem; border: none; background: none; color: var(--text); border-radius: 1.1rem; padding: 0.55rem 0 0.65rem;
     transition: background 0.3s var(--ease-out), color 0.3s, transform 0.25s var(--spring); animation: rise 0.5s var(--ease-out) both; animation-delay: calc(var(--i) * 40ms); }
   .wd .l { font-size: 0.7rem; color: var(--muted); }
   .wd .n { font: 500 1.05rem/1 var(--font-ui); font-variant-numeric: tabular-nums; }
-  .wd.sel { background: var(--text); color: var(--canvas); }
+  .wd.sel { background: var(--text); color: var(--canvas); box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--text) 60%, transparent); }
+  .wd:not(.sel):not(:disabled):hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
   .wd.sel .l { color: inherit; opacity: 0.65; }
   .wd.future { opacity: 0.4; }
   .wd:active:not(:disabled) { transform: scale(0.94); }
