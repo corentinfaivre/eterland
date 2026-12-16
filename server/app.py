@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -14,7 +15,9 @@ from contextlib import asynccontextmanager
 
 from .auth import COOKIE, PasswordFile, Throttle
 from .checkins import Checkins
-from .agenda import AgendaService, agenda_router, alerts_loop
+from .agenda import AgendaService, agenda_router, alerts_loop, sync_loop
+from .settings import StateSessions, settings_router
+from .themis import ThemisClient
 from .gym import GymService, gym_router
 from .life import LifeService, life_router
 from .push import Push
@@ -57,12 +60,14 @@ class SubscriptionBody(BaseModel):
 
 def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dist: Path = DIST,
                push: Push | None = None, checkins: Checkins | None = None,
-               life: LifeService | None = None) -> FastAPI:
+               life: LifeService | None = None, themis: ThemisClient | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         loops = [asyncio.create_task(checkins.loop())] if checkins else []
         if agenda_service is not None and push is not None:
             loops.append(asyncio.create_task(alerts_loop(agenda_service, push)))
+        if agenda_service is not None and os.environ.get("AGENDA_SYNC_LOOP", "on") != "off":
+            loops.append(asyncio.create_task(sync_loop(agenda_service)))
         yield
         for loop in loops:
             loop.cancel()
@@ -123,7 +128,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     # ------------------------------------------------------------------ chat
     @app.get("/api/chat/{agent}", dependencies=[Depends(user)])
     def history(agent: str, before: int | None = None):
-        if agent not in ("coach",):
+        if agent not in ("coach", "themis"):
             raise HTTPException(404)
         return {"messages": store.messages(agent, before=before)}
 
@@ -135,25 +140,31 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         """Sends `prompt` (and images) to Coach in the day's session, stores `shown` as the user's message
         and streams the answer as server-sent events. Used by the chat and by the Life page."""
         sid = session_id()
-        sent = store.add_message("coach", "user", shown, sid)
+        return await stream_agent("coach", lambda: coach.stream(prompt, sid, images), shown, sid)
+
+    async def stream_agent(agent: str, produce, shown: str, sid: str = "") -> StreamingResponse:
+        """Stores `shown` as the user's message in `agent`'s conversation, streams what `produce()` yields
+        (delta / tool events) as server-sent events, and stores the answer."""
+        sid = sid or session_id()
+        sent = store.add_message(agent, "user", shown, sid)
         queue: asyncio.Queue = asyncio.Queue()
 
         async def run() -> None:
             # Runs to the end even if the phone drops the connection: the answer is stored either way.
             parts: list[str] = []
             try:
-                async for event in coach.stream(prompt, sid, images):
+                async for event in produce():
                     if event["type"] == "delta":
                         parts.append(event["text"])
                     await queue.put(event)
                 text = "".join(parts).strip() or "(pas de réponse)"
-                saved = store.add_message("coach", "assistant", text, sid)
+                saved = store.add_message(agent, "assistant", text, sid)
                 await queue.put({"type": "done", "id": saved["id"], "text": text, "created_at": saved["created_at"]})
             except CoachError as exc:
-                log.warning("coach: %s", exc)
+                log.warning("%s: %s", agent, exc)
                 await queue.put({"type": "error", "text": str(exc)})
             except Exception:  # noqa: BLE001 - never leak details to the page
-                log.exception("coach failed")
+                log.exception("%s failed", agent)
                 await queue.put({"type": "error", "text": "erreur interne"})
 
         task = asyncio.create_task(run())
@@ -180,6 +191,8 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         app.include_router(life_router(life, user, stream_coach))
         app.include_router(gym_router(GymService(life), user, stream_coach))
         app.include_router(agenda_router(agenda_service, user, stream_coach))
+        app.include_router(settings_router(agenda_service, user, stream_agent, stream_coach,
+                                           themis or ThemisClient(sessions=StateSessions(life.db))))
 
     # ------------------------------------------------------------------ push
     def need_push() -> Push:

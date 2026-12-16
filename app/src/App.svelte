@@ -6,7 +6,7 @@
   import Logo from './lib/look/Logo.svelte';
   import Icon from './lib/look/Icon.svelte';
   import CommandPalette from './lib/look/CommandPalette.svelte';
-  import { modes, look, setMode } from './lib/theme.svelte.js';
+  import { modes, look, setMode, setGlass, setGlassLevel } from './lib/theme.svelte.js';
   import { tabs, upcoming, aliases, phoneTabs } from './tabs.js';
 
   let state = $state('loading'); // loading | login | app | offline
@@ -25,6 +25,7 @@
       const me = await api.me();
       configured = me.configured;
       state = me.logged_in ? 'app' : 'login';
+      if (me.logged_in) api.settings.look().then((l) => { setGlassLevel(l.glass_level); setGlass(l.glass); }).catch(() => {});
     } catch {
       state = 'offline';
     }
@@ -87,19 +88,20 @@
               <button class="nav small" class:active={page.id === current} aria-current={page.id === current ? 'page' : undefined}
                 onclick={() => select(page.id)}><Icon name={page.icon} size={16} />{page.label}</button>
             {/each}
+            {#each upcoming.life as u (u.label)}<span class="nav off small" title="Bientôt"><Icon name={u.icon} size={16} />{u.label}</span>{/each}
           </div>
         {/if}
       {/each}
-      {#each upcoming.main as u}<span class="nav off" title="Bientôt"><Icon name={u.icon} />{u.label}</span>{/each}
-      <p class="section">Bientôt</p>
-      {#each upcoming.pages as u}<span class="nav off small" title="Bientôt"><Icon name={u.icon} size={16} />{u.label}</span>{/each}
+      {#each upcoming.main as u (u.label)}<span class="nav off" title="Bientôt"><Icon name={u.icon} />{u.label}</span>{/each}
       <div class="bottom">
         {#each byGroup('system') as tab (tab.id)}
-          <button class="nav" class:active={tab.id === current} onclick={() => select(tab.id)}><Icon name={tab.icon} />{tab.label}</button>
+          <button class="nav" class:active={tab.id === current} aria-current={tab.id === current ? 'page' : undefined}
+            onclick={() => select(tab.id)}><Icon name={tab.icon} />{tab.label}</button>
         {/each}
+        {#each upcoming.system as u (u.label)}<span class="nav off" title="Bientôt"><Icon name={u.icon} />{u.label}</span>{/each}
       </div>
       <div class="modes" role="radiogroup" aria-label="Apparence">
-        {#each modes as m}
+        {#each modes as m (m.id)}
           <button role="radio" aria-checked={m.id === look.mode} class:on={m.id === look.mode}
             onclick={(e) => setMode(m.id, e)}>{m.name}</button>
         {/each}

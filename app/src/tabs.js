@@ -7,7 +7,7 @@ import Life from './lib/life/Life.svelte';
 import Day from './lib/life/Day.svelte';
 import Salle from './lib/salle/Salle.svelte';
 import Agenda from './lib/agenda/Agenda.svelte';
-import Soon from './lib/Soon.svelte';
+import Reglages from './lib/settings/Reglages.svelte';
 
 export const tabs = [
   { id: 'home', label: 'Accueil', icon: 'home', group: 'main', component: Home, props: {} },
@@ -17,17 +17,19 @@ export const tabs = [
   { id: 'calendrier', label: 'Calendrier', icon: 'calendar', group: 'life', component: Agenda, props: {} },
   { id: 'coach', label: 'Coach', icon: 'chat', group: 'hidden', component: Chat, props: { agent: 'coach', title: 'Coach',
     placeholder: 'Repas, poids, séance…', empty: 'Écris à Coach : un repas, ton poids, une séance, une question.' } },
-  { id: 'reglages', label: 'Réglages', icon: 'sliders', group: 'system', component: Soon, props: { title: 'Réglages',
-    text: 'L’agent Réglages arrive ici bientôt.' } },
+  { id: 'reglages', label: 'Réglages', icon: 'sliders', group: 'system', component: Reglages, props: {} },
 ];
 // Old addresses still open the right page.
-export const aliases = { rappels: 'calendrier', todo: 'calendrier', journal: 'calendrier', agenda: 'calendrier' };
+export const aliases = { rappels: 'calendrier', todo: 'calendrier', journal: 'calendrier', agenda: 'calendrier',
+  settings: 'reglages' };
 
-// Pages of the plan not built yet: shown greyed in the menu so the map of the app is visible.
+// Pages of the plan not built yet, greyed in the menu so the map of the app is visible (plan v2: Notes under
+// Life, Finance, Monde and Business as spaces, Système at the bottom). Research, Learn, the agent workshop and
+// Dev are agents or other apps, not pages.
 export const upcoming = {
-  main: [{ label: 'Monde', icon: 'world' }, { label: 'Business', icon: 'business' }, { label: 'Finance', icon: 'finance' }],
-  pages: [{ label: 'Bibliothèque', icon: 'book' }, { label: 'Recherche', icon: 'search' }, { label: 'Learn', icon: 'learn' },
-    { label: 'Atelier', icon: 'atelier' }],
+  main: [{ label: 'Finance', icon: 'finance' }, { label: 'Monde', icon: 'world' }, { label: 'Business', icon: 'business' }],
+  life: [{ label: 'Notes', icon: 'note' }],
+  system: [{ label: 'Système', icon: 'system' }],
 };
 
 // Bottom bar on the phone: the pages used every day, the rest is behind "Plus".

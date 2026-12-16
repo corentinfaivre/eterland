@@ -96,6 +96,49 @@ def seed(db: Database, today: date, now: datetime) -> None:
     done = db.add_life_reminder("Rendre le livre à la BU", now - timedelta(days=6))
     db.set_life_reminder_done(done, True, now)
     seed_agenda(db, today, now)
+    seed_settings(db, today, now)
+
+
+def seed_settings(db: Database, today: date, now: datetime) -> None:
+    """Réglages page: an iCloud account (Perso synced both ways, two changes waiting), Google connected,
+    the timetable as an iCal link, writing to the real agendas still off. Fake logins: never synced here."""
+    from core import settings, sync
+    settings.save_account(db, "icloud", "icloud", "alex.martin@icloud.com",
+                          {"username": "alex.martin@icloud.com", "password": "demo-demo-demo-demo"}, now)
+    settings.save_account(db, "google", "google", "alex.martin@gmail.com",
+                          {"client_id": "demo", "client_secret": "demo", "refresh_token": "demo",
+                           "email": "alex.martin@gmail.com"}, now)
+    settings.save_account(db, "ics-1", "ics", SCHOOL, {"url": "https://ent.example.fr/ade/demo", "name": SCHOOL}, now)
+    c = db.conn
+    c.execute("UPDATE agenda_calendars SET account = 'icloud', remote_id = 'perso' WHERE name = 'Perso'")
+    c.execute("UPDATE agenda_calendars SET account = 'ics-1', remote_id = 'ent' WHERE name = ?", (SCHOOL,))
+    for name, color, mode, rid in (("Famille", "#d6336c", "read", "famille"), ("Travail", "#0b7285", "off", "travail")):
+        c.execute("INSERT INTO agenda_calendars (name, color, source, created_at, account, remote_id, sync_mode) "
+                  "VALUES (?, ?, 'icloud', ?, 'icloud', ?, ?)", (name, color, now.isoformat(), rid, mode))
+    for name, color, mode, rid in (("alex.martin@gmail.com", "#5c7cfa", "read", "primary"),
+                                   ("Anniversaires", "#b08900", "read", "birthdays")):
+        c.execute("INSERT INTO agenda_calendars (name, color, source, created_at, account, remote_id, sync_mode) "
+                  "VALUES (?, ?, 'google', ?, 'google', ?, ?)", (name, color, now.isoformat(), rid, mode))
+    perso = c.execute("SELECT id FROM agenda_calendars WHERE name = 'Perso'").fetchone()["id"]
+    c.execute("UPDATE agenda_calendars SET sync_mode = 'two_way' WHERE id = ?", (perso,))
+    for i, (title, start, end) in enumerate((("Dentiste", "17:45", "18:30"), ("Dîner chez Léa", "20:00", "23:00"))):
+        d = today + timedelta(days=2 + 2 * i)
+        eid = c.execute("INSERT INTO agenda_events (calendar_id, title, start, end, created_at, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?)", (perso, title, at(d, start).isoformat(), at(d, end).isoformat(),
+                                                      now.isoformat(), now.isoformat())).lastrowid
+        row = c.execute("SELECT * FROM agenda_events WHERE id = ?", (eid,)).fetchone()
+        c.execute("INSERT INTO agenda_links (calendar_id, event_id, uid, etag, local_hash, synced_at) "
+                  "VALUES (?, ?, ?, 'e', ?, ?)", (perso, eid, ["dentist", "dinner"][i], sync.local_hash(row),
+                                                  now.isoformat()))
+    for title, days in (("Footing avec Sam", 1), ("Appel banque", 3)):     # made here, waiting for writing
+        d = today + timedelta(days=days)
+        c.execute("INSERT INTO agenda_events (calendar_id, title, start, end, created_at, updated_at) "
+                  "VALUES (?, ?, ?, ?, ?, ?)", (perso, title, at(d, "18:00").isoformat(), at(d, "19:00").isoformat(),
+                                                now.isoformat(), now.isoformat()))
+    db.set_state(sync.RESULT_KEY, json.dumps({
+        "ok": True, "at": (now - timedelta(minutes=3)).isoformat(), "events": 214, "write": False,
+        "accounts": {"icloud": {"ok": True}, "google": {"ok": True}, "ics-1": {"ok": True}},
+        "two_way": {"Perso": {"pulled": 0, "pushed": 0, "deleted": 0, "pending": 2, "errors": []}}}))
 
 
 def seed_agenda(db: Database, today: date, now: datetime) -> None:
@@ -209,6 +252,7 @@ def main() -> None:
     args = parser.parse_args()
 
     import uvicorn
+    os.environ["AGENDA_SYNC_LOOP"] = "off"          # the demo accounts are fake: never call iCloud or Google
     from server.app import create_app
     from server.auth import PasswordFile
     from server.coach import CoachClient

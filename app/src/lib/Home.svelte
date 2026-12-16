@@ -54,8 +54,8 @@
   const reviewToday = now.getHours() < 21 || (now.getHours() === 21 && now.getMinutes() < 30);
 
   const poles = [
-    { name: 'Life', live: true }, { name: 'Salle', live: true }, { name: 'Nutrition', live: true }, { name: 'Bibliothèque' },
-    { name: 'Recherche' }, { name: 'Finance' }, { name: 'Learn' },
+    { name: 'Life', live: true }, { name: 'Salle', live: true }, { name: 'Nutrition', live: true }, { name: 'Calendrier', live: true },
+    { name: 'Notes' }, { name: 'Finance' }, { name: 'Monde' },
   ];
 
   function ago(iso) {
@@ -86,13 +86,13 @@
   const coachBusy = $derived(recent.length > 0 && recent[0].role !== 'user' && Date.now() - new Date(recent[0].created_at) < 120000);
   const agents = $derived([
     { id: 'coach', name: 'Coach', letter: 'C', color: '#6d7cf2', status: coachBusy ? 'work' : 'on' },
-    { id: 'reglages', name: 'Réglages', letter: 'R', color: '#e8a33a', status: 'on' },
-    { name: 'Chercheur', letter: 'H', color: '#38a8d6', status: 'soon' },
-    { name: 'Biblio', letter: 'B', color: '#3fb58a', status: 'soon' },
-    { name: 'Finance', letter: 'F', color: '#9a7af0', status: 'soon' },
-    { name: 'Learn', letter: 'L', color: '#e06a92', status: 'soon' },
-    { name: 'Dev', letter: 'D', color: '#7f8a9c', status: 'soon' },
-    { name: 'Monde', letter: 'M', color: '#d9773b', status: 'soon' },
+    { id: 'reglages', name: 'Thémis', letter: 'T', color: '#e8a33a', status: 'on' },
+    { name: 'Athéna', letter: 'A', color: '#d9773b', status: 'soon' },
+    { name: 'Argos', letter: 'A', color: '#38a8d6', status: 'soon' },
+    { name: 'Mnémosyne', letter: 'M', color: '#3fb58a', status: 'soon' },
+    { name: 'Iris', letter: 'I', color: '#e06a92', status: 'soon' },
+    { name: 'Joseph', letter: 'J', color: '#9a7af0', status: 'soon' },
+    { name: 'Heimdall', letter: 'H', color: '#7f8a9c', status: 'soon' },
   ]);
   const working = $derived(agents.filter((a) => a.status === 'work').length);
 

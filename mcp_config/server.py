@@ -177,6 +177,33 @@ def list_changes(limit: int = 10) -> dict:
     return {"changes": overrides.history(DB, max(1, min(50, limit)))}
 
 
+@server.tool()
+def get_settings() -> dict:
+    """Options de la page Réglages (apparence, synchro d'agenda, fournisseurs mail et Drive), comptes liés
+    (sans mot de passe ni jeton) et mode de chaque calendrier (read, two_way, off).
+    Les options marquées human (ex. agenda.write) ne se changent que par l'utilisateur dans la page."""
+    from core import agenda, settings, sync
+    accounts = [{k: v for k, v in settings.public(a).items() if k != "fields"} for a in settings.accounts(DB)]
+    options = {k: {"value": settings.get(DB, k), "label": spec["label"], "human": bool(spec.get("human")),
+                   **({"choices": spec["choices"]} if "choices" in spec else {})}
+               for k, spec in settings.OPTIONS.items()}
+    calendars = [{k: c[k] for k in ("id", "name", "source", "sync_mode", "editable", "hidden")}
+                 for c in agenda.calendars(DB)]
+    return {"options": options, "accounts": accounts, "calendars": calendars, "pending": sum(sync.pending(DB).values()),
+            "last_sync": sync.last_result(DB)}
+
+
+@server.tool()
+def set_setting(key: str, value: bool | int | str | None) -> dict:
+    """Change une option de Réglages (clé de get_settings), seulement après le oui de l'utilisateur.
+    Refusé pour les options human : dis-lui de le faire lui-même dans la page Réglages."""
+    from core import settings
+    try:
+        return {"ok": True, "key": key, "value": settings.put(DB, key, value, now(), actor="themis")}
+    except settings.SettingsError as exc:
+        return {"ok": False, "error": str(exc)}
+
+
 def main() -> None:
     server.run("stdio")
 

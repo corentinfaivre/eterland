@@ -8,12 +8,15 @@ export const modes = [
 
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const asked = new URLSearchParams(location.search).get('mode') || localStorage.getItem('mode');
-export const look = $state({ mode: modes.some((m) => m.id === asked) ? asked : 'auto', dark: false });
+export const look = $state({ mode: modes.some((m) => m.id === asked) ? asked : 'auto', dark: false,
+  glass: localStorage.getItem('glass') === '1', glassLevel: Number(localStorage.getItem('glass-level') ?? 60) });
 
 function apply() {
   look.dark = look.mode === 'dark' || (look.mode === 'auto' && media.matches);
   const root = document.documentElement;
   root.dataset.mode = look.dark ? 'dark' : 'light';
+  root.dataset.glass = look.glass ? 'on' : 'off';
+  root.style.setProperty('--g', String(Math.min(Math.max(look.glassLevel, 0), 100) / 100));
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', look.dark ? '#141311' : '#ffffff');
 }
 
@@ -35,6 +38,21 @@ export function setMode(id, event) {
       { duration: 650, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', pseudoElement: '::view-transition-new(root)' },
     );
   });
+}
+
+// Liquid glass (Réglages > Apparence): translucent surfaces over a slow coloured background. Saved on the
+// server (same on every device) and remembered here so the page opens without a flash.
+export function setGlass(on) {
+  look.glass = !!on;
+  localStorage.setItem('glass', on ? '1' : '0');
+  apply();
+}
+
+// Its intensity (0–100) is kept on its own: turning glass off and on again keeps it.
+export function setGlassLevel(level) {
+  look.glassLevel = Math.round(level);
+  localStorage.setItem('glass-level', String(look.glassLevel));
+  apply();
 }
 
 media.addEventListener('change', () => look.mode === 'auto' && apply());

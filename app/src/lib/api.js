@@ -68,6 +68,16 @@ export const api = {
     savePreset: (page, name, modules) => request('POST', `/api/agenda/presets/${page}`, { name, modules }),
     deletePreset: (page, name) => request('DELETE', `/api/agenda/presets/${page}/${encodeURIComponent(name)}`),
   },
+  settings: {
+    all: () => request('GET', '/api/settings'),
+    look: () => request('GET', '/api/settings/look'),
+    option: (key, value) => request('PUT', `/api/settings/options/${key}`, { value }),
+    addAccount: (body) => request('POST', '/api/settings/accounts', body),
+    removeAccount: (id) => request('DELETE', `/api/settings/accounts/${encodeURIComponent(id)}`),
+    googleStart: (body) => request('POST', '/api/settings/google/start', body ?? {}),
+    mode: (id, mode) => request('PUT', `/api/settings/calendars/${id}/mode`, { mode }),
+    sync: () => request('POST', '/api/settings/sync'),
+  },
   gym: {
     page: (month) => request('GET', `/api/gym${month ? `?month=${month}` : ''}`),
     catalog: () => request('GET', '/api/gym/catalog'),
@@ -105,6 +115,11 @@ export function sendGymCoach(text, onEvent) {
 // A message to Coach from the Calendrier page (tab and day shown as context).
 export function sendAgendaCoach(text, tab, day, onEvent) {
   return streamPost('/api/agenda/coach', { text, tab, day }, onEvent);
+}
+
+// A message to Thémis, the Réglages agent (Claude Code on the server; Coach if it is not installed).
+export function sendThemis(text, onEvent) {
+  return streamPost('/api/settings/themis', { text }, onEvent);
 }
 
 // POST a chat message and read the server-sent events of the answer.
