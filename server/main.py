@@ -33,6 +33,9 @@ def build():
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # httpx logs every request URL at INFO; calendar feed URLs carry a private key.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
     port = int(os.environ.get("WEB_PORT", "8710"))
     uvicorn.run(build(), host="127.0.0.1", port=port, proxy_headers=True, forwarded_allow_ips="127.0.0.1",
                 access_log=False)
