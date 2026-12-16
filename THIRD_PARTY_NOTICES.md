@@ -31,3 +31,11 @@ kept in the user's own database. Open Food Facts data is available under the Ope
 The barcode scanner uses [barcode-detector](https://github.com/Sec-ant/barcode-detector) and
 [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (Copyright (c) Ze-Zheng Wu), MIT License, bundled as npm
 dependencies; the ZXing C++ core is Apache-2.0.
+
+## QG pixel art (app/public/qg)
+
+The islands, decorations and agent characters of the Monde page were generated for this project with
+PixelLab (https://www.pixellab.ai). Under PixelLab's terms the generated images belong to the project owner,
+who publishes them here with the rest of Eterland under the MIT License. The map engine
+(`app/src/lib/monde/engine.js`) is original code; its layout ideas (camera, depth sorting, agents walking
+between desks) come from IA_QG by MericV (MIT License, https://github.com/MericV/IA_QG), no code copied.
