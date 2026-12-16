@@ -113,6 +113,13 @@ def test_history_streaks_and_weight(setup):
     assert held["2026-12-09"] is False
     s = nutrition.streaks(days)
     assert s["best"] >= 2
+    # a day with nothing noted after the first meal is missed (it breaks the run); before it, not judged
+    db.conn.execute("DELETE FROM meals WHERE date = '2026-12-10'")
+    days = nutrition.history(db, config, program, date(2026, 12, 5), date(2026, 12, 12), now)
+    held = {d["date"]: d["held"] for d in days}
+    assert held["2026-12-10"] is False and held["2026-12-06"] is None and held["2026-12-12"] is None
+    s = nutrition.streaks(days)
+    assert s["current"] == 1 and s["judged_30"] == 5 and s["held_30"] == 3
     w = nutrition.weights(db, program, date(2026, 12, 12))
     assert w["last"]["date"] == "2026-12-11" and w["goal_kg"] == program.raw["goal_weight_kg"]
 
