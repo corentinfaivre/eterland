@@ -25,7 +25,7 @@ DELETE = object()
 ALLOWED = {
     "program": [
         "habits.*",
-        "daily.kcal", "daily.protein_g", "daily.fat_g", "daily.kcal_success_ratio",
+        "daily.kcal", "daily.protein_g", "daily.fat_g", "daily.carbs_g", "daily.kcal_success_ratio", "goal_weight_kg",
         "meals.*.kcal", "meals.*.protein_g", "meals.*.content",
         "training.sessions_per_week", "training.weekly_success", "training.saturday_fixed",
         "training.earliest_start", "training.slot_minutes", "training.avoid_window", "training.rotation",

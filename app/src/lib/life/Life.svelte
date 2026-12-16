@@ -13,6 +13,7 @@
   import Water from './Water.svelte';
   import Upcoming from './Upcoming.svelte';
   import MealSheet from './MealSheet.svelte';
+  import NutriWeek from '../modules/NutriWeek.svelte';
   import AgentPanel from '../agent/AgentPanel.svelte';
   import Board from '../modules/Board.svelte';
   import Module from '../modules/Module.svelte';
@@ -245,6 +246,7 @@
                   <li><button class={m.state} onclick={() => openMeal(m.slot)}><i aria-hidden="true"></i>{m.label}</button></li>
                 {/each}
               </ul>
+              {#if data.nutrition.week}<div class="nweek"><NutriWeek week={data.nutrition.week} today={data.today} streak={data.nutrition.streak} /></div>{/if}
             </div>
           </Module>
         {:else if id === 'salle'}
@@ -405,6 +407,8 @@
   .meals .done i { background: currentColor; opacity: 1; }
   .meals .assumed i { background: currentColor; opacity: 0.45; }
   .meals .off { opacity: 0.6; text-decoration: line-through; }
+
+  .nweek { margin-top: 0.95rem; padding-top: 0.8rem; border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
 
   /* mood */
   .levels { display: flex; flex-direction: column; gap: 0.5rem; }

@@ -4,16 +4,16 @@
 import Chat from './lib/Chat.svelte';
 import Home from './lib/Home.svelte';
 import Life from './lib/life/Life.svelte';
-import Day from './lib/life/Day.svelte';
 import Salle from './lib/salle/Salle.svelte';
 import Agenda from './lib/agenda/Agenda.svelte';
+import Nutrition from './lib/nutrition/Nutrition.svelte';
 import Reglages from './lib/settings/Reglages.svelte';
 
 export const tabs = [
   { id: 'home', label: 'Accueil', icon: 'home', group: 'main', component: Home, props: {} },
   { id: 'life', label: 'Life', icon: 'life', group: 'main', component: Life, props: {} },
   { id: 'salle', label: 'Salle', icon: 'gym', group: 'life', component: Salle, props: {} },
-  { id: 'nutrition', label: 'Nutrition', icon: 'food', group: 'life', component: Day, props: { view: 'nutrition' } },
+  { id: 'nutrition', label: 'Nutrition', icon: 'food', group: 'life', component: Nutrition, props: {} },
   { id: 'calendrier', label: 'Calendrier', icon: 'calendar', group: 'life', component: Agenda, props: {} },
   { id: 'coach', label: 'Coach', icon: 'chat', group: 'hidden', component: Chat, props: { agent: 'coach', title: 'Coach',
     placeholder: 'Repas, poids, séance…', empty: 'Écris à Coach : un repas, ton poids, une séance, une question.' } },

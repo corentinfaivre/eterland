@@ -36,7 +36,7 @@
   .bar.now span { background: var(--heat-3); }
   .bar.on span, .bar:focus-visible span { background: var(--text); }
   .bar:focus-visible { outline: none; }
-  .goal { position: absolute; left: 0; right: 0; bottom: calc(var(--g) * 100%); border-top: 1.5px dashed color-mix(in srgb, var(--text) 30%, transparent); pointer-events: none; }
-  .goal i { position: absolute; right: 0; top: -1.1rem; font: 500 0.66rem var(--font-ui); font-style: normal; color: var(--muted); }
+  .goal { position: absolute; left: 0; right: 0; bottom: calc(var(--g) * 100%); border-top: 1.5px dashed color-mix(in srgb, var(--text) 30%, transparent); pointer-events: none; z-index: 1; }
+  .goal i { position: absolute; right: 0; top: -1.15rem; padding: 0.05rem 0.35rem; border-radius: 999px; background: var(--surface-strong, var(--canvas)); font: 500 0.66rem var(--font-ui); font-style: normal; color: var(--muted); }
   @keyframes grow { from { transform: scaleY(0); } }
 </style>

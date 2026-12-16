@@ -82,6 +82,41 @@ CREATE TABLE IF NOT EXISTS meals (
 );
 CREATE INDEX IF NOT EXISTS idx_meals_date ON meals (date);
 
+-- Nutrition page (core.nutrition): foods per 100 g, how often each is used, the lines of a meal
+CREATE TABLE IF NOT EXISTS foods (
+    id         INTEGER PRIMARY KEY,
+    source     TEXT NOT NULL,          -- off (Open Food Facts, by barcode) | custom
+    barcode    TEXT,
+    name       TEXT NOT NULL,
+    brand      TEXT NOT NULL DEFAULT '',
+    kcal       REAL NOT NULL,          -- per 100 g (or 100 ml)
+    protein    REAL, carbs REAL, fat REAL, fiber REAL, sugars REAL, salt REAL,
+    serving_g  REAL,                   -- one portion, when known
+    unit       TEXT NOT NULL DEFAULT 'g',
+    image      TEXT,
+    nutriscore TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (barcode)
+);
+CREATE TABLE IF NOT EXISTS food_stats (
+    key        TEXT PRIMARY KEY,       -- ciqual:<code> | food:<id>
+    uses       INTEGER NOT NULL DEFAULT 0,
+    last_at    TEXT,
+    last_grams REAL,
+    favorite   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS meal_items (
+    id       INTEGER PRIMARY KEY,
+    meal_id  INTEGER NOT NULL REFERENCES meals (id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    food_key TEXT,                     -- NULL: estimated by Coach from the photo, not from a table
+    name     TEXT NOT NULL,
+    grams    REAL NOT NULL,
+    kcal     REAL NOT NULL, protein REAL NOT NULL, carbs REAL NOT NULL, fat REAL NOT NULL,
+    per100   TEXT NOT NULL             -- JSON {kcal, protein, carbs, fat}: a new weight is recomputed from it
+);
+CREATE INDEX IF NOT EXISTS idx_meal_items_meal ON meal_items (meal_id);
+
 CREATE TABLE IF NOT EXISTS workouts (
     id         TEXT PRIMARY KEY,   -- Hevy id, csv:<start>, or photo:<day>:<n>
     date       TEXT NOT NULL,
@@ -248,6 +283,8 @@ class Database:
         for name in ("fat_g", "carbs_g"):   # macros of a meal, NULL when the estimate did not give them
             if name not in columns:
                 self.conn.execute(f"ALTER TABLE meals ADD COLUMN {name} REAL")
+        if "photo" not in columns:          # Nutrition page: file name of the meal's photo (<data>/photos/meals)
+            self.conn.execute("ALTER TABLE meals ADD COLUMN photo TEXT")
         # Salle page: the workout note, and per exercise its catalog id, superset group and note
         columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(workouts)")}
         if "note" not in columns:

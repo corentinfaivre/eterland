@@ -1,7 +1,7 @@
 ---
 name: eterland-meal-estimate
 description: Estimer les calories d'un repas d’Alex (photo ou description), l'enregistrer et proposer un complément si le repas est sous la cible.
-version: 2.4.0
+version: 2.5.0
 ---
 
 # Estimation d'un repas
@@ -48,6 +48,19 @@ Le message commence par « [Page Life] » et donne le slot et le jour : enregist
 **ce** jour (passe `day` seulement s'il n'est pas aujourd'hui), sans demander « à la place ou en plus ? »
 (c'est en plus, sauf s'il écrit « remplace »). Réponds en 2 lignes : composants, puis
 « ≈ X kcal (bas–haut) · P g protéines · L g lipides · G g glucides ». La page se met à jour seule.
+
+## Scan photo depuis la page Nutrition
+Le message commence par « [Page Nutrition · scan photo] » : **n'enregistre rien**. Suis la méthode du
+message (échelle assiette/couverts, poids tel que servi, gras caché), cherche les valeurs avec
+`search_foods` quand l'aliment est générique, et réponds **uniquement** par le bloc JSON demandé. La page
+affiche la liste, il corrige les grammes et l'enregistre lui-même.
+
+## Repas fait aliment par aliment
+- Page Nutrition : un repas peut avoir des lignes (aliment + grammes). `get_meal_foods(meal_id)` les donne.
+- Pour corriger un tel repas, `edit_meal_foods` (toutes les lignes, dans l'ordre) plutôt que `update_meal`
+  (qui remplace les lignes par un total).
+- S'il donne des grammes précis (« 200 g de riz, 150 g de poulet »), préfère `search_foods` puis
+  `log_meal_foods` : les valeurs viennent de la table Ciqual, sans fourchette inventée.
 
 ## Repas en plusieurs photos ou plusieurs messages
 - Une assiette = une entrée `log_meal` dans le même slot (`dinner`…). Le total du repas est

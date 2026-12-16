@@ -20,7 +20,7 @@ from core.main import load_env
 from core import home
 from core.planner import build_day_plan, calendar_known, plan_day
 from core.program import load_program, topup
-from core import agenda, consistency, overrides, review, shopping, stats
+from core import agenda, consistency, nutrition, overrides, review, shopping, stats
 from core.rich import send_rich_sync
 from core.views import review_view, week_review_view
 from core.wake import set_wake as apply_wake_change
@@ -350,8 +350,75 @@ def update_meal(meal_id: int, kcal_low: int, kcal_high: int, protein_g: float, d
     if not (0 <= kcal_low <= kcal_high <= 4000):
         return {"error": "fourchette de kcal invalide"}
     DB.update_meal(meal_id, **fields)
+    # A meal built from foods on the Nutrition page: new totals given by hand replace its lines
+    DB.conn.execute("DELETE FROM meal_items WHERE meal_id = ?", (meal_id,))
     DB.audit(now(), "coach", "update_meal", str(meal_id))
     return {"ok": True, **slot_status(row["date"], row["slot"]), "day": meals_summary(row["date"])}
+
+
+@server.tool()
+def search_foods(query: str, limit: int = 8) -> dict:
+    """Cherche un aliment dans la table Ciqual (Anses) et dans ses aliments à lui (codes-barres scannés,
+    plats ajoutés). Valeurs pour 100 g : kcal, protein, carbs, fat (+ fiber, sugars, salt). `key` sert à
+    log_meal_foods. Préfère ces valeurs à une estimation de mémoire."""
+    found = nutrition.search(DB, query, max(1, min(limit, 20)))
+    return {"foods": [{"key": f["key"], "name": f["name"], "brand": f["brand"], "per100": f["per100"],
+                       "serving_g": f["serving_g"], "his_usual_g": f["last_grams"]} for f in found]}
+
+
+@server.tool()
+def log_meal_foods(slot: str, items: list[dict], day: str | None = None, description: str = "") -> dict:
+    """Enregistre un repas aliment par aliment, comme la page Nutrition : items = [{"key": clé de
+    search_foods, "grams": 150}] ou, pour un aliment absent de la table, [{"name": "...", "grams": 150,
+    "per100": {"kcal": .., "protein": .., "carbs": .., "fat": ..}}]. Les kcal et macros du repas sont la somme
+    des lignes (modifiables ensuite sur la page). slot comme log_meal (pas `auto`)."""
+    if slot not in PROGRAM.meals and slot != "extra":
+        return {"error": f"slot inconnu : {slot}"}
+    target = parse_log_day(day)
+    lines = [{"food_key": i.get("key") or i.get("food_key"), "name": i.get("name"), "grams": i.get("grams"),
+              "per100": i.get("per100")} for i in items if isinstance(i, dict)]
+    try:
+        meal_id = nutrition.save_meal(DB, target, slot, lines, now(), source="text", description=description)
+    except nutrition.NutritionError as exc:
+        return {"error": str(exc)}
+    meal = PROGRAM.meals.get(slot)
+    if meal:
+        for item in DB.items_for_date(target.isoformat()):
+            if item["reminder_id"] == meal.reminder and item["status"] in OPEN:
+                DB.resolve(item["id"], "done", now())
+    DB.audit(now(), "coach", "log_meal_foods", f"{slot} {meal_id}")
+    return {"meal_id": meal_id, "items": nutrition.meal_items(DB, meal_id), **slot_status(target.isoformat(), slot),
+            "day": meals_summary(target.isoformat())}
+
+
+@server.tool()
+def edit_meal_foods(meal_id: int, items: list[dict] | None = None, slot: str | None = None,
+                    day: str | None = None) -> dict:
+    """Change un repas ligne par ligne (même format d'items que log_meal_foods : toutes les lignes, dans
+    l'ordre ; get_meal_foods donne les lignes actuelles), et/ou le déplace (slot, day)."""
+    if slot and slot not in PROGRAM.meals and slot != "extra":
+        return {"error": f"slot inconnu : {slot}"}
+    lines = None
+    if items is not None:
+        lines = [{"food_key": i.get("key") or i.get("food_key"), "name": i.get("name"), "grams": i.get("grams"),
+                  "per100": i.get("per100")} for i in items if isinstance(i, dict)]
+    try:
+        nutrition.update_meal(DB, meal_id, now(), items=lines, slot=slot, day=parse_log_day(day) if day else None)
+    except nutrition.NutritionError as exc:
+        return {"error": str(exc)}
+    row = DB.meal(meal_id)
+    DB.audit(now(), "coach", "edit_meal_foods", str(meal_id))
+    return {"ok": True, "meal": nutrition.meal_view(DB, row), "day": meals_summary(row["date"])}
+
+
+@server.tool()
+def get_meal_foods(meal_id: int) -> dict:
+    """Un repas avec ses lignes (aliment, grammes, kcal, macros, valeurs pour 100 g) quand il a été fait
+    aliment par aliment (page Nutrition ou log_meal_foods)."""
+    row = DB.meal(meal_id)
+    if row is None:
+        return {"error": "repas inconnu (list_meals donne les id)"}
+    return nutrition.meal_view(DB, row)
 
 
 @server.tool()

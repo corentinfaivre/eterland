@@ -6,8 +6,8 @@
     python scripts/demo_life.py --at 13:10      # freeze the clock at 13:10 today (screenshots)
     python scripts/demo_life.py --hevy export.csv   # your own Hevy export instead of the fictional sessions
 
-Needs the front built (cd app && bun run build). Coach is not reachable here: a meal sent from the
-page answers with an error, everything else works.
+Needs the front built (cd app && bun run build). Coach is not reachable here: a stand-in answers the
+Nutrition photo scan with a fixed estimate and anything else with one line.
 """
 from __future__ import annotations
 
@@ -244,6 +244,133 @@ def seed_gym(db: Database, today: date) -> None:
         db.log_weight(d.isoformat(), round(70.6 - back * 0.012 + (back % 6) * 0.05, 2), at(d, "07:25"))
 
 
+# Plates drawn for the demo (no real photos in the public repository): an SVG per meal, seen from above.
+PLATES = {
+    "rice": [("#f6f1e7", 0.30, 0.42, 0.2), ("#d9a066", 0.62, 0.38, 0.14), ("#5c9b4b", 0.45, 0.68, 0.12), ("#c46a3a", 0.70, 0.62, 0.06)],
+    "pasta": [("#e9c46a", 0.45, 0.48, 0.24), ("#b5452f", 0.47, 0.46, 0.13), ("#f4efe2", 0.58, 0.38, 0.05), ("#3f7d3a", 0.36, 0.62, 0.04)],
+    "bowl": [("#fbfaf6", 0.5, 0.5, 0.26), ("#c8955a", 0.40, 0.40, 0.1), ("#f3d36b", 0.62, 0.55, 0.09), ("#8b3b5b", 0.50, 0.64, 0.05)],
+    "salad": [("#8fc46a", 0.40, 0.45, 0.2), ("#f29b74", 0.63, 0.42, 0.12), ("#6f9e3a", 0.55, 0.66, 0.1), ("#f6e7a8", 0.35, 0.66, 0.06)],
+}
+
+
+def plate_svg(kind: str, seed: int) -> str:
+    import random
+    rnd = random.Random(seed)
+    blobs = []
+    for color, x, y, r in PLATES[kind]:
+        for _ in range(7):
+            dx, dy, rr = rnd.uniform(-r, r) * 0.55, rnd.uniform(-r, r) * 0.55, r * rnd.uniform(0.45, 0.8)
+            blobs.append(f'<circle cx="{(x + dx) * 800:.0f}" cy="{(y + dy) * 800:.0f}" r="{rr * 800:.0f}" fill="{color}" opacity="0.92"/>')
+    crumbs = "".join(f'<circle cx="{rnd.uniform(150, 650):.0f}" cy="{rnd.uniform(150, 650):.0f}" r="{rnd.uniform(2, 5):.1f}" fill="#3b2a1e" opacity="0.35"/>'
+                     for _ in range(30))
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800">
+<defs><radialGradient id="t" cx="40%" cy="35%"><stop offset="0" stop-color="#8a6a4f"/><stop offset="1" stop-color="#4a3424"/></radialGradient>
+<radialGradient id="p" cx="45%" cy="40%"><stop offset="0" stop-color="#ffffff"/><stop offset="0.8" stop-color="#efe9df"/><stop offset="1" stop-color="#d9d0c2"/></radialGradient>
+<filter id="s"><feGaussianBlur stdDeviation="14"/></filter><filter id="b"><feGaussianBlur stdDeviation="3"/></filter></defs>
+<rect width="800" height="800" fill="url(#t)"/><ellipse cx="410" cy="430" rx="330" ry="330" fill="#000" opacity="0.35" filter="url(#s)"/>
+<circle cx="400" cy="400" r="330" fill="url(#p)"/><circle cx="400" cy="400" r="250" fill="none" stroke="#e4dccf" stroke-width="3"/>
+<g filter="url(#b)">{''.join(blobs)}</g>{crumbs}
+<rect x="735" y="120" width="22" height="560" rx="11" fill="#c9c9c9"/><rect x="40" y="160" width="20" height="480" rx="10" fill="#bdbdbd"/></svg>"""
+
+
+def seed_nutrition(db: Database, today: date, now: datetime, photos: Path) -> None:
+    """Nutrition page: six weeks of meals made of foods (Ciqual), some with a photo, a few days under the goal,
+    favourites, a dish of his own, a scanned product."""
+    from core import nutrition
+    photos.mkdir(parents=True, exist_ok=True)
+
+    def key(q: str) -> str:
+        return nutrition.search(db, q, 1)[0]["key"]
+
+    k = {n: key(q) for n, q in {
+        "rice": "riz blanc cuit", "chicken": "poulet filet grillé", "broccoli": "brocoli cuit", "oil": "huile olive",
+        "pasta": "pâtes sèches cuites", "beef": "steak haché 5", "tomato": "sauce tomate", "skyr": "fromage blanc 2-3",
+        "banana": "banane", "oats": "flocons avoine", "salmon": "saumon grillé", "avocado": "avocat", "salad": "laitue",
+        "bread": "pain baguette", "egg": "oeuf dur", "apple": "pomme", "milk": "lait demi", "cheese": "emmental",
+        "potato": "pomme de terre cuite", "lentils": "lentille cuite"}.items()}
+    crous = nutrition.add_food(db, "Plat du jour CROUS", {"kcal": 150, "protein": 8.5, "carbs": 16, "fat": 5.5}, now,
+                               serving_g=420)
+    skyr = nutrition.add_food(db, "Skyr nature", {"kcal": 63, "protein": 11, "carbs": 4, "fat": 0.2}, now, brand="Siggi's",
+                              source="off", barcode="5000000000017", serving_g=150, nutriscore="a")
+    granola = nutrition.add_food(db, "Granola chocolat noir", {"kcal": 468, "protein": 9, "carbs": 62, "fat": 19}, now,
+                                 brand="Bjorg", source="off", barcode="3229820794624", serving_g=45, nutriscore="c")
+    lunches = [("rice", [("rice", 260), ("chicken", 160), ("broccoli", 120), ("oil", 12)]),
+               ("pasta", [("pasta", 300), ("beef", 130), ("tomato", 120), ("cheese", 20)]),
+               ("salad", [("salmon", 150), ("avocado", 80), ("salad", 80), ("bread", 90), ("oil", 10)]),
+               ("crous", [(crous["key"], 420), ("bread", 60), ("apple", 150)])]
+    dinners = [[("lentils", 250), ("egg", 120), ("bread", 80), ("cheese", 40)],
+               [("potato", 350), ("chicken", 150), ("oil", 15), ("broccoli", 150)],
+               [("pasta", 280), ("tomato", 150), ("cheese", 40), ("egg", 60)]]
+    db.conn.execute("DELETE FROM meals WHERE date >= ?", ((today - timedelta(days=45)).isoformat(),))
+    db.set_state(review.SINCE_KEY, (today - timedelta(days=45)).isoformat())   # fixed meals counted since then
+
+    def items(lines, scale=1.0):
+        return [{"food_key": k.get(n, n), "grams": round(g * scale)} for n, g in lines]
+
+    photo_n = 0
+    for back in range(45, -1, -1):
+        d = today - timedelta(days=back)
+        low_day = back in (3, 9, 16, 17, 25, 33)
+        scale = 0.55 if low_day else 1 + (back % 4) * 0.06
+        kind, lunch = lunches[back % len(lunches)]
+        if back == 0 and now.time() < time(12, 30):
+            continue
+        photo = None
+        if back % 2 == 0 or back < 6:
+            photo_n += 1
+            photo = f"demo-{photo_n}.svg"
+            (photos / photo).write_text(plate_svg(kind if kind != "crous" else "rice", back), encoding="utf-8")
+        nutrition.save_meal(db, d, "lunch", items(lunch, scale), at(d, "12:40"), source="scan" if photo else "manual",
+                            photo=photo)
+        if back == 0:
+            break
+        nutrition.save_meal(db, d, "dinner", items(dinners[back % 3], scale), at(d, "20:05"),
+                            source="manual" if back % 3 else "barcode")
+        if back % 3 == 1:
+            nutrition.save_meal(db, d, "extra", [{"food_key": skyr["key"], "grams": 150}, {"food_key": granola["key"], "grams": 45}],
+                                at(d, "22:00"), source="barcode")
+    for name in ("rice", "chicken", "banana"):
+        nutrition.set_favorite(db, k[name], True)
+    nutrition.set_favorite(db, skyr["key"], True)
+    for back in range(1, 8):
+        d = today - timedelta(days=back)
+        db.log_weight(d.isoformat(), round(70.1 + (7 - back) * 0.06, 2), at(d, "07:25"))
+
+
+def fake_milon():
+    """Milon for the demo: answers a photo scan with a fixed estimate after a few seconds, anything else with
+    one line. The real one is Coach through Hermes."""
+    import asyncio
+    import httpx
+
+    estimate = {"title": "Poulet, riz et brocoli", "kcal_range": [690, 820],
+                "tip": "Le riz est souvent sous-estimé : pèse-le une fois pour caler ton œil.",
+                "items": [{"name": "Riz blanc cuit", "grams": 240, "per100": {"kcal": 155, "protein": 3.2, "carbs": 33.2, "fat": 0.7},
+                           "confidence": 0.82, "x": 0.32, "y": 0.4},
+                          {"name": "Filet de poulet poêlé", "grams": 150, "per100": {"kcal": 141, "protein": 30.1, "carbs": 0, "fat": 2},
+                           "confidence": 0.9, "x": 0.66, "y": 0.36},
+                          {"name": "Brocoli vapeur", "grams": 110, "per100": {"kcal": 29, "protein": 2.4, "carbs": 2.5, "fat": 0.6},
+                           "confidence": 0.86, "x": 0.45, "y": 0.72},
+                          {"name": "Huile d'olive (cuisson)", "grams": 10, "per100": {"kcal": 899, "protein": 0, "carbs": 0, "fat": 99.9},
+                           "confidence": 0.55, "x": 0.74, "y": 0.66}]}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        content = body["messages"][0]["content"]
+        text = content if isinstance(content, str) else content[0]["text"]
+        if text.startswith("[Page Nutrition · scan photo]"):
+            await asyncio.sleep(5)
+            answer = "```json\n" + json.dumps(estimate, ensure_ascii=False) + "\n```"
+            tool = 'event: hermes.tool.progress\ndata: {"tool": "search_foods"}\n\n'
+        else:
+            answer, tool = "Démo : Milon n'est pas branché ici, sur ton serveur il répond pour de vrai.", ""
+        chunk = json.dumps({"choices": [{"delta": {"content": answer}}]})
+        return httpx.Response(200, content=f"{tool}data: {chunk}\n\ndata: [DONE]\n\n".encode(),
+                              headers={"content-type": "text/event-stream"})
+
+    return httpx.MockTransport(handler)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--at", help="HH:MM: freeze the clock at that time today")
@@ -260,6 +387,7 @@ def main() -> None:
     from server.store import WebStore
 
     folder = Path(tempfile.mkdtemp(prefix="eterland-demo-"))
+    os.environ["ETERLAND_DATA"] = str(folder)        # meal photos go there
     real = datetime.now(PARIS)
     frozen = at(real.date(), args.at) if args.at else None
     clock = (lambda: frozen) if frozen else (lambda: datetime.now(PARIS))
@@ -275,10 +403,12 @@ def main() -> None:
                              PARIS, now))
     else:
         seed_gym(db, review.current_day(now))
+    seed_nutrition(db, review.current_day(now), now, folder / "photos" / "meals")
     passwords = PasswordFile(folder / "web_auth.json")
     passwords.set("demo")
     service = LifeService(db, EXAMPLE_HOME / "config", clock=clock)
-    app = create_app(WebStore(folder / "demo.db"), passwords, CoachClient(key=""), life=service)
+    app = create_app(WebStore(folder / "demo.db"), passwords,
+                     CoachClient(base_url="http://milon.demo", key="demo", transport=fake_milon()), life=service)
     print(f"Démo : http://127.0.0.1:{args.port}/#life et /#salle  (mot de passe : demo)")
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
