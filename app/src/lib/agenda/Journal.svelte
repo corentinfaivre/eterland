@@ -135,7 +135,7 @@
           <span class="q">{data.prompt}</span>
           <span class="pa">
             <button onclick={usePrompt}>Y répondre</button>
-            <button onclick={() => oncoach?.(day)}>Écrire avec Coach</button>
+            <button onclick={() => oncoach?.(day)}>Écrire avec Milon</button>
           </span>
         </div>
 

@@ -34,4 +34,8 @@ systemctl --user enable eterland-web
 systemctl --user restart eterland-web
 sleep 2
 systemctl --user --no-pager status eterland-web | head -n 8
-curl -fsS http://127.0.0.1:8710/api/me && echo
+# The port the service really listens on: systemd environment (drop-in), else .env, else the default.
+PORT="$(systemctl --user show eterland-web -p Environment --value | tr ' ' '\n' | sed -n 's/^WEB_PORT=//p' | tail -n 1)"
+[[ -n "$PORT" ]] || PORT="$(sed -n 's/^WEB_PORT=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"' ")"
+PORT="${PORT:-8710}"
+curl -fsS "http://127.0.0.1:$PORT/api/me" && echo " (port $PORT)"

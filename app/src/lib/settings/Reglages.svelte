@@ -409,7 +409,7 @@
                 <div class="main">
                   <strong>Thémis</strong>
                   <small>Pôle Forge. Titanide de l’ordre et des règles : habitudes, séances, objectifs, options de cette page.</small>
-                  <small class="engine">{data.themis.engine === 'claude' ? 'Claude Code sur ton serveur, avec ton abonnement' : 'Coach répond à sa place tant que Claude Code n’est pas installé sur le serveur'}</small>
+                  <small class="engine">{data.themis.engine === 'claude' ? 'Claude Code sur ton serveur, avec ton abonnement' : 'Milon répond à sa place tant que Claude Code n’est pas installé sur le serveur'}</small>
                 </div>
                 <button class="solid" onclick={() => (themis = true)}>Parler à Thémis</button>
               </div>

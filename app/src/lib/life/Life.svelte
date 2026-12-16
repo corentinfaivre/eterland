@@ -183,7 +183,7 @@
           <Icon name="grid" size={15} /><span class="hide-phone">Personnaliser</span>
         </button>
         <button class="chip icon" class:on={coach} aria-expanded={coach} onclick={() => (coach = !coach)}>
-          <Icon name="chat" size={15} />Coach
+          <Icon name="chat" size={15} />Milon
         </button>
       </div>
     </header>
@@ -319,10 +319,10 @@
   {/if}
 </div>
 
-<AgentPanel bind:open={coach} agent="coach" name="Coach" context="Life" {onunauthorized}
+<AgentPanel bind:open={coach} agent="coach" name="Milon" context="Life" {onunauthorized}
   suggestions={[...(data && !data.gym.chosen ? ['Aide-moi à choisir mes jours de salle cette semaine'] : []),
     'Comment se passe ma journée ?', 'Il me manque combien de protéines ?', 'Que manger ce soir ?']}
-  empty="Un repas, ton poids, ta journée, tes jours de salle : écris à Coach." />
+  empty="Un repas, ton poids, ta journée, tes jours de salle : écris à Milon." />
 <MealSheet bind:meal={sheet} day={data?.date} onchanged={mealLogged} onfixed={fixedMeal} {onunauthorized} />
 
 <style>

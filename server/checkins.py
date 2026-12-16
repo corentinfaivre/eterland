@@ -87,7 +87,7 @@ class Checkins:
             log.warning("checkin %s: %s", checkin.id, exc)
             if self.push:
                 await asyncio.to_thread(self.push.notify, checkin.title,
-                                        "Coach n'a pas pu préparer le bilan. Ouvre l'app pour le faire.", "/#coach")
+                                        "Milon n'a pas pu préparer le bilan. Ouvre l'app pour le faire.", "/#coach")
             return
         text = "".join(parts).strip()
         if text:

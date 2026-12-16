@@ -11,7 +11,7 @@
   import { api, sendChat, ApiError } from '../api.js';
   import { renderMarkdown } from '../markdown.js';
 
-  let { open = $bindable(false), agent = 'coach', name = 'Coach', context = '', send: sender = null, suggestions = [],
+  let { open = $bindable(false), agent = 'coach', name = 'Milon', context = '', send: sender = null, suggestions = [],
     empty = '', tools = {}, page = `#${agent}`, onunauthorized, ondone = null } = $props();
 
   let messages = $state([]);

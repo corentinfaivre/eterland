@@ -151,7 +151,7 @@
     <div class="actions">
       <button class="pill" class:on={coach} aria-expanded={coach} onclick={() => (coach = !coach)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V15h.5A2.5 2.5 0 0 1 5 12.5z" /></svg>
-        Coach
+        Milon
       </button>
     </div>
   </header>

@@ -213,7 +213,7 @@
       <p class="eyebrow">Séance en cours</p>
       <h2>{live.title}</h2>
     </div>
-    <button class="icon" onclick={oncoach} aria-label="Demander au Coach">
+    <button class="icon" onclick={oncoach} aria-label="Demander à Milon">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V15h.5A2.5 2.5 0 0 1 5 12.5z" /></svg>
     </button>
     <button class="finish" onclick={() => (finishing = true)} disabled={!doneSets.length}>Terminer</button>

@@ -77,12 +77,12 @@
         {@const tw = data.this_week}
         <div class="wk-head">
           <h3>Cette semaine</h3>
-          <span class="muted small">{tw.chosen ? 'jours choisis avec Coach' : 'jours pas encore choisis'}</span>
+          <span class="muted small">{tw.chosen ? 'jours choisis avec Milon' : 'jours pas encore choisis'}</span>
         </div>
         {#if !tw.chosen}
           <button class="choose" onclick={() => oncoach?.()}>
             <span><strong>Choisis tes jours de salle</strong>
-              <small>Chaque dimanche, Coach regarde ton emploi du temps avec toi et cale les séances. Le samedi reste un jour de salle.</small></span>
+              <small>Chaque dimanche, Milon regarde ton emploi du temps avec toi et cale les séances. Le samedi reste un jour de salle.</small></span>
             <span class="arrow" aria-hidden="true">→</span>
           </button>
         {/if}
