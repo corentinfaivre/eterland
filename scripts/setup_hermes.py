@@ -9,7 +9,7 @@
 - ~/.hermes/skills/eterland-* : the review and meal skills.
 - ~/.hermes/plugins/hermes-session-reset-policy (pinned, reviewed commit) + session_reset: the Coach
   conversation starts fresh on the first message after 04:00 (Paris), once he has been quiet 1 h.
-- API server (127.0.0.1:8642 only, for the web app): API_SERVER_* in ~/.hermes/.env, same key as
+- API server (127.0.0.1, port of HERMES_API_URL, default 8642, for the web app): API_SERVER_* in ~/.hermes/.env, same key as
   HERMES_API_KEY in the Eterland .env (generated once); same limited tools as Telegram.
 - Hermes cron jobs la-evening-review (21:30), la-weekly-review (Sunday 19:00): recreated only with
   COACH_DELIVERY=telegram. By default (web app) they are removed: eterland-web starts both reviews.
@@ -117,9 +117,21 @@ def set_env_line(path: Path, key: str, value: str) -> None:
     os.chmod(path, 0o600)
 
 
+def api_port() -> str:
+    """The port Eterland calls Hermes on (HERMES_API_URL in .env), so both always agree. Default 8642."""
+    from urllib.parse import urlparse
+    url = os.environ.get("HERMES_API_URL", "").strip()
+    try:
+        port = urlparse(url).port if url else None
+    except ValueError:
+        port = None
+    return str(port or 8642)
+
+
 def enable_api_server() -> None:
     """Hermes API server for the web app, loopback only. The key never gets printed."""
-    step("API server 127.0.0.1:8642 (key shared with .env HERMES_API_KEY)")
+    port = api_port()
+    step(f"API server 127.0.0.1:{port} (key shared with .env HERMES_API_KEY, port from HERMES_API_URL)")
     if DRY:
         return
     key = os.environ.get("HERMES_API_KEY", "").strip()
@@ -128,7 +140,7 @@ def enable_api_server() -> None:
         set_env_line(ROOT / ".env", "HERMES_API_KEY", key)
     hermes_env = HERMES / ".env"
     for name, value in (("API_SERVER_ENABLED", "true"), ("API_SERVER_HOST", "127.0.0.1"),
-                        ("API_SERVER_PORT", "8642"), ("API_SERVER_KEY", key)):
+                        ("API_SERVER_PORT", port), ("API_SERVER_KEY", key)):
         set_env_line(hermes_env, name, value)
 
 
