@@ -33,7 +33,7 @@
   </div>
   {#if !gym.chosen && onchoose}
     <button class="choose" onclick={onchoose}>
-      <span><strong>Choisis tes jours de salle</strong><small>Coach regarde ton emploi du temps avec toi. Samedi reste fixe.</small></span>
+      <span><strong>Choisis tes jours de salle</strong><small>Milon regarde ton emploi du temps avec toi. Samedi reste fixe.</small></span>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8" /></svg>
     </button>
   {/if}

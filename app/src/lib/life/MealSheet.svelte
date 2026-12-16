@@ -117,14 +117,14 @@
           Photo
         </button>
         <button class="send" onclick={send} disabled={busy || (!text.trim() && !photo)}>
-          {busy ? 'Coach estime…' : 'Estimer et noter'}
+          {busy ? 'Milon estime…' : 'Estimer et noter'}
         </button>
       </div>
     </div>
 
     {#if busy || answer || error}
       <div class="answer" transition:fly={{ y: 10, duration: 300 }}>
-        <p class="eyebrow">Coach{tool ? ` ${tool}…` : ''}</p>
+        <p class="eyebrow">Milon{tool ? ` ${tool}…` : ''}</p>
         {#if error}<p class="err">{error}</p>
         {:else if answer}<div class="md">{@html renderMarkdown(answer)}</div>
         {:else}<p class="dots"><span></span><span></span><span></span></p>{/if}

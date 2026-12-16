@@ -36,6 +36,7 @@ def main() -> None:
     # httpx logs every request URL at INFO; calendar feed URLs carry a private key.
     for name in ("httpx", "httpcore"):
         logging.getLogger(name).setLevel(logging.WARNING)
+    load_env(ROOT / ".env")  # before reading WEB_PORT: the port can be set in .env
     port = int(os.environ.get("WEB_PORT", "8710"))
     uvicorn.run(build(), host="127.0.0.1", port=port, proxy_headers=True, forwarded_allow_ips="127.0.0.1",
                 access_log=False)

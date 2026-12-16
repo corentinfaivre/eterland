@@ -143,7 +143,7 @@
         <button class="round" aria-label="Semaine suivante" onclick={() => load(shift(data.date, 7))}>›</button>
         {#if !isToday}<button class="chip" onclick={() => load()}>Aujourd'hui</button>{/if}
         <button class="chip coach" class:on={coach} aria-expanded={coach} onclick={() => (coach = !coach)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V15h.5A2.5 2.5 0 0 1 5 12.5z" /></svg>Coach
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V15h.5A2.5 2.5 0 0 1 5 12.5z" /></svg>Milon
         </button>
       </div>
     </header>
@@ -226,7 +226,7 @@
               </div>
             {/each}
           </div>
-          {#if data.nutrition.macros_partial}<p class="note">Lipides et glucides : seulement les repas estimés par Coach.</p>{/if}
+          {#if data.nutrition.macros_partial}<p class="note">Lipides et glucides : seulement les repas estimés par Milon.</p>{/if}
         </section>
 
         <section class="card trackers" style="--o:3;--i:2">
@@ -296,10 +296,10 @@
   {/if}
 </div>
 
-<AgentPanel bind:open={coach} agent="coach" name="Coach" context={viewName} {onunauthorized}
+<AgentPanel bind:open={coach} agent="coach" name="Milon" context={viewName} {onunauthorized}
   suggestions={calendar ? ['Comment se passe ma journée ?', 'Quand caser la salle cette semaine ?', 'Ajoute un rappel']
     : ['Il me manque combien de protéines ?', 'Que manger ce soir ?', 'Analyse mes repas de la semaine']}
-  empty="Un repas, ton poids, ta journée, une question : écris à Coach." />
+  empty="Un repas, ton poids, ta journée, une question : écris à Milon." />
 <MealSheet bind:meal={sheet} day={data?.date} onchanged={mealLogged} onfixed={fixedMeal} {onunauthorized} />
 
 <style>

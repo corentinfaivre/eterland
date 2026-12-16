@@ -440,7 +440,7 @@ def parse_scan(text: str) -> dict:
     except json.JSONDecodeError:
         data = None
     if not isinstance(data, dict) or not isinstance(data.get("items"), list):
-        raise NutritionError("Coach n'a pas rendu d'estimation lisible, réessaie ou décris le repas")
+        raise NutritionError("Milon n'a pas rendu d'estimation lisible, réessaie ou décris le repas")
     items = []
     for item in data["items"][:MAX_ITEMS]:
         if not isinstance(item, dict):

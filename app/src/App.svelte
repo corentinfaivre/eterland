@@ -6,8 +6,9 @@
   import Logo from './lib/look/Logo.svelte';
   import Icon from './lib/look/Icon.svelte';
   import CommandPalette from './lib/look/CommandPalette.svelte';
+  import PhoneMenu from './lib/look/PhoneMenu.svelte';
   import { modes, look, setMode, setGlass, setGlassLevel } from './lib/theme.svelte.js';
-  import { tabs, upcoming, aliases, phoneTabs } from './tabs.js';
+  import { tabs, upcoming, aliases } from './tabs.js';
 
   let state = $state('loading'); // loading | login | app | offline
   let configured = $state(true);
@@ -19,6 +20,16 @@
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   let hideInstall = $state(localStorage.getItem('hide-install') === '1');
   let palette = $state(false);
+  let menu = $state(false);
+  let soon = $state('');
+  let soonTimer;
+  function later(label) {
+    soon = `${label} arrive bientôt`;
+    clearTimeout(soonTimer);
+    soonTimer = setTimeout(() => (soon = ''), 1800);
+  }
+  // On the phone the bottom bar holds the spaces, like the sidebar; the menu holds the rest.
+  const inMenu = $derived(!['main'].includes(tabs.find((t) => t.id === current)?.group) && !parentOf(current));
 
   async function check() {
     try {
@@ -114,14 +125,21 @@
         <active.component {...active.props} go={select} oncommand={() => (palette = true)} onunauthorized={() => (state = 'login')} onlogout={logout} />
       {/key}
     </main>
-    <nav class="tabbar">
-      {#each phoneTabs.map((id) => tabs.find((t) => t.id === id)) as tab (tab.id)}
-        <button class:active={tab.id === current || parentOf(current) === tab.id && !phoneTabs.includes(current)} onclick={() => select(tab.id)} aria-label={tab.label}>
+    <nav class="tabbar" aria-label="Espaces">
+      {#each byGroup('main') as tab (tab.id)}
+        <button class:active={tab.id === current || parentOf(current) === tab.id} aria-current={tab.id === current ? 'page' : undefined}
+          onclick={() => select(tab.id)}>
           <Icon name={tab.icon} size={22} /><span>{tab.label}</span>
         </button>
       {/each}
-      <button onclick={() => (palette = true)} aria-label="Commandes"><Icon name="command" size={22} /><span>Plus</span></button>
+      {#each upcoming.main as u (u.label)}
+        <button class="off" onclick={() => later(u.label)} aria-label="{u.label}, bientôt"><Icon name={u.icon} size={22} /><span>{u.label}</span></button>
+      {/each}
+      <button class:active={menu || inMenu} onclick={() => (menu = true)} aria-label="Menu" aria-expanded={menu}><Icon name="grid" size={22} /><span>Menu</span></button>
     </nav>
+    {#if soon}<p class="soon-toast" role="status">{soon}</p>{/if}
+    <PhoneMenu bind:open={menu} {current} lifePages={byGroup('life')} lifeSoon={upcoming.life} system={byGroup('system')}
+      systemSoon={upcoming.system} go={select} oncommand={() => (palette = true)} onlogout={logout} />
     <CommandPalette bind:open={palette} go={select} />
   </div>
 {/if}

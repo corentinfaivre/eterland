@@ -10,6 +10,6 @@
   const TOOLS = { get_day: 'regarde ta journée', get_training: 'regarde ton programme', get_workouts: 'relit tes séances' };
 </script>
 
-<AgentPanel bind:open agent="coach" name="Coach" context={live ? 'ta séance en cours' : 'la Salle'} send={sendGymCoach}
+<AgentPanel bind:open agent="coach" name="Milon" context={live ? 'ta séance en cours' : 'la Salle'} send={sendGymCoach}
   suggestions={live ? SUGGEST_LIVE : SUGGEST} tools={TOOLS} {onunauthorized}
   empty="Pose une question sur ta séance, une charge, un exercice à remplacer, ta semaine…" />

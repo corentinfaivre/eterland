@@ -87,7 +87,7 @@
   // Coach is "at work" for two minutes after its last answer (it streams its replies).
   const coachBusy = $derived(recent.length > 0 && recent[0].role !== 'user' && Date.now() - new Date(recent[0].created_at) < 120000);
   const agents = $derived([
-    { id: 'coach', name: 'Coach', letter: 'C', color: '#6d7cf2', status: coachBusy ? 'work' : 'on' },
+    { id: 'coach', name: 'Milon', letter: 'M', color: '#6d7cf2', status: coachBusy ? 'work' : 'on' },
     { id: 'reglages', name: 'Thémis', letter: 'T', color: '#e8a33a', status: 'on' },
     { name: 'Athéna', letter: 'A', color: '#d9773b', status: 'soon' },
     { name: 'Argos', letter: 'A', color: '#38a8d6', status: 'soon' },
@@ -120,7 +120,7 @@
       <p class="summary">{summary}</p>
       <div class="actions">
         <button class="chip" class:on={editing} aria-pressed={editing} onclick={() => (editing = !editing)}><Icon name="grid" size={15} />Personnaliser</button>
-        <button class="chip" onclick={() => (coach = true)}><Icon name="chat" size={15} />Coach</button>
+        <button class="chip" onclick={() => (coach = true)}><Icon name="chat" size={15} />Milon</button>
         <button class="chip round" onclick={(e) => setMode(look.dark ? 'light' : 'dark', e)}
           aria-label={look.dark ? 'Passer en clair' : 'Passer en sombre'}><Icon name={look.dark ? 'sun' : 'moon'} size={16} /></button>
       </div>
@@ -168,7 +168,7 @@
         {:else if id === 'bilan'}
           <Module title="Bilan du soir" icon="moon" tone="ink">
             <p class="big">21:30</p>
-            <p class="sub">{reviewToday ? "aujourd'hui" : 'demain'} avec Coach. Revue de la semaine le dimanche : tes jours de salle s'y décident.</p>
+            <p class="sub">{reviewToday ? "aujourd'hui" : 'demain'} avec Milon. Revue de la semaine le dimanche : tes jours de salle s'y décident.</p>
           </Module>
         {:else if id === 'avenir'}
           <Module title="À venir" icon="calendar" to="calendrier" {go} linkLabel="ouvrir le calendrier">
@@ -176,7 +176,7 @@
           </Module>
         {:else if id === 'activite'}
           <Module title="Activité récente" icon="chat">
-            {#snippet action()}<button class="mini" onclick={() => (coach = true)}>Écrire à Coach</button>{/snippet}
+            {#snippet action()}<button class="mini" onclick={() => (coach = true)}>Écrire à Milon</button>{/snippet}
             {#if recent.length}
               <ul class="feed">
                 {#each recent as m, i (m.id)}
@@ -185,7 +185,7 @@
                 {/each}
               </ul>
             {:else}
-              <p class="sub">Rien pour l'instant. Écris à Coach : un repas, ton poids, une séance.</p>
+              <p class="sub">Rien pour l'instant. Écris à Milon : un repas, ton poids, une séance.</p>
             {/if}
           </Module>
         {:else if id === 'mondes'}
@@ -208,7 +208,7 @@
         {:else if id === 'notifications'}
           <Module title="Notifications" icon="bell">
             <p class="big small">{push === 'on' ? 'Actives' : push === 'unsupported' ? '—' : 'Coupées'}</p>
-            <p class="sub">{push === 'on' ? 'sur cet appareil' : 'à activer depuis la page Coach'}</p>
+            <p class="sub">{push === 'on' ? 'sur cet appareil' : 'à activer depuis la page Milon'}</p>
           </Module>
         {/if}
       {/snippet}
@@ -216,9 +216,9 @@
   {/if}
 </div>
 
-<AgentPanel bind:open={coach} agent="coach" name="Coach" context="Accueil" {onunauthorized}
+<AgentPanel bind:open={coach} agent="coach" name="Milon" context="Accueil" {onunauthorized}
   suggestions={['Comment se passe ma journée ?', 'Aide-moi à choisir mes jours de salle', 'Qu’est-ce qui m’attend demain ?']}
-  empty="Ta journée, un repas, une séance, une question : écris à Coach." />
+  empty="Ta journée, un repas, une séance, une question : écris à Milon." />
 
 <style>
   .home { width: 100%; max-width: 84rem; margin: 0 auto; padding: 1.1rem 1rem 2.5rem; display: flex; flex-direction: column; gap: 1rem; }

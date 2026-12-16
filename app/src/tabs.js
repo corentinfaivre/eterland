@@ -15,8 +15,8 @@ export const tabs = [
   { id: 'salle', label: 'Salle', icon: 'gym', group: 'life', component: Salle, props: {} },
   { id: 'nutrition', label: 'Nutrition', icon: 'food', group: 'life', component: Nutrition, props: {} },
   { id: 'calendrier', label: 'Calendrier', icon: 'calendar', group: 'life', component: Agenda, props: {} },
-  { id: 'coach', label: 'Coach', icon: 'chat', group: 'hidden', component: Chat, props: { agent: 'coach', title: 'Coach',
-    placeholder: 'Repas, poids, séance…', empty: 'Écris à Coach : un repas, ton poids, une séance, une question.' } },
+  { id: 'coach', label: 'Milon', icon: 'chat', group: 'hidden', component: Chat, props: { agent: 'coach', title: 'Milon',
+    placeholder: 'Repas, poids, séance…', empty: 'Écris à Milon : un repas, ton poids, une séance, une question.' } },
   { id: 'reglages', label: 'Réglages', icon: 'sliders', group: 'system', component: Reglages, props: {} },
 ];
 // Old addresses still open the right page.
@@ -31,6 +31,3 @@ export const upcoming = {
   life: [{ label: 'Notes', icon: 'note' }],
   system: [{ label: 'Système', icon: 'system' }],
 };
-
-// Bottom bar on the phone: the pages used every day, the rest is behind "Plus".
-export const phoneTabs = ['home', 'life', 'salle', 'nutrition'];

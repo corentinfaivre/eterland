@@ -91,7 +91,7 @@
         <button class="pill icon" onclick={() => { sheetKind = 'event'; sheet = true; }} aria-label="Ajouter"><Icon name="plus" size={16} /><span class="hide-phone">Ajouter</span></button>
         <button class="pill icon" class:on={editing} aria-pressed={editing} onclick={() => (editing = !editing)}><Icon name="grid" size={15} /><span class="hide-phone">Personnaliser</span></button>
       {/if}
-      <button class="pill" class:on={coach} aria-expanded={coach} onclick={() => (coach = !coach)} aria-label="Coach"><Icon name="chat" size={16} /><span class="hide-phone">Coach</span></button>
+      <button class="pill" class:on={coach} aria-expanded={coach} onclick={() => (coach = !coach)} aria-label="Milon"><Icon name="chat" size={16} /><span class="hide-phone">Milon</span></button>
     </div>
   </header>
 
@@ -125,9 +125,9 @@
 
 <EventSheet bind:open={sheet} item={null} kind={sheetKind} day={today} calendars={[]} {lists} {today} onsaved={load} {onunauthorized} />
 
-<AgentPanel bind:open={coach} agent="coach" name="Coach" context="Calendrier" {onunauthorized} {suggestions}
+<AgentPanel bind:open={coach} agent="coach" name="Milon" context="Calendrier" {onunauthorized} {suggestions}
   send={(text, on) => sendAgendaCoach(text, tab, coachDay, on)} ondone={() => { version++; load(); }}
-  empty="Un rendez-vous, un rappel, une habitude, une page de journal : demande à Coach." />
+  empty="Un rendez-vous, un rappel, une habitude, une page de journal : demande à Milon." />
 
 <style>
   .agenda { container: agenda / inline-size; width: 100%; max-width: 80rem; margin: 0 auto; padding: 1.2rem 1rem 6rem; display: flex; flex-direction: column; gap: 1rem; }
