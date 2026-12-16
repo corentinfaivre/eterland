@@ -12,3 +12,5 @@ fastapi==0.168.0
 uvicorn==0.57.0
 argon2-cffi==25.1.0
 pywebpush==2.5.0
+# Système page: CPU, memory, disk, network (BSD-3), checked on 2026-12-16
+psutil==7.2.2

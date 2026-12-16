@@ -50,7 +50,8 @@ def due(checkin: Checkin, now: datetime, last_run: str | None) -> bool:
 
 
 class Checkins:
-    def __init__(self, store: WebStore, coach: CoachClient, push: Push | None, checkins=CHECKINS):
+    def __init__(self, store: WebStore, coach: CoachClient, push: Push | None, checkins=CHECKINS, journal=None):
+        self.journal = journal      # server.system.RunJournal: each check-in is a "planifié" run of Milon
         self.store = store
         self.coach = coach
         self.push = push
@@ -79,17 +80,25 @@ class Checkins:
     async def run(self, checkin: Checkin, now: datetime) -> None:
         sid = session_id(now)
         parts: list[str] = []
+        run_id = self.journal.start("coach", "planifié", checkin.title, sid) if self.journal else None
+        tools = 0
         try:
             async for event in self.coach.stream(checkin.prompt, sid):
                 if event["type"] == "delta":
                     parts.append(event["text"])
+                elif event["type"] == "tool":
+                    tools += 1
         except CoachError as exc:
             log.warning("checkin %s: %s", checkin.id, exc)
+            if self.journal:
+                self.journal.end(run_id, False, str(exc), tools)
             if self.push:
                 await asyncio.to_thread(self.push.notify, checkin.title,
                                         "Milon n'a pas pu préparer le bilan. Ouvre l'app pour le faire.", "/#coach")
             return
         text = "".join(parts).strip()
+        if self.journal:
+            self.journal.end(run_id, True, "", tools)
         if text:
             self.store.add_message("coach", "assistant", text, sid)
         log.info("checkin %s done", checkin.id)

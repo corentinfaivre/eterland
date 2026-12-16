@@ -85,6 +85,10 @@ class ThemisClient:
                             said = True
                         elif part.get("type") == "tool_use":
                             yield {"type": "tool", "name": part.get("name", "").rsplit("__", 1)[-1]}
+                elif event.get("type") == "result" and not event.get("is_error"):
+                    # what the run would cost on the API; on a Claude plan it is included, shown for scale
+                    if isinstance(event.get("total_cost_usd"), (int, float)):
+                        yield {"type": "usage", "cost_usd": float(event["total_cost_usd"])}
                 elif event.get("type") == "result" and event.get("is_error"):
                     raise CoachError("Thémis n'a pas pu répondre (limite de l'abonnement ou connexion Claude)")
             code = await proc.wait()

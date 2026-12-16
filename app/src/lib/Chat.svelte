@@ -144,7 +144,7 @@
       {:else if message.role === 'card'}
         <div class="card">{@html message.content}</div>
       {:else}
-        {@html renderMarkdown(message.content || '…')}
+        <div class="rich">{@html renderMarkdown(message.content || '…')}</div>
       {/if}
       {#if message.created_at}<span class="time">{time(message.created_at)}</span>{/if}
     </div>

@@ -1,0 +1,11 @@
+nom: Thémis
+pole: Forge
+role: Réglages
+origine: Déesse grecque de l'ordre et des règles
+description: Change les réglages d'Eterland quand tu le lui demandes.
+couleur: "#e8a33a"
+moteur: claude
+modele: sonnet
+chat: themis
+page: reglages
+actif: true

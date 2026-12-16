@@ -371,6 +371,106 @@ def fake_milon():
     return httpx.MockTransport(handler)
 
 
+class DemoSampler:
+    """Looks like the 2-core VPS, whatever machine runs the demo."""
+
+    def read(self):
+        return None
+
+    def facts(self):
+        return {"available": True, "cpus": 2, "ram_total": 3.7 * 1024 ** 3, "ram_used": 1.62 * 1024 ** 3,
+                "disk_total": 40 * 1024 ** 3, "disk_used": 8.9 * 1024 ** 3, "boot": int(datetime.now().timestamp()) - 23 * 86400 - 14 * 3600,
+                "os": "Debian GNU/Linux 13 (trixie)", "host": "vps-eterland"}
+
+
+def seed_system(folder: Path, now: datetime):
+    """30 days of minute measures, service checks with one Hermes outage, agent runs, Hermes spend, backups."""
+    import math
+    import random
+    import sqlite3
+    from core.system import Monitor, SystemStore, load_config
+    rnd = random.Random(8)
+    store = SystemStore(folder / "demo.db")
+    end = int(now.timestamp()) // 60 * 60
+    rows = []
+    for k in range(30 * 1440):
+        ts = end - k * 60
+        hour = datetime.fromtimestamp(ts, PARIS).hour + datetime.fromtimestamp(ts, PARIS).minute / 60
+        day = 0.5 + 0.5 * math.sin((hour - 9) / 24 * 2 * math.pi)
+        cpu = 6 + 14 * day + rnd.random() * 6 + (rnd.random() < 0.01) * rnd.random() * 45
+        ram = 41 + 6 * day + 2 * math.sin(ts / 9000) + rnd.random()
+        disk = 22.1 - k / (30 * 1440) * 0.9
+        net_in = (18 + 60 * day + rnd.random() * 40 + (rnd.random() < 0.02) * 900) * 1024
+        net_out = (9 + 30 * day + rnd.random() * 25 + (rnd.random() < 0.02) * 600) * 1024
+        rows.append((ts, round(min(cpu, 99), 1), round(ram, 1), round(disk, 2), net_in, net_out, 0.3))
+    store.conn.executemany("INSERT OR REPLACE INTO sys_samples (ts, cpu, ram, disk, net_in, net_out, load1) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+    services = ["eterland", "hermes", "caddy", "tailscale", "fail2ban"]
+    outage = (end - 2 * 86400 - 5 * 3600, end - 2 * 86400 - 5 * 3600 + 23 * 60)
+    checks = []
+    for k in range(0, 30 * 1440, 5):
+        ts = end - k * 60
+        for s in services:
+            ok = not (s == "hermes" and outage[0] <= ts <= outage[1])
+            checks.append((s, ts, int(ok)))
+    store.conn.executemany("INSERT OR REPLACE INTO sys_checks (service, ts, ok) VALUES (?, ?, ?)", checks)
+    alerts = [("service:hermes", "crit", "Hermes ne répond plus", "Hermes est arrêté depuis au moins 2 minutes.", outage[0], outage[1]),
+              ("cpu", "warn", "Processeur très chargé", "93 % en moyenne sur 5 minutes (seuil 90 %).", end - 4 * 86400, end - 4 * 86400 + 420),
+              ("backup", "warn", "Pas de sauvegarde récente", "Aucune sauvegarde de la base n'a encore été faite.", end - 6 * 86400, end - 5 * 86400)]
+    for key, level, title, detail, start, stop in alerts:
+        store.conn.execute("INSERT INTO sys_alerts (key, level, title, detail, started_at, last_at, resolved_at, seen) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, 1)", (key, level, title, detail, start, stop, stop))
+    labels = ["Repas · midi", "📷 Scan · dîner", "Combien de protéines aujourd'hui ?", "Note ma séance Upper A",
+              "Bilan du soir", "Décale ma séance à jeudi", "Fais le point sur ma semaine"]
+    runs = []
+    for d in range(30):
+        base = end - d * 86400
+        for i in range(rnd.randint(5, 13)):
+            t = base - rnd.randint(0, 15 * 3600)
+            label = rnd.choice(labels)
+            kind = "scan" if "Scan" in label else "planifié" if label == "Bilan du soir" else "chat"
+            ok = rnd.random() > 0.04
+            runs.append(("coach", "hermes", kind, label, t, t + rnd.randint(4, 38), int(ok),
+                         "" if ok else "Hermes a répondu 502", rnd.randint(0, 4), None))
+        if rnd.random() < 0.35:
+            t = base - rnd.randint(0, 10 * 3600)
+            runs.append(("reglages", "claude", "chat", rnd.choice(["Mets l'eau à 10 verres", "Ajoute une habitude lecture"]),
+                         t, t + rnd.randint(20, 70), 1, "", rnd.randint(1, 3), round(rnd.uniform(0.05, 0.2), 3)))
+    store.conn.executemany("INSERT INTO agent_runs (agent, engine, kind, label, started_at, ended_at, ok, error, tools, cost_usd) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", runs)
+    hermes = folder / "hermes" / "state.db"
+    hermes.parent.mkdir()
+    conn = sqlite3.connect(hermes)
+    conn.execute("CREATE TABLE sessions (id TEXT, started_at REAL, input_tokens INT, output_tokens INT, "
+                 "estimated_cost_usd REAL, actual_cost_usd REAL)")
+    month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    t = month
+    while t < now:
+        conn.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, NULL)",
+                     (f"s{t:%d}", t.timestamp() + 36000, rnd.randint(60000, 140000), rnd.randint(4000, 9000), rnd.uniform(0.07, 0.19)))
+        t += timedelta(days=1)
+    conn.commit()
+    conn.close()
+    os.environ["HERMES_STATE_DB"] = str(hermes)
+    backups = folder / "backups"
+    backups.mkdir()
+    for d in range(3):
+        f = backups / f"auto-eterland-{(now - timedelta(days=d)):%Y%m%d}-0330.db"
+        f.write_bytes(b"0" * 2_400_000)
+        stamp = (now.replace(hour=3, minute=30) - timedelta(days=d)).timestamp()
+        os.utime(f, (stamp, stamp))
+    config = load_config(ROOT / "examples" / "home" / "config" / "system.yaml")
+    config["services"] = [
+        {"id": "eterland", "name": "Eterland", "kind": "self", "about": "Ce site et son serveur"},
+        {"id": "hermes", "name": "Hermes", "kind": "http", "url": "http://hermes.demo/health", "about": "Le moteur de Milon"},
+        {"id": "caddy", "name": "Caddy", "kind": "systemd", "unit": "caddy", "about": "HTTPS devant Eterland"},
+        {"id": "tailscale", "name": "Tailscale", "kind": "systemd", "unit": "tailscaled", "about": "Le VPN"},
+        {"id": "fail2ban", "name": "Fail2ban", "kind": "systemd", "unit": "fail2ban", "about": "Bloque les attaques SSH"},
+    ]
+    from core import agents as agents_mod
+    return Monitor(store, config, sampler=DemoSampler(), agents=agents_mod.registry)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--at", help="HH:MM: freeze the clock at that time today")
@@ -380,6 +480,7 @@ def main() -> None:
 
     import uvicorn
     os.environ["AGENDA_SYNC_LOOP"] = "off"          # the demo accounts are fake: never call iCloud or Google
+    os.environ["SYSTEM_LOOP"] = "off"               # Système shows seeded measures, not this machine's
     from server.app import create_app
     from server.auth import PasswordFile
     from server.coach import CoachClient
@@ -406,9 +507,11 @@ def main() -> None:
     seed_nutrition(db, review.current_day(now), now, folder / "photos" / "meals")
     passwords = PasswordFile(folder / "web_auth.json")
     passwords.set("demo")
+    monitor = seed_system(folder, now)
     service = LifeService(db, EXAMPLE_HOME / "config", clock=clock)
     app = create_app(WebStore(folder / "demo.db"), passwords,
-                     CoachClient(base_url="http://milon.demo", key="demo", transport=fake_milon()), life=service)
+                     CoachClient(base_url="http://milon.demo", key="demo", transport=fake_milon()), life=service,
+                     monitor=monitor)
     print(f"Démo : http://127.0.0.1:{args.port}/#life et /#salle  (mot de passe : demo)")
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 

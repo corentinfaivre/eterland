@@ -136,7 +136,7 @@ def api(tmp_path, monkeypatch):
     seen: list = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(json.loads(request.content))
+        seen.append({**json.loads(request.content), "session": request.headers.get("x-hermes-session-id")})
         chunk = json.dumps({"choices": [{"delta": {"content": SCAN_ANSWER}}]})
         return httpx.Response(200, content=f"data: {chunk}\n\ndata: [DONE]\n\n".encode(),
                               headers={"content-type": "text/event-stream"})
@@ -187,8 +187,9 @@ def test_api_scan_returns_the_editable_list(api):
     assert done["type"] == "done" and done["result"]["items"][1]["name"] == "Filet de poulet poêlé"
     prompt = seen[0]["messages"][0]["content"][0]["text"]
     assert prompt.startswith("[Page Nutrition · scan photo]") and "« riz et poulet »" in prompt and "assiette" in prompt
-    history = client.get("/api/chat/coach").json()["messages"]
-    assert history[0]["content"] == "📷 Scan · Déjeuner : riz et poulet"
+    # a temporary exchange: its own Hermes session, nothing in the chat or the day's conversation
+    assert seen[0]["session"].startswith("scan-")
+    assert client.get("/api/chat/coach").json()["messages"] == []
     assert client.post("/api/nutrition/scan", json={"slot": "lunch"}).status_code == 422
 
 
