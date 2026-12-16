@@ -34,6 +34,8 @@
   let scanKey = $state(0);
   let meal = $state(null);
   let coach = $state(false);
+  let coachDraft = $state('');
+  $effect(() => { if (!coach) coachDraft = ''; });
   let targets = $state(false);
   let showEaten = $state(false);
   let weightIn = $state('');
@@ -502,7 +504,7 @@
 
 {#key scanKey}
   <Scanner bind:open={scanner} day={data?.day.date} slots={slotsForPicker} defaultSlot={data?.day.default_slot ?? 'lunch'} startMode={scanMode}
-    onsaved={saved} {onunauthorized} />
+    onsaved={saved} onask={(t) => { coachDraft = t; coach = true; }} {onunauthorized} />
 {/key}
 <MealSheet bind:meal slots={slotsForPicker} onchanged={(d) => { if (data && d.date === data.day.date) data.day = d; load(); journal = []; }}
   oncoach={() => (coach = true)} />
@@ -523,7 +525,7 @@
       onsaved={(f) => { foodNew = null; foodEdit = null; foodOpen = f; }} ondeleted={() => { foodEdit = null; flash('Aliment supprimé'); }} />
   {/if}
 </Sheet>
-<AgentPanel bind:open={coach} agent="coach" name="Milon" context="la Nutrition" send={(text, on) => sendNutritionCoach(text, on, data?.day.date)}
+<AgentPanel bind:open={coach} draft={coachDraft} agent="coach" name="Milon" context="la Nutrition" send={(text, on) => sendNutritionCoach(text, on, data?.day.date)}
   suggestions={['Qu’est-ce qu’il me manque aujourd’hui ?', 'Corrige mon dernier repas', 'Une idée de dîner riche en protéines', 'Fais le bilan de ma semaine']}
   tools={{ list_meals: 'relit tes repas', search_foods: 'cherche dans la table Ciqual', log_meal_foods: 'note le repas', edit_meal_foods: 'corrige le repas', get_targets: 'relit tes objectifs' }}
   empty="Demande un complément, une correction de repas, un bilan…" ondone={load} {onunauthorized} />

@@ -49,6 +49,14 @@
   --body-base: #ebe8e3;
   --body-off: #f3f1ee;
   --body-line: #ffffff;
+  /* Système: series (validated pairs: cpu/ram, in/out) and status */
+  --s-cpu: #e8590c;
+  --s-ram: #5b6ee1;
+  --s-disk: #8b62d9;
+  --s-in: #2f80c8;
+  --s-out: #d0508f;
+  --warn: #b7791f;
+  --bad: #d6455d;
   --heat-1: #f8d9c4;
   --heat-2: #f2a979;
   --heat-3: #e8590c;
@@ -86,6 +94,13 @@
   --body-base: #2b2925;
   --body-off: #211f1c;
   --body-line: #141311;
+  --s-cpu: #e8692a;
+  --s-ram: #8b95ee;
+  --s-disk: #a98bf0;
+  --s-in: #4a9be0;
+  --s-out: #d86aa6;
+  --warn: #e3aa4a;
+  --bad: #f07a8c;
   --heat-1: #4d3123;
   --heat-2: #94502c;
   --heat-3: #ec7a3c;
@@ -274,3 +289,64 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow-y
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ---------- rich agent answers (lib/markdown.js): tables, code, callouts, foldable sections ---------- */
+.rich { --rich-gap: 0.5rem; min-width: 0; overflow-wrap: anywhere; }
+.rich > * + * { margin-top: var(--rich-gap); }
+.rich p { margin: 0; }
+.rich h3, .rich h4 { margin: 0.75rem 0 0.15rem; font: 600 1rem/1.3 var(--font-ui); letter-spacing: -0.01em; }
+.rich h4 { font-size: 0.92rem; color: var(--muted); }
+.rich > :first-child { margin-top: 0; }
+.rich ul, .rich ol { margin: 0; padding-left: 1.15rem; }
+.rich li + li { margin-top: 0.15rem; }
+.rich li > ul, .rich li > ol { margin-top: 0.15rem; }
+.rich li::marker { color: var(--muted); }
+.rich .task-item { list-style: none; margin-left: -1.15rem; display: flex; gap: 0.5rem; align-items: baseline; }
+.rich .task { flex: none; width: 0.95rem; height: 0.95rem; border-radius: 5px; border: 1.5px solid var(--muted); translate: 0 0.12rem; }
+.rich .task.done { background: var(--good); border-color: var(--good);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.6 2.5L12 5.5' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.rich a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
+.rich code { font: 0.84em ui-monospace, 'SF Mono', Menlo, monospace; padding: 0.08rem 0.32rem; border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 7%, transparent); }
+.rich hr { border: none; border-top: 1px solid var(--line); margin: 0.8rem 0; }
+.rich del { opacity: 0.6; }
+.rich blockquote { margin: 0; padding: 0.1rem 0 0.1rem 0.8rem; border-left: 2px solid var(--line); color: var(--muted); }
+.rich .table { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-strong); }
+.rich table { width: 100%; border-collapse: collapse; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+.rich th { text-align: left; font-weight: 500; color: var(--muted); font-size: 0.76rem; letter-spacing: 0.01em;
+  background: color-mix(in srgb, var(--text) 3%, transparent); }
+.rich th, .rich td { padding: 0.5rem 0.75rem; white-space: nowrap; }
+.rich td { border-top: 1px solid var(--line); }
+.rich tbody tr:hover td { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.rich .code { border-radius: 14px; overflow: hidden; background: #17191c; color: #e9e6df; border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
+[data-mode='dark'] .rich .code { background: #0d0c0b; }
+.rich .code-head { display: flex; justify-content: space-between; align-items: center; padding: 0.35rem 0.5rem 0.35rem 0.8rem;
+  font: 0.72rem var(--font-ui); color: #9b968d; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.rich .code-head button { border: none; background: rgba(255, 255, 255, 0.08); color: #e9e6df; font: 500 0.72rem var(--font-ui);
+  padding: 0.25rem 0.6rem; border-radius: 999px; transition: background 0.2s, transform 0.2s var(--spring); }
+.rich .code-head button:hover { background: rgba(255, 255, 255, 0.16); }
+.rich .code-head button:active { transform: scale(0.95); }
+.rich pre { margin: 0; padding: 0.75rem 0.9rem; overflow-x: auto; }
+.rich pre code { background: none; padding: 0; font-size: 0.8rem; line-height: 1.55; color: inherit; }
+.rich .callout { --tone: var(--class); border-radius: 14px; padding: 0.6rem 0.8rem; border: 1px solid color-mix(in srgb, var(--tone) 30%, transparent);
+  background: color-mix(in srgb, var(--tone) 9%, transparent); }
+.rich .callout > * + * { margin-top: 0.35rem; }
+.rich .callout.tip, .rich .callout.success { --tone: var(--good); }
+.rich .callout.warning, .rich .callout.important { --tone: #d9952b; }
+.rich .callout.danger { --tone: #d6455d; }
+.rich .callout-title, .rich details > summary { font-weight: 600; font-size: 0.9rem; }
+.rich .callout-title::before, .rich details.callout > summary::before { content: ''; display: inline-block; width: 0.5rem; height: 0.5rem;
+  border-radius: 50%; background: var(--tone); margin-right: 0.45rem; translate: 0 -0.08rem; }
+.rich details > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 0.1rem; }
+.rich details > summary::-webkit-details-marker { display: none; }
+.rich details > summary::after { content: ''; margin-left: auto; width: 0.45rem; height: 0.45rem; border-right: 1.6px solid currentColor;
+  border-bottom: 1.6px solid currentColor; rotate: -45deg; opacity: 0.5; transition: rotate 0.3s var(--spring); }
+.rich details[open] > summary::after { rotate: 45deg; }
+.rich details > div { padding-top: 0.45rem; }
+.rich details > div > * + * { margin-top: 0.4rem; }
+.rich details.fold { border: 1px solid var(--line); border-radius: 14px; padding: 0.55rem 0.8rem; background: var(--surface-strong); }
+.rich details.fold > summary { font-weight: 500; }
+.rich details::details-content { transition: content-visibility 0.3s allow-discrete, height 0.3s var(--ease-out); height: 0; overflow: clip; }
+.rich details[open]::details-content { height: auto; }
+@supports (interpolate-size: allow-keywords) { .rich { interpolate-size: allow-keywords; } }
+@media (prefers-reduced-motion: reduce) { .rich details::details-content { transition: none; } }

@@ -1,0 +1,22 @@
+# Page Système: what Eterland watches on its server. Every key is optional.
+# kind: self (this app), http (GET url, up below HTTP 500), systemd (unit state; user: true for
+# `systemctl --user` units). ${HERMES_API_URL} is read from .env.
+services:
+  - {id: eterland, name: Eterland, kind: self, about: Ce site et son serveur}
+  - {id: hermes, name: Hermes, kind: http, url: "${HERMES_API_URL}/health", about: Le moteur des agents Hermes}
+  # - {id: caddy, name: Caddy, kind: systemd, unit: caddy, about: HTTPS devant Eterland}
+  # - {id: tailscale, name: Tailscale, kind: systemd, unit: tailscaled, about: Le VPN}
+
+alerts:              # thresholds
+  cpu: 90            # % on average over 5 minutes
+  ram: 90            # %
+  disk: 85           # %
+  budget_eur: 10     # Hermes monthly cap
+  budget_warn_eur: 8
+  backup_hours: 30   # warn when the last backup is older
+
+usd_eur: 0.86        # Hermes counts in dollars
+
+backups:             # copy of the database in ETERLAND_DATA/backups, every night
+  hour: "03:30"
+  keep: 14

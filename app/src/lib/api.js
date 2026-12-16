@@ -68,6 +68,15 @@ export const api = {
     savePreset: (page, name, modules) => request('POST', `/api/agenda/presets/${page}`, { name, modules }),
     deletePreset: (page, name) => request('DELETE', `/api/agenda/presets/${page}/${encodeURIComponent(name)}`),
   },
+  system: {
+    overview: () => request('GET', '/api/system'),
+    metrics: (span) => request('GET', `/api/system/metrics?span=${span}`),
+    service: (id) => request('GET', `/api/system/services/${encodeURIComponent(id)}`),
+    agent: (id) => request('GET', `/api/system/agents/${encodeURIComponent(id)}`),
+    runs: (limit = 40) => request('GET', `/api/system/runs?limit=${limit}`),
+    seen: () => request('POST', '/api/system/alerts/seen'),
+    backup: () => request('POST', '/api/system/backup'),
+  },
   settings: {
     all: () => request('GET', '/api/settings'),
     look: () => request('GET', '/api/settings/look'),

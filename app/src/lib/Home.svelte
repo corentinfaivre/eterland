@@ -17,6 +17,8 @@
   import Upcoming from './life/Upcoming.svelte';
   import AgentPanel from './agent/AgentPanel.svelte';
   import AgendaModule from './agenda/AgendaModule.svelte';
+  import Gauge from './system/Gauge.svelte';
+  import { pct, euro, ago as agoTs } from './system/format.js';
 
   let { go, onunauthorized } = $props();
   let recent = $state([]);
@@ -27,6 +29,7 @@
   let editing = $state(false);
   let coach = $state(false);
   let agendaData = $state(null);
+  let sys = $state(null);   // page Système: health, alerts, agents (registry of agent.yaml), Hermes spend
   const loadAgenda = () => api.agenda.overview().then((d) => (agendaData = d)).catch(() => {});
 
   const MODULES = [
@@ -38,6 +41,8 @@
     { id: 'avenir', label: 'À venir', w: 1 },
     { id: 'activite', label: 'Activité récente', w: 2 },
     { id: 'mondes', label: 'Mondes', w: 2 },
+    { id: 'systeme', label: 'Système', w: 1 },
+    { id: 'agents', label: 'Agents', w: 1 },
     { id: 'agenda-todo', label: 'To-do', w: 1 },
     { id: 'agenda-habits', label: 'Habitudes du jour', w: 1 },
     { id: 'agenda-journal', label: 'Journal', w: 1, hidden: true },
@@ -67,7 +72,10 @@
     return `il y a ${Math.round(minutes / 1440)} j`;
   }
   function line(message) {
-    const text = (message.content || '').replace(/<[^>]+>/g, ' ').replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim();
+    // first lines of prose only: tables, code, callout marks and folds are left out of the preview
+    const prose = (message.content || '').split('\n')
+      .filter((l) => !/^\s*(\||```|~~~|:::|&gt;\s*\[!|>\s*\[!)/.test(l)).join(' ');
+    const text = prose.replace(/<[^>]+>/g, ' ').replace(/\[[ xX]\]/g, '').replace(/[#*_`>|~]/g, '').replace(/\s+/g, ' ').trim();
     return text.length > 120 ? `${text.slice(0, 120)}…` : text;
   }
   const fail = (e) => { if (e instanceof ApiError && e.status === 401) onunauthorized(); };
@@ -81,12 +89,17 @@
     else fail(life.reason);
     try { layout = (await api.life.layout('home')).modules; } catch { layout = null; }
     loadAgenda();
+    api.system.overview().then((d) => (sys = d)).catch(() => {});
     loaded = true;
   });
 
   // Coach is "at work" for two minutes after its last answer (it streams its replies).
   const coachBusy = $derived(recent.length > 0 && recent[0].role !== 'user' && Date.now() - new Date(recent[0].created_at) < 120000);
-  const agents = $derived([
+  // The registry (agent.yaml files) when the server gave it, else the plan's list.
+  const agents = $derived(sys?.agents?.length ? sys.agents.map((a) => ({
+    id: a.chat === 'coach' ? 'coach' : a.page || null, name: a.name, letter: a.letter, color: a.color,
+    status: !a.active ? 'soon' : a.state === 'run' || (a.chat === 'coach' && coachBusy) ? 'work' : 'on',
+  })) : [
     { id: 'coach', name: 'Milon', letter: 'M', color: '#6d7cf2', status: coachBusy ? 'work' : 'on' },
     { id: 'reglages', name: 'Thémis', letter: 'T', color: '#e8a33a', status: 'on' },
     { name: 'Athéna', letter: 'A', color: '#d9773b', status: 'soon' },
@@ -96,6 +109,9 @@
     { name: 'Joseph', letter: 'J', color: '#9a7af0', status: 'soon' },
     { name: 'Heimdall', letter: 'H', color: '#7f8a9c', status: 'soon' },
   ]);
+  const SYS = { ok: 'Tout va bien', warn: 'À surveiller', crit: 'Problème' };
+  const sysOpen = $derived(sys ? sys.alerts.filter((a) => a.resolved_at === null) : []);
+  const sysAgents = $derived(sys ? sys.agents.filter((a) => a.active) : []);
   const working = $derived(agents.filter((a) => a.status === 'work').length);
 
   const share = $derived(day ? day.progress.done / Math.max(day.progress.total, 1) : 0);
@@ -203,6 +219,40 @@
               </div>
             </div>
           </Module>
+        {:else if id === 'systeme'}
+          <Module title="Système" icon="system" count={sys ? (sysOpen.length ? `${sysOpen.length} alerte${sysOpen.length > 1 ? 's' : ''}` : 'serveur') : ''} to="systeme" {go} linkLabel="ouvrir Système">
+            {#if sys}
+              <p class="sysstate {sys.level}"><i></i>{SYS[sys.level]}</p>
+              <div class="meters">
+                {#each [['Processeur', 'cpu', 'var(--s-cpu)'], ['Mémoire', 'ram', 'var(--s-ram)'], ['Disque', 'disk', 'var(--s-disk)']] as [label, key, color] (key)}
+                  <div class="meter"><span>{label}</span><b>{pct(sys.current?.[key])}</b>
+                    <span class="track"><span style:width="{sys.current?.[key] ?? 0}%" style:background={color}></span></span></div>
+                {/each}
+              </div>
+              <p class="sub">{sysOpen.length ? sysOpen[0].title : `${sys.services.filter((s) => s.ok !== false).length} services sur ${sys.services.length} en marche`}</p>
+            {:else}<p class="sub">Les mesures arrivent…</p>{/if}
+          </Module>
+        {:else if id === 'agents'}
+          <Module title="Agents" icon="team" count={sys ? `${sysAgents.reduce((n, a) => n + a.runs_day, 0)} exécutions aujourd'hui` : ''} to="systeme" {go} linkLabel="voir les agents">
+            {#if sys}
+              {@const spend = sys.spend}
+              <div class="agentsmod">
+                {#if spend?.available}
+                  <Gauge value={spend.eur / spend.budget_eur} mark={spend.warn_eur / spend.budget_eur} size={86} stroke={7}
+                    color={spend.eur >= spend.warn_eur ? 'var(--warn)' : 'var(--good)'}>
+                    <b class="gsmall">{euro(spend.eur)}</b>
+                  </Gauge>
+                {/if}
+                <ul>
+                  {#each sysAgents as a (a.id)}
+                    <li><span class="adot" style:--c={a.color} class:err={a.state === 'error'}></span>{a.name}
+                      <span class="sub">{a.state === 'error' ? 'erreurs' : a.last ? agoTs(a.last.started_at, sys.now) : 'jamais lancé'}</span></li>
+                  {/each}
+                </ul>
+              </div>
+              {#if spend?.available}<p class="sub">Hermes ce mois, plafond {euro(spend.budget_eur, 0)}</p>{/if}
+            {/if}
+          </Module>
         {:else if id.startsWith('agenda-')}
           {#if agendaData}<AgendaModule kind={id.slice(7)} data={agendaData} onchanged={loadAgenda} />{/if}
         {:else if id === 'notifications'}
@@ -276,6 +326,23 @@
   .feed p { margin: 0; font-size: 0.86rem; line-height: 1.4; overflow-wrap: anywhere; }
   .when { font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
 
+  .sysstate { display: flex; align-items: center; gap: 0.5rem; margin: 0.1rem 0 0.8rem; font: 400 1.5rem/1.1 var(--font-display); }
+  .sysstate i { width: 0.65rem; height: 0.65rem; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 20%, transparent); }
+  .sysstate.warn i { background: var(--warn); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 22%, transparent); }
+  .sysstate.crit i { background: var(--bad); box-shadow: 0 0 0 4px color-mix(in srgb, var(--bad) 22%, transparent); }
+  .meters { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.7rem; }
+  .meter { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 0.5rem; font-size: 0.78rem; color: var(--muted); }
+  .meter b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .track { grid-column: 1 / -1; height: 0.3rem; border-radius: 999px; background: var(--surface); overflow: hidden; }
+  .track span { display: block; height: 100%; border-radius: inherit; transform-origin: left; animation: fillx 1s var(--ease-out) both; }
+  @keyframes fillx { from { transform: scaleX(0); } }
+  .agentsmod { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 0.6rem; }
+  .agentsmod ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; flex: 1; min-width: 0; font-size: 0.86rem; }
+  .agentsmod li { display: flex; align-items: center; gap: 0.45rem; }
+  .agentsmod li .sub { margin-left: auto; font-size: 0.74rem; white-space: nowrap; }
+  .adot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--c); }
+  .adot.err { background: var(--bad); }
+  .gsmall { font: 500 0.86rem var(--font-ui); font-variant-numeric: tabular-nums; }
   .worlds { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; flex: 1; }
   .world { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; text-align: left;
     padding: 0.9rem 1rem; border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--text); min-height: 7.5rem;

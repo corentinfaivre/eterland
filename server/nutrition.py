@@ -441,7 +441,8 @@ def nutrition_router(service: LifeService, user, stream_coach) -> APIRouter:
             label = service.program.meals[slot].label if slot in service.program.meals else "En plus"
             prompt = nutrition.scan_prompt(label, relative_day(day, service.now()), body.text)
         shown = ("📷 " if body.photo else "") + f"Scan · {label}" + (f" : {body.text.strip()}" if body.text.strip() else "")
-        return await stream_coach(prompt, shown, [body.photo] if body.photo else [], finish=nutrition.parse_scan)
+        return await stream_coach(prompt, shown, [body.photo] if body.photo else [], finish=nutrition.parse_scan,
+                                 temporary=True)
 
     @router.post("/coach")
     async def coach(body: CoachBody):

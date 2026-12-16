@@ -15,7 +15,7 @@
   import Lines from './Lines.svelte';
   import { TIPS, totals, nf, g1, line } from './format.js';
 
-  let { open = $bindable(false), day, slots = [], defaultSlot = 'lunch', startMode = 'photo', onsaved, onunauthorized } = $props();
+  let { open = $bindable(false), day, slots = [], defaultSlot = 'lunch', startMode = 'photo', onsaved, onask = null, onunauthorized } = $props();
 
   const MODES = [['photo', 'Repas IA'], ['barcode', 'Code-barres'], ['search', 'Rechercher'], ['gallery', 'Galerie']];
   const COLORS = ['#7bc6a4', '#f2a979', '#a99cf0', '#f08aa6', '#8cc6ef', '#e9c46a', '#b5d99c', '#f4a259'];
@@ -186,8 +186,17 @@
     view = 'basket';
   }
 
+  // The scan runs in a one-off Milon session (kept out of his chat). To discuss the estimate, the meal is
+  // saved first, then Milon's chat opens with a ready-to-send line about it.
+  async function saveAndAsk() {
+    const name = scanMeta?.title ?? items.map((i) => i.name).slice(0, 3).join(', ');
+    const lines = items.map((i) => `${i.name} ${Math.round(i.grams)} g`).join(', ');
+    const text = `J'ai ajouté au ${slotLabel.toLowerCase()} : ${name} (${nf(total.kcal)} kcal ; ${lines}). `;
+    if (await save()) onask?.(text);
+  }
+
   async function save() {
-    if (!items.length || saving) return;
+    if (!items.length || saving) return false;
     saving = true; error = '';
     try {
       const r = await api.nutrition.addMeal({ day, slot, source, photo,
@@ -195,9 +204,11 @@
         kcal_range: source === 'scan' && scanMeta ? scanMeta.kcal_range : null });
       onsaved?.(r.day, r.id);
       open = false;
+      return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) onunauthorized?.();
       else error = e.message;
+      return false;
     } finally { saving = false; }
   }
 
@@ -340,6 +351,9 @@
             <button class="save" onclick={save} disabled={!items.length || saving}>
               {saving ? 'Ajout…' : `Ajouter au ${slotLabel.toLowerCase()} · ${nf(total.kcal)} kcal`}
             </button>
+            {#if onask && source === 'scan'}
+              <button class="ask" onclick={saveAndAsk} disabled={!items.length || saving}>Ajouter et en parler à Milon</button>
+            {/if}
           </div>
         {:else if mode === 'photo'}
           {#if phase === 'review'}
@@ -529,6 +543,7 @@
   .tips b { font-size: 0.82rem; font-weight: 600; }
   .tips span { font-size: 0.74rem; color: var(--muted); line-height: 1.35; }
   .review, .code { display: flex; flex-direction: column; gap: 0.75rem; }
+  .ask { border: none; background: none; color: var(--muted); font-size: 0.85rem; padding: 0.2rem; text-decoration: underline; text-underline-offset: 3px; align-self: center; }
   .note { display: flex; flex-direction: column; gap: 0.35rem; }
   .note span { font-size: 0.8rem; color: var(--muted); }
   textarea, .code-in { width: 100%; box-sizing: border-box; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 16px; padding: 0.75rem 0.85rem;

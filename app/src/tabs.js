@@ -8,6 +8,7 @@ import Salle from './lib/salle/Salle.svelte';
 import Agenda from './lib/agenda/Agenda.svelte';
 import Nutrition from './lib/nutrition/Nutrition.svelte';
 import Reglages from './lib/settings/Reglages.svelte';
+import Systeme from './lib/system/Systeme.svelte';
 
 export const tabs = [
   { id: 'home', label: 'Accueil', icon: 'home', group: 'main', component: Home, props: {} },
@@ -18,16 +19,17 @@ export const tabs = [
   { id: 'coach', label: 'Milon', icon: 'chat', group: 'hidden', component: Chat, props: { agent: 'coach', title: 'Milon',
     placeholder: 'Repas, poids, séance…', empty: 'Écris à Milon : un repas, ton poids, une séance, une question.' } },
   { id: 'reglages', label: 'Réglages', icon: 'sliders', group: 'system', component: Reglages, props: {} },
+  { id: 'systeme', label: 'Système', icon: 'system', group: 'system', component: Systeme, props: {} },
 ];
 // Old addresses still open the right page.
 export const aliases = { rappels: 'calendrier', todo: 'calendrier', journal: 'calendrier', agenda: 'calendrier',
-  settings: 'reglages' };
+  settings: 'reglages', system: 'systeme', monitoring: 'systeme' };
 
 // Pages of the plan not built yet, greyed in the menu so the map of the app is visible (plan v2: Notes under
-// Life, Finance, Monde and Business as spaces, Système at the bottom). Research, Learn, the agent workshop and
+// Life, Finance, Monde and Business as spaces). Research, Learn, the agent workshop and
 // Dev are agents or other apps, not pages.
 export const upcoming = {
   main: [{ label: 'Finance', icon: 'finance' }, { label: 'Monde', icon: 'world' }, { label: 'Business', icon: 'business' }],
   life: [{ label: 'Notes', icon: 'note' }],
-  system: [{ label: 'Système', icon: 'system' }],
+  system: [],
 };

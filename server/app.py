@@ -5,6 +5,8 @@ import asyncio
 import json
 import logging
 import os
+import uuid
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -24,6 +26,8 @@ from .nutrition import nutrition_router
 from .push import Push
 from .coach import CoachClient, CoachError, session_id
 from .store import SESSION_DAYS, WebStore
+from .system import RunJournal, system_router
+from core.system import Monitor
 
 log = logging.getLogger("eterland.web")
 
@@ -61,7 +65,8 @@ class SubscriptionBody(BaseModel):
 
 def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dist: Path = DIST,
                push: Push | None = None, checkins: Checkins | None = None,
-               life: LifeService | None = None, themis: ThemisClient | None = None) -> FastAPI:
+               life: LifeService | None = None, themis: ThemisClient | None = None,
+               monitor: Monitor | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         loops = [asyncio.create_task(checkins.loop())] if checkins else []
@@ -69,6 +74,8 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
             loops.append(asyncio.create_task(alerts_loop(agenda_service, push)))
         if agenda_service is not None and os.environ.get("AGENDA_SYNC_LOOP", "on") != "off":
             loops.append(asyncio.create_task(sync_loop(agenda_service)))
+        if monitor is not None and os.environ.get("SYSTEM_LOOP", "on") != "off":
+            loops += [asyncio.create_task(monitor.loop()), asyncio.create_task(monitor.backup_loop())]
         yield
         for loop in loops:
             loop.cancel()
@@ -76,6 +83,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     agenda_service = AgendaService(life) if life is not None else None
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     throttle = Throttle()
+    journal = RunJournal(monitor.store) if monitor is not None else None
     tasks: set[asyncio.Task] = set()
 
     @app.middleware("http")
@@ -137,30 +145,46 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     async def send_coach(body: ChatBody):
         return await stream_coach(body.text, body.text, [])
 
-    async def stream_coach(prompt: str, shown: str, images: list[str], finish=None) -> StreamingResponse:
+    async def stream_coach(prompt: str, shown: str, images: list[str], finish=None,
+                           temporary: bool = False) -> StreamingResponse:
         """Sends `prompt` (and images) to Coach in the day's session, stores `shown` as the user's message
-        and streams the answer as server-sent events. Used by the chat and by the Life page."""
-        sid = session_id()
-        return await stream_agent("coach", lambda: coach.stream(prompt, sid, images), shown, sid, finish=finish)
+        and streams the answer as server-sent events. Used by the chat and by the Life page.
+        temporary: a one-off exchange (the Nutrition scan) in its own Hermes session, kept out of the chat
+        and of the day's conversation; only what the page then saves (the meal) reaches Coach's data."""
+        sid = f"scan-{uuid.uuid4().hex[:16]}" if temporary else session_id()
+        return await stream_agent("coach", lambda: coach.stream(prompt, sid, images), shown, sid, finish=finish,
+                                  keep=not temporary, kind="scan" if temporary else "chat")
 
-    async def stream_agent(agent: str, produce, shown: str, sid: str = "", finish=None) -> StreamingResponse:
+    async def stream_agent(agent: str, produce, shown: str, sid: str = "", finish=None,
+                           keep: bool = True, kind: str = "chat") -> StreamingResponse:
         """Stores `shown` as the user's message in `agent`'s conversation, streams what `produce()` yields
         (delta / tool events) as server-sent events, and stores the answer. `finish(text)`, when given, turns
         the answer into data for the page (the `done` event carries it as `result`, or `result_error`)."""
         sid = sid or session_id()
-        sent = store.add_message(agent, "user", shown, sid)
+        now = datetime.now().isoformat(timespec="seconds")
+        sent = store.add_message(agent, "user", shown, sid) if keep else {"id": None, "created_at": now}
         queue: asyncio.Queue = asyncio.Queue()
+
+        run_id = journal.start(agent, kind, shown, sid) if journal else None
+        usage = {"tools": 0, "cost": None}
 
         async def run() -> None:
             # Runs to the end even if the phone drops the connection: the answer is stored either way.
             parts: list[str] = []
+            error = ""
             try:
                 async for event in produce():
+                    if event["type"] == "usage":       # cost reported by the engine (claude -p), not for the page
+                        usage["cost"] = event.get("cost_usd")
+                        continue
                     if event["type"] == "delta":
                         parts.append(event["text"])
+                    elif event["type"] == "tool":
+                        usage["tools"] += 1
                     await queue.put(event)
                 text = "".join(parts).strip() or "(pas de réponse)"
-                saved = store.add_message(agent, "assistant", text, sid)
+                saved = (store.add_message(agent, "assistant", text, sid) if keep
+                         else {"id": None, "created_at": datetime.now().isoformat(timespec="seconds")})
                 done = {"type": "done", "id": saved["id"], "text": text, "created_at": saved["created_at"]}
                 if finish is not None:
                     try:
@@ -170,10 +194,15 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
                 await queue.put(done)
             except CoachError as exc:
                 log.warning("%s: %s", agent, exc)
+                error = str(exc)
                 await queue.put({"type": "error", "text": str(exc)})
-            except Exception:  # noqa: BLE001 - never leak details to the page
+            except Exception as exc:  # noqa: BLE001 - never leak details to the page
                 log.exception("%s failed", agent)
+                error = f"erreur interne ({type(exc).__name__})"
                 await queue.put({"type": "error", "text": "erreur interne"})
+            finally:
+                if journal:
+                    journal.end(run_id, not error, error, usage["tools"], usage["cost"])
 
         task = asyncio.create_task(run())
         tasks.add(task)
@@ -202,6 +231,8 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         app.include_router(agenda_router(agenda_service, user, stream_coach))
         app.include_router(settings_router(agenda_service, user, stream_agent, stream_coach,
                                            themis or ThemisClient(sessions=StateSessions(life.db))))
+    if monitor is not None:
+        app.include_router(system_router(monitor, user))
 
     # ------------------------------------------------------------------ push
     def need_push() -> Push:

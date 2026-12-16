@@ -12,10 +12,12 @@
   import { renderMarkdown } from '../markdown.js';
 
   let { open = $bindable(false), agent = 'coach', name = 'Milon', context = '', send: sender = null, suggestions = [],
-    empty = '', tools = {}, page = `#${agent}`, onunauthorized, ondone = null } = $props();
+    empty = '', tools = {}, page = `#${agent}`, onunauthorized, ondone = null, draft = '' } = $props();
 
   let messages = $state([]);
   let text = $state('');
+  // a line prepared by the page (e.g. a scanned meal to discuss), put in the field when the panel opens
+  $effect(() => { if (open && draft) text = draft; });
   let busy = $state(false);
   let tool = $state('');
   let error = $state('');
@@ -156,7 +158,7 @@
       {#each messages as m (m.id)}
         <div class="msg {m.role}">
           {#if m.role === 'assistant'}
-            {#if m.content}<div class="md">{@html renderMarkdown(m.content)}</div>
+            {#if m.content}<div class="md rich">{@html renderMarkdown(m.content)}</div>
             {:else}<span class="dots"><span></span><span></span><span></span></span>{/if}
           {:else}{clean(m.content)}{/if}
         </div>
