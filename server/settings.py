@@ -114,7 +114,8 @@ def settings_router(service: AgendaService, user, stream_agent, stream_coach, th
     def look():
         """What the shell needs at start (the rest is loaded by the page)."""
         with LOCK:
-            return {"glass": bool(settings.get(db, "appearance.glass"))}
+            return {"glass": bool(settings.get(db, "appearance.glass")),
+                    "glass_level": int(settings.get(db, "appearance.glass_level"))}
 
     @router.put("/options/{key}", dependencies=[Depends(user)])
     def put_option(key: str, body: ValueBody):

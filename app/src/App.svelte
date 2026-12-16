@@ -6,7 +6,7 @@
   import Logo from './lib/look/Logo.svelte';
   import Icon from './lib/look/Icon.svelte';
   import CommandPalette from './lib/look/CommandPalette.svelte';
-  import { modes, look, setMode, setGlass } from './lib/theme.svelte.js';
+  import { modes, look, setMode, setGlass, setGlassLevel } from './lib/theme.svelte.js';
   import { tabs, upcoming, aliases, phoneTabs } from './tabs.js';
 
   let state = $state('loading'); // loading | login | app | offline
@@ -25,7 +25,7 @@
       const me = await api.me();
       configured = me.configured;
       state = me.logged_in ? 'app' : 'login';
-      if (me.logged_in) api.settings.look().then((l) => setGlass(l.glass)).catch(() => {});
+      if (me.logged_in) api.settings.look().then((l) => { setGlassLevel(l.glass_level); setGlass(l.glass); }).catch(() => {});
     } catch {
       state = 'offline';
     }

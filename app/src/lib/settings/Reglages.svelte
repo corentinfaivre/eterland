@@ -10,7 +10,7 @@
   import AgentPanel from '../agent/AgentPanel.svelte';
   import Icon from '../look/Icon.svelte';
   import Switch from './Switch.svelte';
-  import { modes, look, setMode, setGlass } from '../theme.svelte.js';
+  import { modes, look, setMode, setGlass, setGlassLevel } from '../theme.svelte.js';
 
   let { onunauthorized } = $props();
 
@@ -50,6 +50,7 @@
     if (!d) return;
     data = d;
     water ??= { ...d.goals.water };
+    setGlassLevel(d.options['appearance.glass_level'].value);
     setGlass(d.options['appearance.glass'].value);
   }
   async function load() { take(await guard(api.settings.all())); }
@@ -357,6 +358,16 @@
                   <div class="main"><strong>Liquid glass</strong><small>{data.options['appearance.glass'].help} Sur tous tes appareils.</small></div>
                   <Switch checked={opt('appearance.glass')} label="Liquid glass" onchange={(v) => { setGlass(v); setOption('appearance.glass', v); }} />
                 </div>
+                <div class="row level" class:dim={!opt('appearance.glass')}>
+                  <div class="main"><strong>Intensité</strong><small>{data.options['appearance.glass_level'].help}</small></div>
+                  <div class="range">
+                    <input type="range" min="0" max="100" step="5" value={look.glassLevel} aria-label="Intensité du liquid glass"
+                      style="--p:{look.glassLevel}%"
+                      oninput={(e) => setGlassLevel(Number(e.currentTarget.value))}
+                      onchange={(e) => setOption('appearance.glass_level', Number(e.currentTarget.value), 'glass-level')} />
+                    <output>{look.glassLevel} %</output>
+                  </div>
+                </div>
               </div>
               <div class="preview" aria-hidden="true">
                 <div class="pv paper"><span class="pvcard"></span><span class="pvcard short"></span><em>Papier</em></div>
@@ -566,6 +577,21 @@
   .stepper button:hover { background: var(--hover); }
   .stepper output { min-width: 1.8rem; text-align: center; font-variant-numeric: tabular-nums; font-weight: 500; }
 
+  .level.dim { opacity: 0.55; }
+  .range { display: flex; align-items: center; gap: 0.7rem; flex: none; }
+  .range output { min-width: 3.2rem; text-align: right; font-variant-numeric: tabular-nums; font-size: 0.85rem; color: var(--muted); }
+  input[type='range'] { -webkit-appearance: none; appearance: none; width: clamp(8rem, 22vw, 14rem); height: 1.6rem; padding: 0;
+    background: none; border: none; cursor: pointer; }
+  input[type='range']::-webkit-slider-runnable-track { height: 0.4rem; border-radius: 999px;
+    background: linear-gradient(90deg, var(--text) var(--p), var(--line) var(--p)); }
+  input[type='range']::-moz-range-track { height: 0.4rem; border-radius: 999px; background: var(--line); }
+  input[type='range']::-moz-range-progress { height: 0.4rem; border-radius: 999px; background: var(--text); }
+  input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 1.35rem; height: 1.35rem; margin-top: -0.475rem; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.08); transition: transform 0.2s var(--spring); }
+  input[type='range']::-moz-range-thumb { width: 1.35rem; height: 1.35rem; border: none; border-radius: 50%; background: #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
+  input[type='range']:active::-webkit-slider-thumb { transform: scale(1.12); }
+  @media (max-width: 560px) { .row.level { flex-wrap: wrap; } .range { width: 100%; } .range input { flex: 1; width: auto; } }
   .preview { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
   .pv { position: relative; overflow: hidden; height: 8.5rem; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--canvas);
     padding: 0.8rem; display: flex; flex-direction: column; gap: 0.45rem; }

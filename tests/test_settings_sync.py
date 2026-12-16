@@ -97,6 +97,14 @@ def test_options_defaults_and_human_only(env):
     assert settings.get(db, "appearance.glass") is True
     with pytest.raises(settings.SettingsError):
         settings.put(db, "agenda.every_min", 7, NOW)
+    # the glass intensity stays when glass is turned off and on again
+    settings.put(db, "appearance.glass_level", 100, NOW)
+    settings.put(db, "appearance.glass", False, NOW)
+    settings.put(db, "appearance.glass", True, NOW)
+    assert settings.get(db, "appearance.glass_level") == 100
+    for bad in (101, -1, True, "50"):
+        with pytest.raises(settings.SettingsError):
+            settings.put(db, "appearance.glass_level", bad, NOW)
 
 
 def test_accounts_never_show_secrets(env, monkeypatch):

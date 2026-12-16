@@ -23,6 +23,8 @@ class SettingsError(ValueError):
 OPTIONS = {
     "appearance.glass": {"type": "bool", "default": False, "label": "Liquid glass",
                          "help": "Cartes translucides sur un fond coloré qui bouge doucement."},
+    "appearance.glass_level": {"type": "range", "default": 60, "min": 0, "max": 100, "label": "Intensité",
+                               "help": "Gardée quand tu coupes et rallumes le liquid glass."},
     "agenda.write": {"type": "bool", "default": False, "human": True, "label": "Écrire dans mes agendas",
                      "help": "Envoie vers iCloud ou Google ce que tu crées, modifies ou supprimes dans Eterland."},
     "agenda.every_min": {"type": "choice", "default": 5, "choices": [5, 15, 30, 60],
@@ -58,6 +60,9 @@ def put(db: Database, key: str, value, now: datetime, actor: str = "web") -> obj
     elif kind == "choice":
         if value not in spec["choices"]:
             raise SettingsError(f"valeur possible : {', '.join(map(str, spec['choices']))}")
+    elif kind == "range":
+        if not isinstance(value, int) or isinstance(value, bool) or not spec["min"] <= value <= spec["max"]:
+            raise SettingsError(f"nombre entre {spec['min']} et {spec['max']} attendu")
     elif kind == "int":
         if value is not None and not isinstance(value, int):
             raise SettingsError("nombre attendu")
