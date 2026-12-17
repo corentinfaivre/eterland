@@ -208,7 +208,7 @@
           <Module title="Mondes" icon="world">
             <div class="worlds">
               <button class="portal" onclick={() => go('monde')} aria-label="Ouvrir le Monde, le QG de tes agents">
-                <img src={look.dark ? '/qg/v4/apercu-nuit.jpg' : '/qg/v4/apercu-jour.jpg'} alt="" loading="lazy" />
+                <img src={look.dark ? '/qg/v5/apercu-nuit.jpg' : '/qg/v5/apercu-jour.jpg'} alt="" loading="lazy" />
                 <span class="veil"></span>
                 <span class="kicker">Portail</span>
                 <span class="name">Monde</span>

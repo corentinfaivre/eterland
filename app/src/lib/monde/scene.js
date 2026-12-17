@@ -1,88 +1,119 @@
-// La carte du QG : où sont les îles, et ce qu'il y a dessus.
-// Chaque île a sa propre base PixelLab (thème du pôle, taille propre) ; on pose ensuite dessus bâtiments, bureaux,
-// arbres et décors. Positions des objets en coordonnées du plateau : u vers le bas-droite, v vers le bas-gauche,
-// de -1 à 1 (u = v = -1 : coin du fond ; u = v = 1 : coin de devant). Le point donné est le pied de l'objet.
-// Le moteur vérifie que chaque objet tient entièrement sur son île (rien ne dépasse dans le vide).
-// Images : /qg/v4 (générées avec PixelLab pour Eterland). Tailles des objets : sizes.json.
+// La carte du QG : les îles Fantaisie (PixelLab), séparées en sol + structures pour la perspective.
+// Chaque île est une image ; ses structures (bâtiments, arbres, statues) sont redessinées par-dessus un agent
+// qui passe derrière elles, comme dans un jeu vidéo : devant un arbre on le voit, derrière il est caché.
+// Coordonnées en pixels de l'image d'origine (512 × 608, marge de 48 en haut et en bas).
+//   plateau : le dessus de l'île où l'on peut marcher (polygone) ; l'eau et la lave en sont retirées d'après
+//             la couleur des pixels ;
+//   occ     : structures [polygone, ligne du pied, plein] ; un agent dont les pieds sont au-dessus de la ligne
+//             du pied (plus loin) passe derrière ; plein = bâtiment, on ne marche pas dedans ;
+//   foot    : emprises au sol [cx, cy, rx, ry] où l'on ne marche pas (troncs, socles, gradins) ;
+//   work    : bureaux (là où l'agent se tient quand il travaille) ; lights : lumières la nuit [x, y, rayon].
+// Images : /qg/v5/iles (Olympe en taille réelle, les autres réduites : Olympe est la plus grande).
 
-// c = centre du plateau dans l'image, hw/hh = demi-largeur/demi-hauteur du losange du plateau.
-// anim = eau ou lave de la base qui ondule.
-export const BASES = {
-  olympe: { src: 'v4/iles/olympe.png', w: 624, h: 512, c: [312, 203], hw: 228, hh: 118 },
-  forge: { src: 'v4/iles/forge.png', w: 397, h: 397, c: [198, 146], hw: 179, hh: 90, anim: 'lave' },
-  gymnase: { src: 'v4/iles/gymnase.png', w: 387, h: 387, c: [193, 145], hw: 175, hh: 90 },
-  vigie: { src: 'v4/iles/vigie.png', w: 370, h: 302, c: [185, 123], hw: 164, hh: 82 },
-  archives: { src: 'v4/iles/archives.png', w: 371, h: 371, c: [186, 136], hw: 166, hh: 83, anim: 'eau' },
-  tresor: { src: 'v4/iles/tresor.png', w: 358, h: 358, c: [179, 106], hw: 160, hh: 80, anim: 'eau' },
-  muses: { src: 'v4/iles/muses.png', w: 380, h: 311, c: [189, 130], hw: 168, hh: 84, anim: 'eau' },
-};
+export const CENTER = [256, 304]; // point de l'image placé sur la position de l'île
 
-// Les six îles en anneau autour d'Olympe, comme sur une horloge vue en perspective :
-// angle en degrés (0 = à droite, -90 = au fond), rayon en pixels du monde, dy = l'île flotte plus haut ou plus bas.
-const RX = 610, RY = 410;
-function place(deg, k = 1, dy = 0) {
-  const a = (deg * Math.PI) / 180;
-  return [Math.round(Math.cos(a) * RX * k), Math.round(Math.sin(a) * RY * k + dy)];
-}
-
-// o: [image, u, v, options] ; options : r = rayon de la zone où l'on ne marche pas (0 = on passe à travers),
-// desk = bureau de cet agent (il s'y tient quand il travaille), flip = image retournée, anim = eau | lave.
-// no = zones de la base où l'on ne marche pas (eau, lave, volcan) : [u, v, rayon] en unités du plateau.
 export const ISLANDS = [
-  { id: 'olympe', at: [0, 0], o: [
-    ['bat_olympe', -0.46, -0.46, { r: 90 }],
-    ['chouette', 0.55, -0.42, { r: 34 }],
-    ['brasero', 0.1, -0.62, { r: 9 }], ['brasero', -0.62, 0.1, { r: 9 }],
-    ['colonne', 0.74, -0.74, { r: 8 }], ['colonne', -0.74, 0.74, { r: 8 }],
-    ['fontaine', -0.5, 0.48, { r: 46, anim: 'eau' }],
-    ['banc_marbre', 0.66, 0.08, { r: 16, flip: true }],
-    ['bureau_1', 0.28, 0.3, { r: 24, desk: 'athena' }],
-  ] },
-  { id: 'vigie', place: [-60, 1, -10], o: [
-    ['bat_vigie', -0.42, -0.42, { r: 44 }],
-    ['panneau', 0.14, -0.62, { r: 6 }], ['lanterne', 0.6, -0.3, { r: 6 }], ['lanterne', -0.62, 0.3, { r: 6 }],
-    ['bureau_4', 0.3, 0.28, { r: 22, desk: 'argos' }],
-  ] },
-  { id: 'gymnase', place: [-120, 1, 0], o: [
-    ['bat_gymnase', -0.43, -0.43, { r: 70 }],
-    ['halteres', 0.5, -0.5, { r: 14 }], ['mannequin', 0.66, 0.02, { r: 7 }],
-    ['olive', -0.62, 0.12, { r: 7 }], ['banc', -0.42, 0.56, { r: 14 }],
-    ['bureau_7', 0.3, 0.3, { r: 22, desk: 'coach' }],
-  ] },
-  { id: 'archives', place: [0, 1.02, 6], o: [
-    ['bat_archives', -0.42, -0.42, { r: 64 }],
-    ['fontaine_arcenciel', 0.55, -0.45, { r: 30, anim: 'eau' }],
-    ['champignons', -0.64, 0.24, { r: 0 }], ['lanterne', 0.7, 0.06, { r: 6 }],
-    ['bureau_5', 0.32, 0.16, { r: 22, desk: 'mnemosyne' }], ['bureau_9', -0.16, 0.56, { r: 22, desk: 'iris' }],
-  ], no: [[0.9, 0.35, 0.3]] },
-  { id: 'tresor', place: [60, 1, 0], o: [
-    ['bat_tresor', 0.4, -0.44, { r: 60 }],
-    ['coffre', -0.36, 0.12, { r: 13 }], ['pieces', 0.66, 0.24, { r: 0 }], ['palmier', -0.66, 0.5, { r: 6 }],
-    ['bureau_15', -0.08, 0.62, { r: 22 }], ['bureau_2', 0.42, 0.52, { r: 22, desk: 'joseph' }],
-  ], no: [[-0.85, -0.3, 0.3]] },
-  { id: 'muses', place: [120, 1, 10], o: [
-    ['bat_muses', -0.45, -0.45, { r: 58 }],
-    ['lavande', 0.24, -0.62, { r: 0 }], ['cerisier', -0.66, 0.08, { r: 7 }],
-    ['bureau_13', 0.2, -0.06, { r: 20, desk: 'sheherazade' }], ['bureau_6', -0.3, 0.44, { r: 20, desk: 'dedale' }],
-    ['bureau_8', 0.2, 0.44, { r: 20, desk: 'hephaistos' }], ['bureau_0', 0.64, 0.5, { r: 20, desk: 'pheme' }],
-  ], no: [[0.85, -0.1, 0.35]] },
-  { id: 'forge', place: [180, 1.02, -6], o: [
-    ['bat_forge', -0.5, 0.34, { r: 54 }],
-    ['lave', 0.44, -0.36, { r: 40, anim: 'lave' }],
-    ['tonneaux', -0.5, -0.32, { r: 14 }], ['brasero', -0.14, -0.36, { r: 9 }],
-    ['bureau_14', 0.46, 0.16, { r: 22, desk: 'reglages' }], ['bureau_11', 0.1, 0.62, { r: 22, desk: 'heimdall' }],
-  ], no: [[-0.85, -0.85, 0.45], [0.9, 0.3, 0.3]] },
+  { id: 'olympe', at: [0, 0], s: 1, anim: 'eau',
+    plateau: [[30, 255], [80, 215], [150, 205], [232, 192], [330, 184], [420, 196], [470, 225], [470, 262], [420, 285], [330, 302], [262, 330], [200, 345], [120, 332], [58, 300]],
+    occ: [
+      [[[234, 52], [320, 52], [326, 148], [338, 162], [334, 186], [296, 194], [250, 192], [228, 182], [226, 160], [232, 148]], 192, true],
+      [[[342, 92], [394, 104], [398, 165], [402, 198], [372, 214], [334, 200], [336, 165]], 210, true],
+      [[[150, 138], [178, 112], [232, 118], [242, 160], [222, 192], [182, 198], [150, 175]], 198],
+      [[[76, 170], [110, 158], [146, 170], [146, 215], [110, 232], [78, 215]], 230],
+      [[[20, 200], [50, 182], [100, 190], [104, 250], [70, 282], [25, 262]], 280],
+      [[[404, 162], [440, 150], [476, 168], [474, 215], [445, 238], [404, 215]], 238],
+      [[[364, 240], [400, 232], [426, 250], [424, 280], [395, 292], [362, 275]], 290],
+    ],
+    foot: [[195, 194, 12, 5], [108, 228, 9, 4], [62, 278, 9, 4], [440, 235, 9, 4], [394, 288, 9, 4], [300, 205, 8, 4], [256, 212, 8, 4], [328, 252, 8, 4]],
+    work: [[232, 244], [322, 224]], lights: [[300, 200, 30], [258, 210, 22], [328, 248, 22], [372, 252, 18]] },
+  { id: 'gymnase', at: [0, -560], s: 0.76,
+    plateau: [[36, 252], [70, 200], [150, 140], [280, 120], [440, 168], [470, 232], [460, 268], [330, 330], [262, 372], [236, 372], [118, 330], [46, 292]],
+    occ: [
+      [[[284, 100], [344, 72], [432, 118], [434, 188], [384, 196], [316, 168], [286, 160]], 186, true],
+      [[[338, 212], [406, 196], [470, 222], [470, 292], [420, 300], [352, 282], [340, 250]], 292, true],
+      [[[150, 80], [204, 78], [216, 110], [200, 138], [162, 140]], 140],
+      [[[92, 128], [150, 112], [176, 150], [160, 192], [112, 194], [90, 165]], 192],
+      [[[22, 206], [52, 184], [100, 192], [108, 240], [78, 262], [28, 250]], 262],
+      [[[100, 180], [150, 172], [172, 214], [150, 240], [110, 238]], 240],
+      [[[118, 240], [170, 236], [186, 272], [165, 300], [130, 296], [116, 270]], 298],
+    ],
+    foot: [[240, 228, 84, 42], [262, 345, 12, 6], [232, 322, 22, 8], [300, 318, 16, 6], [182, 140, 8, 4], [135, 192, 8, 4], [65, 260, 8, 4], [130, 238, 8, 4], [150, 296, 8, 4]],
+    work: [[300, 310], [262, 198]], lights: [[350, 176, 18], [262, 230, 14], [168, 312, 16], [330, 300, 16]] },
+  { id: 'vigie', at: [630, -280], s: 0.76,
+    plateau: [[30, 268], [60, 215], [150, 200], [240, 190], [330, 200], [440, 220], [480, 260], [470, 290], [370, 350], [260, 385], [150, 360], [50, 310]],
+    occ: [
+      [[[128, 66], [210, 66], [232, 120], [240, 230], [232, 290], [190, 300], [150, 300], [118, 270], [120, 130]], 300, true],
+      [[[182, 226], [240, 222], [250, 250], [250, 300], [200, 305], [186, 280]], 300, true],
+      [[[270, 238], [336, 236], [376, 290], [374, 342], [330, 345], [272, 318]], 340],
+      [[[200, 300], [224, 300], [226, 352], [204, 354]], 352],
+      [[[250, 330], [268, 330], [268, 382], [250, 382]], 380],
+      [[[240, 100], [300, 90], [400, 110], [430, 170], [400, 215], [300, 215], [250, 200], [236, 160]], 215],
+      [[[20, 200], [60, 165], [120, 170], [126, 250], [80, 265], [30, 250]], 258],
+      [[[420, 165], [470, 200], [480, 260], [440, 265], [410, 230]], 262],
+      [[[160, 265], [190, 262], [196, 330], [176, 345], [160, 330]], 345],
+    ],
+    foot: [[180, 290, 42, 16], [216, 294, 24, 10], [212, 350, 8, 4], [259, 380, 8, 4], [178, 344, 8, 4], [320, 330, 10, 5]],
+    work: [[300, 300]], lights: [[220, 118, 22], [216, 290, 16], [320, 300, 18]] },
+  { id: 'archives', at: [630, 290], s: 0.76, anim: 'eau',
+    plateau: [[30, 270], [110, 248], [180, 255], [250, 300], [340, 292], [420, 262], [480, 272], [480, 300], [400, 350], [300, 380], [200, 385], [110, 360], [40, 320]],
+    occ: [
+      [[[40, 40], [150, 0], [350, 0], [480, 30], [470, 80], [430, 140], [370, 175], [372, 232], [366, 318], [330, 345], [300, 348], [220, 350], [190, 320], [190, 260], [170, 200], [110, 150], [60, 120], [40, 80]], 346, true],
+      [[[108, 150], [180, 152], [186, 250], [160, 262], [110, 250], [80, 262], [78, 212]], 262],
+      [[[372, 170], [440, 195], [440, 272], [415, 275], [380, 250]], 274],
+      [[[366, 268], [412, 268], [418, 320], [372, 318]], 318],
+    ],
+    foot: [[392, 306, 24, 10], [165, 292, 22, 10], [90, 262, 8, 4], [430, 272, 8, 4], [212, 342, 18, 7]],
+    work: [[330, 340], [180, 310]], lights: [[214, 160, 16], [290, 230, 20], [392, 290, 24]] },
+  { id: 'tresor', at: [0, 540], s: 0.76, anim: 'eau',
+    plateau: [[30, 250], [110, 172], [170, 155], [240, 178], [310, 165], [420, 172], [480, 230], [470, 270], [380, 330], [270, 360], [200, 372], [100, 340], [40, 300]],
+    occ: [
+      [[[110, 138], [150, 90], [180, 108], [230, 140], [230, 182], [190, 192], [150, 188], [120, 172]], 188, true],
+      [[[190, 92], [290, 96], [300, 160], [260, 175], [225, 168], [192, 150]], 172, true],
+      [[[312, 96], [346, 96], [350, 160], [312, 160]], 160, true],
+      [[[184, 224], [248, 214], [256, 258], [190, 264]], 262],
+      [[[322, 226], [356, 224], [360, 262], [322, 264]], 262],
+      [[[366, 236], [450, 230], [470, 262], [468, 310], [420, 316], [370, 292]], 312, true],
+      [[[196, 312], [272, 290], [340, 316], [338, 370], [270, 382], [200, 372]], 376, true],
+      [[[20, 200], [80, 185], [110, 215], [100, 250], [40, 252]], 252],
+      [[[150, 220], [190, 215], [196, 250], [170, 260]], 258],
+      [[[104, 290], [134, 286], [136, 330], [110, 334]], 332, true],
+    ],
+    foot: [[360, 200, 60, 25], [218, 258, 30, 8], [340, 260, 18, 6], [60, 250, 8, 4], [172, 256, 8, 4]],
+    work: [[330, 230]], lights: [[218, 240, 16], [340, 244, 14], [420, 290, 18], [270, 340, 18]] },
+  { id: 'muses', at: [-630, 290], s: 0.76, anim: 'eau',
+    plateau: [[50, 250], [100, 180], [200, 150], [300, 140], [420, 150], [470, 200], [470, 260], [420, 320], [330, 360], [240, 380], [150, 360], [70, 320]],
+    occ: [
+      [[[232, 64], [296, 64], [312, 122], [300, 160], [228, 160], [218, 122]], 156, true],
+      [[[310, 120], [392, 122], [400, 218], [350, 230], [300, 210], [296, 180]], 222, true],
+      [[[88, 100], [168, 98], [168, 150], [140, 160], [96, 150]], 152],
+      [[[10, 160], [60, 150], [96, 170], [96, 230], [60, 250], [15, 232]], 248],
+      [[[430, 190], [490, 190], [500, 240], [470, 265], [430, 250]], 262],
+      [[[64, 230], [84, 230], [84, 300], [66, 300]], 300],
+      [[[120, 262], [136, 262], [136, 300], [120, 300]], 300],
+      [[[222, 322], [236, 322], [236, 375], [222, 375]], 375],
+      [[[234, 252], [260, 252], [262, 300], [236, 300]], 300],
+      [[[296, 64], [316, 64], [320, 140], [300, 140]], 140],
+    ],
+    foot: [[160, 205, 70, 40], [262, 150, 40, 14], [350, 205, 45, 18], [280, 332, 24, 12], [248, 298, 10, 5], [75, 298, 8, 4], [128, 298, 8, 4], [229, 373, 8, 4], [460, 260, 8, 4], [55, 246, 8, 4]],
+    work: [[250, 280], [330, 220], [180, 250], [400, 290]], lights: [[262, 110, 22], [350, 180, 26], [180, 300, 14]] },
+  { id: 'forge', at: [-630, -280], s: 0.76, anim: 'lave',
+    plateau: [[40, 250], [120, 200], [190, 185], [260, 190], [380, 190], [470, 230], [470, 265], [400, 330], [320, 365], [230, 375], [130, 345], [50, 300]],
+    occ: [
+      [[[150, 96], [272, 68], [390, 120], [390, 200], [330, 222], [260, 232], [200, 216], [160, 180]], 226, true],
+      [[[104, 150], [140, 150], [142, 230], [116, 236], [104, 200]], 234, true],
+      [[[44, 150], [110, 148], [110, 262], [60, 270], [44, 240]], 266, true],
+      [[[352, 154], [374, 154], [376, 214], [354, 214]], 212],
+      [[[350, 258], [372, 258], [372, 320], [350, 320]], 318],
+      [[[396, 276], [416, 276], [416, 320], [396, 320]], 318],
+      [[[410, 200], [470, 200], [470, 250], [420, 248]], 248],
+      [[[10, 190], [60, 190], [70, 250], [20, 250]], 250],
+    ],
+    foot: [[275, 196, 82, 30], [125, 228, 16, 8], [80, 258, 34, 12], [362, 210, 12, 5], [361, 318, 12, 5], [406, 318, 12, 5], [440, 244, 26, 8]],
+    work: [[300, 210], [200, 260]], lights: [[290, 150, 40], [330, 160, 20], [125, 180, 16], [388, 236, 18]] },
 ];
-for (const isl of ISLANDS) if (isl.place) isl.at = place(...isl.place);
 
-// Ponts. Vers Olympe : grands ponts solides en pierre, moitié dans la matière de l'île, moitié en marbre
-// d'Olympe. Entre voisines : petits ponts, chacun différent.
-export const BRIDGES = [
-  ...['vigie', 'gymnase', 'archives', 'tresor', 'muses', 'forge'].map((id) => ({ a: id, b: 'olympe', main: true })),
-  { a: 'gymnase', b: 'vigie', style: 'bois' }, { a: 'vigie', b: 'archives', style: 'corde' },
-  { a: 'archives', b: 'tresor', style: 'racines' }, { a: 'tresor', b: 'muses', style: 'pierre' },
-  { a: 'muses', b: 'forge', style: 'cristal' }, { a: 'forge', b: 'gymnase', style: 'chaine' },
-];
+// Ponts de bois vers Olympe, comme dans la maquette Fantaisie.
+export const BRIDGES = ['gymnase', 'vigie', 'archives', 'tresor', 'muses', 'forge'].map((id) => ({ a: id, b: 'olympe', style: 'bois' }));
 
-// Places libres (« + Nouveau pôle »)
-export const GHOSTS = [{ id: 'ghost0', at: [0, -560], img: 'chantier_0', from: 'olympe' }, { id: 'ghost1', at: [0, 590], img: 'chantier_2', from: 'olympe' }];
+// Places libres (« + Nouveau pôle ») : de petits îlots en chantier
+export const GHOSTS = [{ id: 'ghost0', at: [-520, -660], img: 'chantier_0' }, { id: 'ghost1', at: [520, -660], img: 'chantier_2' }];

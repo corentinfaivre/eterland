@@ -1,9 +1,11 @@
-// Moteur de la carte du QG (page Monde) : archipel en pixel art, ponts, agents qui marchent et travaillent.
-// Le monde est dessiné en pixels « monde » puis mis à l'échelle sans lissage : on peut zoomer librement
-// (molette, pincer, double-clic) et se déplacer (glisser, avec élan). Images : PixelLab, dans /qg/v4.
-// Ce qu'il y a sur la carte : scene.js. Le fond : un ciel cosmique (nébuleuse, planète, étoiles) qui suit le thème.
-import { BASES, ISLANDS, BRIDGES, GHOSTS } from './scene.js';
-import SIZES from './sizes.json';
+// Moteur de la carte du QG (page Monde) : l'archipel Fantaisie en pixel art, ponts de bois, agents qui se
+// promènent et travaillent. Le monde est dessiné en pixels « monde » puis mis à l'échelle sans lissage : on peut
+// zoomer librement (molette, pincer, double-clic) et se déplacer (glisser, avec élan).
+// Chaque île est une image (PixelLab, /qg/v5/iles) posée en sol ; ses structures (arbres, bâtiments, statues)
+// sont redécoupées et redessinées triées avec les agents : un agent devant un arbre passe devant, derrière il
+// est caché, comme dans un jeu vidéo. Les agents marchent partout sur le dessus de l'île sauf dans l'eau, la
+// lave et les bâtiments. Ce qu'il y a sur la carte : scene.js. Le fond : un ciel cosmique qui suit le thème.
+import { CENTER, ISLANDS, BRIDGES, GHOSTS } from './scene.js';
 
 const ASSET = (p) => '/qg/' + p;
 const hash = (a, b = 0) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
@@ -12,110 +14,145 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => 
 const dith = (x, y, v) => v > BAYER[(y & 3) * 4 + (x & 3)];
 const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 const mixc = (a, b, t) => { const A = hex(a), B = hex(b); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',')})`; };
-
-// Où la lumière s'allume la nuit, en fractions de l'image [x, y, rayon, couleur]
-const LIGHTS = {
-  lanterne: [[0.5, 0.22, 22, '#ffb347']], reverbere: [[0.78, 0.22, 22, '#ffd27a']], brasero: [[0.5, 0.3, 30, '#ff9a3a']],
-  lave: [[0.45, 0.45, 70, '#ff6a20']], bat_forge: [[0.31, 0.72, 46, '#ff8a2a'], [0.2, 0.08, 18, '#ffb347']],
-  bat_olympe: [[0.18, 0.62, 18, '#ffc870'], [0.82, 0.62, 18, '#ffc870'], [0.5, 0.5, 40, '#ffe2a0']],
-  bat_vigie: [[0.72, 0.25, 20, '#ffd27a'], [0.45, 0.6, 16, '#ffc870']], bat_archives: [[0.45, 0.35, 26, '#ffd27a'], [0.6, 0.5, 18, '#ffc870']],
-  bat_muses: [[0.5, 0.3, 40, '#ffd9a0']], bat_tresor: [[0.5, 0.55, 26, '#ffd36a']], bat_gymnase: [[0.12, 0.45, 14, '#ffb347'], [0.4, 0.55, 18, '#ffc870']],
-  cristal: [[0.5, 0.5, 26, '#6ad8ff']], fontaine_arcenciel: [[0.5, 0.2, 30, '#ffd0ff']], chouette: [[0.45, 0.3, 26, '#ffe08a']],
-  coffre: [[0.5, 0.4, 16, '#ffd36a']], pieces: [[0.5, 0.5, 18, '#ffd36a']],
-};
+function inPoly(poly, x, y) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// teinte d'un pixel : eau (bleu clair saturé) ou lave (orange vif)
+function liquid(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), s = mx ? (mx - mn) / mx : 0;
+  if (mx === mn) return null;
+  let h = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4;
+  h = (h * 60 + 360) % 360;
+  if (h > 175 && h < 225 && s > 0.15 && mx > 0.55) return 'eau';
+  if ((h < 48 || h > 345) && s > 0.55 && mx > 0.75) return 'lave';
+  return null;
+}
 
 export function createQG({ canvas, labels, sprites, agents, poles = [], theme: theme0, insets, onAgent, onHover, onIsland, preview = false }) {
   const cv = canvas, ctx = cv.getContext('2d');
   let theme = theme0, alive = true, raf = 0, dpr = 1;
   const INS = { right: 0, bottom: 0, top: 0, ...insets };
   const VW = () => cv.clientWidth || 1, VH = () => cv.clientHeight || 1;
+  const DEBUG = typeof location !== 'undefined' && /[?&]debug=1/.test(location.search);
 
   // ======================= Images =======================
   const IMG = {};
   const loads = [];
   const load = (key, src) => loads.push(new Promise((res) => { const im = new Image(); im.onload = () => { IMG[key] = im; res(); }; im.onerror = () => res(); im.src = src; }));
-  for (const [k, b] of Object.entries(BASES)) load('base_' + k, ASSET(b.src));
-  const used = new Set(ISLANDS.flatMap((i) => i.o.map((o) => o[0])));
-  for (const k of used) load(k, ASSET(`v4/o/${k}.png`));
+  for (const d of ISLANDS) load('isl_' + d.id, ASSET(`v5/iles/${d.id}.png`));
   for (const g of GHOSTS) load(g.img, ASSET(`decor/${g.img}.png`));
   for (const k of ['mini_0', 'mini_1', 'mini_2', 'mini_3']) load(k, ASSET(`decor/${k}.png`));
-  const actorsIn = agents.map((a) => ({ ...a }));
-  for (const a of actorsIn) for (const [k, m] of Object.entries(sprites.agents[a.sprite] || {})) load(`${a.sprite}_${k}`, ASSET(m.src));
+  for (const a of agents) for (const [k, m] of Object.entries(sprites.agents[a.sprite] || {})) load(`${a.sprite}_${k}`, ASSET(m.src));
 
   // ======================= Le monde =======================
+  // Une île : image posée en (ox, oy) ; un point p de l'image d'origine (512 × 608) est en ox + p·s dans le monde.
   const islands = ISLANDS.map((d) => {
-    const B = BASES[d.id];
-    return { ...(poles.find((p) => p.id === d.id) || {}), ...d, B, x: d.at[0], y: d.at[1] };
+    const isl = { ...(poles.find((p) => p.id === d.id) || {}), ...d, x: d.at[0], y: d.at[1] };
+    isl.ox = Math.round(isl.x - CENTER[0] * isl.s); isl.oy = Math.round(isl.y - CENTER[1] * isl.s);
+    isl.W = (p) => [isl.ox + p[0] * isl.s, isl.oy + p[1] * isl.s];
+    isl.poly = d.plateau.map(isl.W);
+    isl.cx = isl.poly.reduce((a, p) => a + p[0], 0) / isl.poly.length;
+    isl.cy = isl.poly.reduce((a, p) => a + p[1], 0) / isl.poly.length;
+    isl.bottom = Math.max(...isl.poly.map((p) => p[1]));
+    return isl;
   });
   const byId = Object.fromEntries(islands.map((i) => [i.id, i]));
-  const P = (isl, u, v) => [isl.x + (u - v) * isl.B.hw / 2, isl.y + (u + v) * isl.B.hh / 2];
-  // Chaque objet est placé par le centre de son emprise au sol (u, v) ; on vérifie qu'il tient sur l'île
-  // (bords compris) et, sinon, on le rapproche du centre. Rien ne dépasse dans le vide.
-  const RIM = 0.9;
-  const DEBUG = typeof location !== 'undefined' && /[?&]debug=1/.test(location.search);
-  const BIG = new Set(['fontaine', 'fontaine_arcenciel', 'lave', 'chouette', 'banc', 'banc_marbre', 'tonneaux', 'halteres', 'puits', 'coffre', 'jardiniere', 'rocher']);
-  const objects = [];
-  for (const isl of islands) {
-    isl.blocks = [];
-    const placed = [];
-    for (const [img, u0, v0, opt = {}] of isl.o) {
-      const [w, h] = SIZES[img] || [32, 32];
-      const solid = img.startsWith('bat_') || img.startsWith('bureau') || BIG.has(img);
-      const gc = solid ? Math.min(Math.round(w / 4), Math.round(h / 2)) : 3;
-      const d = (w / 2) / isl.B.hw * (solid ? 1 : 0.8); // demi-emprise en unités du plateau
-      const lim = Math.max(0, RIM - d);
-      const u = clamp(u0, -lim, lim), v = clamp(v0, -lim, lim);
-      if ((u !== u0 || v !== v0) && import.meta.env?.DEV) console.warn(`[QG] ${img} sur ${isl.id} rapproché du centre (${u0},${v0}) → (${u.toFixed(2)},${v.toFixed(2)})`);
-      placed.push({ img, u, v, d, solid, lim, gc, w, h, opt, fixed: img.startsWith('bat_') });
-    }
-    // les objets qui se chevauchent s'écartent un peu (les bâtiments ne bougent pas)
-    for (let it = 0; it < 12; it++) for (const a of placed) for (const b of placed) {
-      if (a === b || !a.solid || !b.solid || b.fixed) continue;
-      const ou = a.d + b.d - Math.abs(a.u - b.u), ov = a.d + b.d - Math.abs(a.v - b.v);
-      if (ou <= 0.02 || ov <= 0.02) continue;
-      if (ou < ov) b.u = clamp(b.u + Math.sign(b.u - a.u || 1) * (ou - 0.01) * (a.fixed ? 1 : 0.5), -b.lim, b.lim);
-      else b.v = clamp(b.v + Math.sign(b.v - a.v || 1) * (ov - 0.01) * (a.fixed ? 1 : 0.5), -b.lim, b.lim);
-    }
-    isl.foot = placed;
-    for (const { img, u, v, gc, w, h, opt } of placed) {
-      const [cx, cy] = P(isl, u, v), x = cx, y = cy + gc;
-      const o = { img, isl: isl.id, x, y, w, h, gc, flip: !!opt.flip, anim: opt.anim, desk: opt.desk, r: opt.r ?? 10 };
-      objects.push(o);
-      if (o.r) isl.blocks.push([x, y - gc, o.r, o.r * 0.5]);
-    }
-    for (const [u, v, r] of isl.no || []) { const [x, y] = P(isl, u, v); isl.blocks.push([x, y, r * isl.B.hw, r * isl.B.hh]); }
-  }
-  // falls of water and lava down the cliffs (front faces only)
-  const FALLS = [{ isl: 'olympe', u: 0.5, v: 1, kind: 'eau', len: 250 }]
-    .map((f) => { const p = P(byId[f.isl], f.u * 0.96, f.v * 0.96); return { ...f, x: p[0], y: p[1] }; });
+  const ghosts = GHOSTS.map((g) => ({ ...g, x: g.at[0], y: g.at[1], from: g.at[0] < 0 ? 'forge' : 'vigie' }));
 
-  // ---- marche : une grille par île, sans les bâtiments, l'eau, la lave, ni le vide ----
-  const CELL = 5;
-  for (const isl of islands) {
-    const { hw, hh } = isl.B, cols = Math.ceil((hw * 2) / CELL), rows = Math.ceil((hh * 2) / CELL);
-    const ok = new Uint8Array(cols * rows);
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-      const x = isl.x - hw + (c + 0.5) * CELL, y = isl.y - hh + (r + 0.5) * CELL;
-      if (Math.abs(x - isl.x) / hw + Math.abs(y - isl.y) / hh > 0.8) continue;
-      if (isl.blocks.some(([bx, by, rx, ry]) => ((x - bx) / rx) ** 2 + ((y - by) / ry) ** 2 < 1)) continue;
-      ok[r * cols + c] = 1;
+  // ---- structures : chaque découpe sait sur quelle ligne elle touche le sol ----
+  const occluders = [];
+  for (const isl of islands) for (const [poly, base, solid] of isl.occ) {
+    const P = poly.map(isl.W), xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
+    const x0 = Math.floor(Math.min(...xs)), y0 = Math.floor(Math.min(...ys)), x1 = Math.ceil(Math.max(...xs)), y1 = Math.ceil(Math.max(...ys));
+    occluders.push({ isl, P, x0, y0, w: x1 - x0, h: y1 - y0, base: isl.oy + base * isl.s, solid: !!solid, poly, baseImg: base, c: null });
+  }
+  function cutOccluders() { // découpe dans l'image de l'île, sans ce qui est déjà caché (pont, île de devant)
+    const sd = sg.getImageData(0, 0, stat.width, stat.height).data;
+    for (const o of occluders) {
+      const im = IMG['isl_' + o.isl.id]; if (!im || o.w <= 0 || o.h <= 0) continue;
+      const c = document.createElement('canvas'); c.width = o.w; c.height = o.h; const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.beginPath(); o.P.forEach(([x, y], k) => (k ? g.lineTo(x - o.x0, y - o.y0) : g.moveTo(x - o.x0, y - o.y0))); g.closePath(); g.clip();
+      g.drawImage(im, o.isl.ox - o.x0, o.isl.oy - o.y0);
+      const id = g.getImageData(0, 0, o.w, o.h), d = id.data;
+      for (let y = 0; y < o.h; y++) for (let x = 0; x < o.w; x++) {
+        const i = (y * o.w + x) * 4; if (!d[i + 3]) continue;
+        const X = x + o.x0 - minX, Y = y + o.y0 - minY;
+        if (X < 0 || Y < 0 || X >= stat.width || Y >= stat.height) { d[i + 3] = 0; continue; }
+        const j = (Y * stat.width + X) * 4;
+        if (Math.abs(sd[j] - d[i]) + Math.abs(sd[j + 1] - d[i + 1]) + Math.abs(sd[j + 2] - d[i + 2]) > 6) d[i + 3] = 0;
+      }
+      g.putImageData(id, 0, 0);
+      o.c = c;
     }
-    isl.grid = { cols, rows, ok, x0: isl.x - hw, y0: isl.y - hh };
+  }
+
+  // ---- marche : une grille par île, faite d'après les pixels de l'image ----
+  // On marche sur le dessus de l'île (polygone « plateau »), pas dans l'eau ni la lave (couleur des pixels),
+  // pas dans les troncs, socles et pieds de bâtiments. Derrière un bâtiment, on peut passer (on est caché).
+  const CELL = 4;
+  function buildGrid(isl) {
+    const im = IMG['isl_' + isl.id];
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+    const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+    const px = g.getImageData(0, 0, c.width, c.height).data;
+    const xs = isl.poly.map((p) => p[0]), ys = isl.poly.map((p) => p[1]);
+    const gx0 = Math.floor(Math.min(...xs)), gy0 = Math.floor(Math.min(...ys));
+    const cols = Math.ceil((Math.max(...xs) - gx0) / CELL), rows = Math.ceil((Math.max(...ys) - gy0) / CELL);
+    const ok = new Uint8Array(cols * rows), s = isl.s;
+    const solids = isl.occ.filter((o) => o[2]).map(([poly, base]) => { const w = Math.max(...poly.map((p) => p[0])) - Math.min(...poly.map((p) => p[0])); return [poly, base, w * 0.32]; });
+    for (let r = 0; r < rows; r++) for (let cc = 0; cc < cols; cc++) {
+      const wx = gx0 + (cc + 0.5) * CELL, wy = gy0 + (r + 0.5) * CELL;
+      const ix = (wx - isl.ox) / s, iy = (wy - isl.oy) / s; // coordonnées de l'image d'origine
+      if (!inPoly(isl.plateau, ix, iy)) continue;
+      if (isl.foot.some(([fx, fy, rx, ry]) => ((ix - fx) / rx) ** 2 + ((iy - fy) / ry) ** 2 < 1)) continue;
+      if (solids.some(([poly, base, depth]) => iy > base - depth && iy < base + 2 && inPoly(poly, ix, iy))) continue;
+      let bad = false; // pixels de la case et d'un pixel autour
+      for (let y = -1; y <= CELL && !bad; y++) for (let x = -1; x <= CELL && !bad; x++) {
+        const X = Math.round(wx - CELL / 2 + x - isl.ox), Y = Math.round(wy - CELL / 2 + y - isl.oy);
+        if (X < 0 || Y < 0 || X >= c.width || Y >= c.height) { bad = true; break; }
+        const i = (Y * c.width + X) * 4;
+        if (px[i + 3] < 200 || liquid(px[i], px[i + 1], px[i + 2])) bad = true;
+      }
+      if (!bad) ok[r * cols + cc] = 1;
+    }
+    // on garde le plus grand morceau d'un seul tenant (pas d'agent coincé sur un îlot de trois cases)
+    const comp = new Int32Array(cols * rows).fill(-1); let best = -1, bestN = 0, id = 0;
+    for (let k = 0; k < ok.length; k++) {
+      if (!ok[k] || comp[k] >= 0) continue;
+      let n = 0; const st = [k]; comp[k] = id;
+      while (st.length) { const q = st.pop(); n++; const qc = q % cols, qr = (q / cols) | 0;
+        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nc = qc + dc, nr = qr + dr; if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue; const nk = nr * cols + nc; if (ok[nk] && comp[nk] < 0) { comp[nk] = id; st.push(nk); } } }
+      if (n > bestN) { bestN = n; best = id; } id++;
+    }
+    for (let k = 0; k < ok.length; k++) if (ok[k] && comp[k] !== best) ok[k] = 0;
+    isl.grid = { cols, rows, ok, x0: gx0, y0: gy0 };
   }
   const cellOf = (isl, x, y) => [Math.floor((x - isl.grid.x0) / CELL), Math.floor((y - isl.grid.y0) / CELL)];
   const free = (isl, c, r) => c >= 0 && r >= 0 && c < isl.grid.cols && r < isl.grid.rows && isl.grid.ok[r * isl.grid.cols + c] === 1;
   const center = (isl, c, r) => [isl.grid.x0 + (c + 0.5) * CELL, isl.grid.y0 + (r + 0.5) * CELL];
   function nearestFree(isl, x, y) {
     const [c0, r0] = cellOf(isl, x, y);
-    for (let d = 0; d < 40; d++) for (let dr = -d; dr <= d; dr++) for (let dc = -d; dc <= d; dc++) {
+    for (let d = 0; d < 60; d++) for (let dr = -d; dr <= d; dr++) for (let dc = -d; dc <= d; dc++) {
       if (Math.max(Math.abs(dr), Math.abs(dc)) !== d) continue;
       if (free(isl, c0 + dc, r0 + dr)) return [c0 + dc, r0 + dr];
     }
     return null;
   }
-  function randomFree(isl) {
+  function randomFree(isl, near = null, radius = 0) {
     const g = isl.grid;
-    for (let k = 0; k < 200; k++) { const c = Math.floor(Math.random() * g.cols), r = Math.floor(Math.random() * g.rows); if (free(isl, c, r)) return [c, r]; }
+    for (let k = 0; k < 300; k++) {
+      let c, r;
+      if (near && k < 200) { const [nc, nr] = cellOf(isl, ...near), R = radius / CELL; c = Math.round(nc + (Math.random() * 2 - 1) * R); r = Math.round(nr + (Math.random() * 2 - 1) * R * 0.6); }
+      else { c = Math.floor(Math.random() * g.cols); r = Math.floor(Math.random() * g.rows); }
+      if (free(isl, c, r)) return [c, r];
+    }
     return null;
   }
   function los(isl, a, b) { // ligne droite libre entre deux cases
@@ -126,11 +163,12 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
   function route(isl, fromXY, toCell) { // A* sur la grille, puis on tire des lignes droites
     const g = isl.grid, start = nearestFree(isl, fromXY[0], fromXY[1]); if (!start || !toCell) return null;
     const key = (c, r) => r * g.cols + c, goal = key(toCell[0], toCell[1]);
-    const gs = new Map([[key(...start), 0]]), prev = new Map(), open = [[0, start[0], start[1]]];
+    const gs = new Map([[key(...start), 0]]), prev = new Map(), open = [[0, start[0], start[1]]], closed = new Set();
     let found = false, guard = 0;
-    while (open.length && guard++ < 6000) {
+    while (open.length && guard++ < 9000) {
       let bi = 0; for (let i = 1; i < open.length; i++) if (open[i][0] < open[bi][0]) bi = i;
       const [, c, r] = open.splice(bi, 1)[0], k = key(c, r);
+      if (closed.has(k)) continue; closed.add(k);
       if (k === goal) { found = true; break; }
       for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
         const nc = c + dc, nr = r + dr; if (!free(isl, nc, nr)) continue;
@@ -146,225 +184,106 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
     return out;
   }
 
-  // ---- ponts : d'un bord de plateau à l'autre, du côté qui se fait face ----
-  const SPOTS = [[0, -1], [1, 0], [0, 1], [-1, 0], [-1, -1], [1, 1], [-1, 1], [1, -1]];
-  function landing(isl, tx, ty) {
-    let best = null, bd = -2;
-    const L = Math.hypot(tx - isl.x, ty - isl.y);
-    for (const [u, v] of SPOTS) {
-      const p = P(isl, u, v), d = ((p[0] - isl.x) * (tx - isl.x) + (p[1] - isl.y) * (ty - isl.y)) / (Math.hypot(p[0] - isl.x, p[1] - isl.y) * L);
-      if (d > bd) { bd = d; best = [u, v]; }
+  // ---- ponts : du bord du plateau d'une île au bord d'Olympe, face à face ----
+  function rim(isl, tx, ty) { // point du bord du plateau dans la direction de (tx, ty)
+    const dx = tx - isl.cx, dy = ty - isl.cy; let best = null, bt = 1e9;
+    for (let i = 0; i < isl.poly.length; i++) {
+      const [ax, ay] = isl.poly[i], [bx, by] = isl.poly[(i + 1) % isl.poly.length], ex = bx - ax, ey = by - ay;
+      const den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) continue;
+      const t = ((ax - isl.cx) * ey - (ay - isl.cy) * ex) / den, u = ((ax - isl.cx) * dy - (ay - isl.cy) * dx) / den;
+      if (t > 0 && u >= 0 && u <= 1 && t < bt) { bt = t; best = [isl.cx + dx * t, isl.cy + dy * t]; }
     }
-    return { edge: P(isl, best[0] * 0.97, best[1] * 0.97), walk: P(isl, best[0] * 0.74, best[1] * 0.74) };
+    best = best || [isl.cx, isl.cy];
+    const k = 4 / Math.hypot(dx, dy); // un peu à l'intérieur du bord
+    return { edge: [best[0] - dx * k, best[1] - dy * k], walk: [isl.cx + (best[0] - isl.cx) * 0.8, isl.cy + (best[1] - isl.cy) * 0.8] };
   }
   const bridges = BRIDGES.map((b) => {
-    const A = byId[b.a], B = byId[b.b], la = landing(A, B.x, B.y), lb = landing(B, A.x, A.y);
-    return { ...b, A, B, p0: la.edge, p1: lb.edge, w0: la.walk, w1: lb.walk, L: Math.hypot(lb.edge[0] - la.edge[0], lb.edge[1] - la.edge[1]) };
+    const A = byId[b.a], B = byId[b.b], la = rim(A, B.cx, B.cy), lb = rim(B, A.cx, A.cy);
+    const L = Math.hypot(lb.edge[0] - la.edge[0], lb.edge[1] - la.edge[1]);
+    return { ...b, A, B, p0: la.edge, p1: lb.edge, w0: la.walk, w1: lb.walk, L, back: A.y < B.y || (A.y === B.y && A.x < B.x) ? A.id : B.id };
   });
-  // vecteur perpendiculaire au pont, dans le plan du sol (projection 2:1)
-  function perp(dx, dy) {
-    const a = dy + dx / 2, b = dy - dx / 2, L = Math.hypot(a, b) || 1, pa = -b / L, pb = a / L;
-    return [pa - pb, (pa + pb) / 2];
-  }
+  const sagAt = (b, u) => Math.sin(u * Math.PI) * Math.min(18, b.L * 0.05);
 
-  // ======================= Calque fixe : bases, ponts, chantiers =======================
-  const minX = -1000, minY = -660, maxX = 1000, maxY = 820;
+  // ======================= Calque fixe : îles, ponts, chantiers =======================
+  const minX = -920, minY = -820, maxX = 920, maxY = 800;
   const stat = document.createElement('canvas'); stat.width = maxX - minX; stat.height = maxY - minY;
   const sg = stat.getContext('2d');
-  function rect(g, x, y, w, h, c) { g.fillStyle = c; g.fillRect(Math.round(x - minX), Math.round(y - minY), w, h); }
-  // matière de chaque île pour sa moitié du grand pont : [clair, moyen, sombre, accent]
-  const MAT = {
-    olympe: ['#f4efe4', '#d9d1c0', '#8f8574', '#e2b955'], forge: ['#4a3f46', '#342b33', '#17121a', '#ff7a2a'],
-    gymnase: ['#e2c08c', '#c39a64', '#6e4c30', '#fff0c8'], vigie: ['#6f88a2', '#52687f', '#25303f', '#8ad8ff'],
-    archives: ['#b07c48', '#8a5c34', '#47301e', '#7cc04e'], tresor: ['#efcb6a', '#cc9e42', '#6e4c18', '#fff2a8'],
-    muses: ['#f4bfd6', '#d99abb', '#7c4a6c', '#ffffff'],
-  };
+  const bridgeLights = [];
+  const WOOD = { light: ['#c08a55', '#9a6a3e', '#7a4f2c', '#e2b47c'], dark: ['#8a6040', '#6a4630', '#4a3020', '#b08660'] };
+  // pont de corde et de planches, qui ploie un peu au milieu, avec une lanterne à chaque poteau d'entrée
   function drawBridge(g, br) {
-    const { p0, p1, main } = br, dx = p1[0] - p0[0], dy = p1[1] - p0[1], L = Math.hypot(dx, dy);
-    const [nx, ny] = perp(dx, dy), style = main ? 'grand' : br.style;
-    const half = { grand: 13, corde: 5, bois: 6, racines: 6, pierre: 6, cristal: 6, chaine: 6 }[style];
-    const sagK = { corde: 0.07, chaine: 0.05, racines: 0.03 }[style] || 0;
-    const lift = style === 'pierre' || style === 'cristal' ? 0 : 0;
-    const sag = (u) => Math.sin(u * Math.PI) * Math.min(14, L * sagK) - lift;
-    const at = (u, s, h = 0) => [p0[0] + dx * u + nx * s - minX, p0[1] + dy * u + ny * s + sag(u) - h - minY];
-    const quad = (A, B, C, D, c) => { g.fillStyle = c; g.beginPath(); g.moveTo(...A); g.lineTo(...B); g.lineTo(...C); g.lineTo(...D); g.closePath(); g.fill(); };
-    const line = (pts, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.stroke(); };
-    const rail = (side, h, u0 = 0, u1 = 1) => { const pts = []; for (let k = 0; k <= 24; k++) pts.push(at(u0 + (u1 - u0) * k / 24, half * side, h)); return pts; };
-    const px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
-    const lantern = (u, s, glow = '#ffd27a', pole = '#3a2a20', hgt = 12) => {
-      const [X, Y] = at(u, s); px(X, Y - hgt, 1, hgt, pole); px(X - 2, Y - hgt - 6, 5, 6, pole); px(X - 1, Y - hgt - 5, 3, 4, glow); px(X - 2, Y - hgt - 8, 5, 2, pole);
-    };
-    if (style === 'grand') {
-      const A = MAT[br.a] || MAT.olympe, B = MAT.olympe, M = (u) => (u < 0.5 ? A : B);
-      const N = Math.max(8, Math.round(L / 3));
-      // dessous : arche de pierre (deux piles aux bouts, voûte au milieu)
-      for (let k = 0; k < N; k++) {
-        const u0 = k / N, u1 = (k + 1) / N, um = (u0 + u1) / 2, C = M(um);
-        const depth = 5 + 26 * (1 - Math.sin(um * Math.PI)) ** 2.2; // épais aux piles, fin au milieu
-        const Pa = at(u0, half), Pb = at(u1, half);
-        quad(Pa, Pb, [Pb[0], Pb[1] + depth], [Pa[0], Pa[1] + depth], C[2]);
-        quad([Pa[0], Pa[1] + 2], [Pb[0], Pb[1] + 2], [Pb[0], Pb[1] + depth - 2], [Pa[0], Pa[1] + depth - 2], C[1]);
-        if (k % 3 === 0) quad([Pa[0], Pa[1] + 2], [Pb[0], Pb[1] + 2], [Pb[0], Pb[1] + 3], [Pa[0], Pa[1] + 3], C[2]); // joints
-      }
-      // tablier dallé
-      line(rail(-1, 0), A[2], 2);
-      for (let k = 0; k < N; k++) {
-        const u0 = k / N, u1 = (k + 0.9) / N, C = M(u0), tone = k % 4 === 0 ? C[1] : C[0];
-        quad(at(u0, -half), at(u1, -half), at(u1, 0), at(u0, 0), tone);
-        quad(at(u0, 0), at(u1, 0), at(u1, half), at(u0, half), k % 4 === 2 ? C[1] : C[0]);
-      }
-      // filet doré / lueur au milieu du tablier
-      line(rail(0, 0, 0.5, 1), B[3], 1);
-      line(rail(0, 0, 0, 0.5), A[3], 1);
-      // balustrades : petits balustres et main courante
-      for (const side of [-1, 1]) {
-        const n = Math.round(L / 5);
-        for (let k = 0; k <= n; k++) { const u = k / n, C = M(u), [X, Y] = at(u, half * side); px(X, Y - 6, 2, 6, C[2]); px(X, Y - 6, 1, 5, C[0]); }
-        for (const [u0, u1] of [[0, 0.5], [0.5, 1]]) { const C = M(u0 + 0.01); line(rail(side, 7, u0, u1), C[2], 2); line(rail(side, 8, u0, u1), C[0], 1); }
-      }
-      // piles d'entrée avec lanterne, et blason de la couleur du pôle au milieu
-      for (const u of [0, 1]) for (const s of [-1, 1]) {
-        const C = M(u), [X0, Y0] = at(u, (half + 2) * s), X = Math.round(X0), Y = Math.round(Y0);
-        px(X - 3, Y - 18, 7, 19, C[2]); px(X - 2, Y - 18, 5, 18, C[0]); px(X + 1, Y - 18, 2, 18, C[1]);
-        px(X - 4, Y - 21, 9, 3, C[2]); px(X - 3, Y - 22, 7, 1, C[3]);
-        px(X - 2, Y - 28, 5, 6, '#3a2a20'); px(X - 1, Y - 27, 3, 4, '#ffd27a'); px(X - 2, Y - 30, 5, 2, '#3a2a20');
-      }
-      const col = byId[br.a]?.color || '#d9773b';
-      for (const s of [-1, 1]) {
-        const [X0, Y0] = at(0.5, (half + 1) * s), X = Math.round(X0), Y = Math.round(Y0);
-        px(X, Y - 24, 1, 25, B[2]); px(X + 1, Y - 23, 6, 9, col); px(X + 1, Y - 14, 2, 2, col); px(X + 5, Y - 14, 2, 2, col); px(X + 2, Y - 20, 3, 1, '#ffffff');
-      }
-      return;
+    const W = WOOD[theme === 'dark' ? 'dark' : 'light'];
+    const px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round(x - minX), Math.round(y - minY), w, h); };
+    const [p0, p1] = [br.p0, br.p1], dx = p1[0] - p0[0], dy = p1[1] - p0[1], L = br.L, n = Math.floor(L / 2.2);
+    const nx = -dy / L, ny = dx / L, half = 5.5, sag = (u) => sagAt(br, u);
+    for (let k = 0; k <= n; k++) { const u = k / n; px(p0[0] + dx * u - nx * half, p0[1] + dy * u - ny * half * 0.5 + sag(u) * 0.85 - 8, 1, 1, W[2]); }
+    for (let k = 0; k <= n; k++) {
+      const u = k / n, x = p0[0] + dx * u, y = p0[1] + dy * u + sag(u);
+      const c = k % 3 === 0 ? W[1] : k % 7 === 0 ? W[3] : W[0];
+      for (let s = -half; s <= half; s += 1) px(x + nx * s, y + ny * s * 0.5, 1, 1, c);
+      px(x + nx * half, y + ny * half * 0.5 + 1, 1, 1, W[2]);
+      if (k % 6 === 0) { const yy = y - 8 - sag(u) * 0.15; px(x + nx * half, yy, 1, 8, W[2]); px(x - nx * half, yy, 1, 8, W[2]); }
     }
-    const n = Math.max(4, Math.round(L / 4));
-    if (style === 'corde' || style === 'bois') {
-      const W = style === 'corde' ? ['#b98a58', '#946a3e', '#4e3420', '#d8b07c'] : ['#c8935c', '#a8743f', '#5a3a20', '#e6b87e'];
-      const rh = style === 'corde' ? 8 : 7;
-      line(rail(-1, rh), W[2], 1);
-      for (let k = 0; k < n; k++) {
-        const u0 = k / n, u1 = (k + (style === 'corde' ? 0.62 : 0.85)) / n;
-        quad(at(u0, -half), at(u1, -half), at(u1, half), at(u0, half), k % 3 === 0 ? W[1] : W[0]);
-        quad(at(u0, half), at(u1, half), [at(u1, half)[0], at(u1, half)[1] + 2], [at(u0, half)[0], at(u0, half)[1] + 2], W[2]);
-      }
-      const posts = Math.max(2, Math.round(L / (style === 'corde' ? 9 : 14)));
-      for (let k = 0; k <= posts; k++) for (const sd of [-1, 1]) { const [x, y] = at(k / posts, half * sd); px(x, y - rh, 1, rh, style === 'corde' ? '#d8c09a' : W[2]); }
-      line(rail(1, rh), style === 'corde' ? '#d8c09a' : W[2], 1);
-      if (style === 'bois') { line(rail(1, rh - 1), W[3], 1); lantern(0.5, half + 1, '#ffc870', W[2], 10); }
-      return;
-    }
-    if (style === 'racines') { // pont vivant : racines tressées, feuilles et petites fleurs
-      const R = ['#7a5232', '#5a3a22', '#3a2414', '#9a6a40'];
-      for (let s = -half; s <= half; s += 2) line(Array.from({ length: 25 }, (_, k) => { const u = k / 24; const p = at(u, s + Math.sin(u * 14 + s) * 1.5); return [p[0], p[1] + Math.sin(u * 9 + s * 0.7) * 1]; }), R[(s + 20) % 4 < 2 ? 0 : 1], 2);
-      line(rail(1, 0).map(([x, y]) => [x, y + 2]), R[2], 2);
-      for (let k = 0; k < n * 1.4; k++) { const u = hash(k, br.L) , s = (hash(k, 3) - 0.5) * half * 2.4, [x, y] = at(u, s, 1 + hash(k, 5) * 3); px(x, y, 2, 2, hash(k, 9) > 0.8 ? '#f6a8d0' : hash(k, 7) > 0.5 ? '#6cb04a' : '#4a8a36'); }
-      // racines qui pendent
-      for (let k = 0; k < 7; k++) { const u = (k + 0.5) / 7, [x, y] = at(u, half); const len = 6 + hash(k, 2) * 12; for (let j = 0; j < len; j++) px(x + Math.sin(j * 0.5 + k) * 1.2, y + 2 + j, 1, 1, R[2]); }
-      return;
-    }
-    if (style === 'pierre') { // pas japonais : dalles de grès qui flottent
-      const m = Math.max(4, Math.round(L / 11));
-      for (let k = 0; k < m; k++) {
-        const u = (k + 0.5) / m, bob = Math.sin(k * 1.7) * 1.5, s0 = -half * 0.9, s1 = half * 0.9, du = 0.32 / m;
-        const A = at(u - du, s0, bob), B = at(u + du, s0, bob), C = at(u + du, s1, bob), D = at(u - du, s1, bob);
-        quad(D, C, [C[0], C[1] + 4], [D[0], D[1] + 4], '#9a7440');
-        quad(A, B, C, D, k % 2 ? '#e8c890' : '#dcb878');
-        px((A[0] + C[0]) / 2, (A[1] + C[1]) / 2, 2, 1, '#fff0c8');
-      }
-      return;
-    }
-    if (style === 'cristal') { // éclats de cristal rose et violet, lumineux
-      const m = Math.max(5, Math.round(L / 9));
-      for (let k = 0; k < m; k++) {
-        const u = (k + 0.5) / m, du = 0.38 / m, A = at(u - du, -half), B = at(u + du, -half), C = at(u + du, half), D = at(u - du, half);
-        const c = k % 2 ? ['#f0a8e0', '#c070c0', '#ffffff'] : ['#b8a0ff', '#7a60d0', '#ffffff'];
-        quad(D, C, [C[0], C[1] + 5], [(D[0] + C[0]) / 2, (D[1] + C[1]) / 2 + 9], c[1]);
-        quad(A, B, C, D, c[0]);
-        px(A[0] + 1, A[1] + 1, 2, 1, c[2]);
-      }
-      line(rail(-1, 9), '#e0b8ff', 1); line(rail(1, 9), '#e0b8ff', 1);
-      for (let k = 0; k <= 4; k++) for (const sd of [-1, 1]) { const [x, y] = at(k / 4, half * sd); px(x, y - 9, 1, 9, '#c8a0f0'); px(x - 1, y - 11, 3, 2, '#ffffff'); }
-      return;
-    }
-    if (style === 'chaine') { // pont de fer : plaques rivetées et chaînes
-      line(rail(-1, 8), '#2a2a30', 1);
-      for (let k = 0; k < n; k++) {
-        const u0 = k / n, u1 = (k + 0.92) / n;
-        quad(at(u0, -half), at(u1, -half), at(u1, half), at(u0, half), k % 2 ? '#5a5a66' : '#4a4a56');
-        const [x, y] = at((u0 + u1) / 2, 0); px(x, y, 1, 1, '#9a9aa8');
-        quad(at(u0, half), at(u1, half), [at(u1, half)[0], at(u1, half)[1] + 2], [at(u0, half)[0], at(u0, half)[1] + 2], '#24242c');
-      }
-      for (const sd of [-1, 1]) { const pts = rail(sd, 8); for (let k = 0; k < pts.length - 1; k++) px(pts[k][0], pts[k][1] + (k % 2), 2, 1, '#8a8a96'); }
-      for (const u of [0, 1]) for (const sd of [-1, 1]) { const [x, y] = at(u, half * sd); px(x - 1, y - 12, 3, 13, '#2a2a30'); px(x - 1, y - 14, 3, 2, '#ff7a2a'); }
+    for (let k = 0; k <= n; k++) { const u = k / n, x = p0[0] + dx * u + nx * half, y = p0[1] + dy * u + ny * half * 0.5 + sag(u) * 0.85 - 8; px(x, y, 1, 1, W[2]); if (k % 2) px(x, y + 1, 1, 1, W[1]); }
+    for (const [x, y] of [p0, p1]) for (const s of [-1, 1]) {
+      const X = x + nx * half * s * 1.4, Y = y + ny * half * s * 0.7;
+      px(X - 1, Y - 16, 3, 17, W[2]); px(X, Y - 16, 1, 16, W[1]);
+      px(X - 2, Y - 20, 5, 4, '#3a2a20'); px(X - 1, Y - 19, 3, 2, '#ffd27a');
+      bridgeLights.push([X, Y - 18, 14, '#ffb347']);
     }
   }
-  // îles dans l'ordre de profondeur ; un pont se dessine dès que ses deux îles sont posées
+  // îles de l'arrière vers l'avant ; chaque pont juste après l'île du fond de sa paire, avant celle de devant
   function buildStatic() {
-    sg.clearRect(0, 0, stat.width, stat.height); sg.imageSmoothingEnabled = false;
-    for (const gh of GHOSTS) { // pointillés vers les places libres
-      const from = byId[gh.from], im = IMG[gh.img];
-      for (let k = 2; k < 18; k += 2) { const u = k / 20; rect(sg, from.x + (gh.at[0] - from.x) * u, from.y + (gh.at[1] - from.y) * u, 3, 1, theme === 'dark' ? '#8a82a8' : '#ffffff'); }
-      if (im) { sg.globalAlpha = 0.9; sg.drawImage(im, gh.at[0] - 64 - minX, gh.at[1] - 70 - minY); sg.globalAlpha = 1; }
+    sg.clearRect(0, 0, stat.width, stat.height); sg.imageSmoothingEnabled = false; bridgeLights.length = 0;
+    for (const gh of ghosts) { // pointillés vers les places libres
+      const q = byId[gh.from];
+      for (let k = 4; k < 26; k += 2) { const u = k / 30; sg.fillStyle = theme === 'dark' ? '#8a82a8' : '#ffffff'; sg.fillRect(Math.round(q.cx + (gh.x - q.cx) * u - minX), Math.round(q.cy + (gh.y - q.cy) * u - minY), 2, 1); }
     }
-    const done = new Set(), drawn = new Set();
-    for (const isl of islands.slice().sort((a, b) => a.y - b.y)) {
-      const im = IMG['base_' + isl.id];
-      if (im) sg.drawImage(im, Math.round(isl.x - isl.B.c[0] - minX), Math.round(isl.y - isl.B.c[1] - minY));
-      drawn.add(isl.id);
-      for (const br of bridges) if (!done.has(br) && drawn.has(br.a) && drawn.has(br.b)) { drawBridge(sg, br); done.add(br); }
+    const all = [...islands, ...ghosts.map((g) => ({ ...g, ghost: true }))].sort((p, q) => p.y - q.y);
+    for (const it of all) {
+      if (it.ghost) { const im = IMG[it.img]; if (im) { sg.globalAlpha = 0.92; sg.drawImage(im, Math.round(it.x - 64 - minX), Math.round(it.y - 64 - minY)); sg.globalAlpha = 1; } continue; }
+      const im = IMG['isl_' + it.id];
+      if (im) sg.drawImage(im, it.ox - minX, it.oy - minY);
+      for (const br of bridges) if (br.back === it.id) drawBridge(sg, br);
     }
   }
 
   // ======================= Eau et lave animées (8 images précalculées) =======================
   const ANIM = {};
-  function animFrames(key, kind, only = false, keep = null) {
-    const im = IMG[key]; if (!im) return;
+  function animFrames(isl, keep) {
+    const im = IMG['isl_' + isl.id]; if (!im) return;
     const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
     const g = c.getContext('2d'); g.drawImage(im, 0, 0);
-    const base = g.getImageData(0, 0, c.width, c.height), d = base.data, mask = [];
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i + 3] < 50) continue;
-      if (keep && !keep(i)) continue;
-      const r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), s = mx ? (mx - mn) / mx : 0;
-      let h = 0; if (mx !== mn) { h = mx === r ? ((gg - b) / (mx - mn)) % 6 : mx === gg ? (b - r) / (mx - mn) + 2 : (r - gg) / (mx - mn) + 4; h = (h * 60 + 360) % 360; }
-      if (kind === 'eau' && h > 175 && h < 225 && s > 0.15 && mx > 0.55) mask.push(i);
-      if (kind === 'lave' && (h < 48 || h > 345) && s > 0.55 && mx > 0.75) mask.push(i);
-    }
+    const d = g.getImageData(0, 0, c.width, c.height).data, mask = [];
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] >= 50 && keep(i, c.width) && liquid(d[i], d[i + 1], d[i + 2]) === isl.anim) mask.push(i);
     const frames = [];
     for (let f = 0; f < 8; f++) {
-      const out = new ImageData(only ? new Uint8ClampedArray(d.length) : new Uint8ClampedArray(d), c.width, c.height), o = out.data;
+      const out = new ImageData(c.width, c.height), o = out.data;
       for (const i of mask) {
-        const p = i / 4, x = p % c.width, y = Math.floor(p / c.width);
-        const w = Math.sin((f / 8) * Math.PI * 2 + x * 0.45 - y * 0.9);
-        if (only) o[i + 3] = 255;
-        if (kind === 'eau') {
-          const k = 1 + w * 0.1, sp = hash(x * 3 + f, y) > 0.985;
-          o[i] = sp ? 255 : d[i] * k; o[i + 1] = sp ? 255 : d[i + 1] * k; o[i + 2] = sp ? 255 : Math.min(255, d[i + 2] * k + 6);
-        } else {
-          const k = 1 + w * 0.16, bub = hash(x + f * 7, y * 3) > 0.988;
-          o[i] = Math.min(255, d[i] * k + (bub ? 40 : 0)); o[i + 1] = Math.min(255, d[i + 1] * k + (bub ? 70 : 0)); o[i + 2] = d[i + 2] * (bub ? 1.5 : 1);
-        }
+        const p = i / 4, x = p % c.width, y = Math.floor(p / c.width), w = Math.sin((f / 8) * Math.PI * 2 + x * 0.45 - y * 0.9);
+        o[i + 3] = 255;
+        if (isl.anim === 'eau') { const k = 1 + w * 0.1, sp = hash(x * 3 + f, y) > 0.985; o[i] = sp ? 255 : d[i] * k; o[i + 1] = sp ? 255 : d[i + 1] * k; o[i + 2] = sp ? 255 : Math.min(255, d[i + 2] * k + 6); }
+        else { const k = 1 + w * 0.16, bub = hash(x + f * 7, y * 3) > 0.988; o[i] = Math.min(255, d[i] * k + (bub ? 40 : 0)); o[i + 1] = Math.min(255, d[i + 1] * k + (bub ? 70 : 0)); o[i + 2] = d[i + 2] * (bub ? 1.5 : 1); }
       }
       const fc = document.createElement('canvas'); fc.width = c.width; fc.height = c.height; fc.getContext('2d').putImageData(out, 0, 0); frames.push(fc);
     }
-    ANIM[key] = frames;
+    ANIM[isl.id] = frames;
   }
-  // eau et lave des bases : seulement les pixels encore visibles (pas sous un pont ni derrière une autre île)
-  function baseAnims() {
+  // seulement les pixels encore visibles (pas sous un pont ni derrière une autre île)
+  function islandAnims() {
     const sd = sg.getImageData(0, 0, stat.width, stat.height).data;
     for (const isl of islands) {
-      if (!isl.B.anim || !IMG['base_' + isl.id]) continue;
-      const im = IMG['base_' + isl.id], X0 = Math.round(isl.x - isl.B.c[0] - minX), Y0 = Math.round(isl.y - isl.B.c[1] - minY);
+      const im = IMG['isl_' + isl.id]; if (!isl.anim || !im) continue;
       const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
-      const bd = g.getImageData(0, 0, c.width, c.height).data;
-      const keep = (i) => { const p = i / 4, x = p % c.width + X0, y = Math.floor(p / c.width) + Y0; if (x < 0 || y < 0 || x >= stat.width || y >= stat.height) return false; const j = (y * stat.width + x) * 4; return sd[j] === bd[i] && sd[j + 1] === bd[i + 1] && sd[j + 2] === bd[i + 2]; };
-      animFrames('base_' + isl.id, isl.B.anim, true, keep);
-      isl.animAt = [X0 + minX, Y0 + minY];
+      const bd = g.getImageData(0, 0, c.width, c.height).data, X0 = isl.ox - minX, Y0 = isl.oy - minY;
+      animFrames(isl, (i, w) => { const p = i / 4, x = p % w + X0, y = Math.floor(p / w) + Y0; if (x < 0 || y < 0 || x >= stat.width || y >= stat.height) return false; const j = (y * stat.width + x) * 4; return sd[j] === bd[i] && sd[j + 1] === bd[i + 1] && sd[j + 2] === bd[i + 2]; });
     }
   }
 
   // ======================= Caméra =======================
-  const WB = { x0: -830, y0: -590, x1: 830, y1: 640 }; // ce que la vue entière montre
-  const cam = { x: 0, y: 40, z: 1 }, vel = { x: 0, y: 0 };
+  const WB = { x0: -840, y0: -740, x1: 840, y1: 700 }; // ce que la vue entière montre
+  const CAM0 = { x: 0, y: (WB.y0 + WB.y1) / 2 };
+  const cam = { x: CAM0.x, y: CAM0.y, z: 1 }, vel = { x: 0, y: 0 };
   let zFit = 1;
   const view = () => {
     const phone = VW() < 760, r = phone ? 0 : INS.right;
@@ -536,66 +455,84 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
   }
 
   // ======================= Agents =======================
+  // Ceux qui travaillent vont à leur bureau (dessiné dans l'île) et y restent ; les autres se promènent au
+  // hasard partout sur leur île, s'arrêtent, regardent autour, et passent parfois un pont pour aller voir ailleurs.
   const STC = { travail: '#2fbf71', attente: '#f0a020', repos: '#9aa3ad', bientot: '#9aa3ad' };
-  const desks = objects.filter((o) => o.desk);
-  const actors = actorsIn.map((a, k) => {
-    const isl = byId[a.pole] || byId.olympe;
-    const desk = desks.find((d) => d.desk === a.id) || desks.find((d) => d.isl === isl.id && !d.taken);
-    if (desk) desk.taken = true;
-    const seat = desk ? [desk.x + desk.w * 0.22, desk.y - desk.gc + desk.h * 0.06 + 6] : P(isl, 0.3, 0.3);
-    const startCell = a.st === 'travail' || a.soon ? null : randomFree(isl);
-    const pos = startCell ? center(isl, ...startCell) : seat;
-    return { a, home: isl.id, seat, x: pos[0], y: pos[1], path: null, wait: hash(k) * 3, dir: 'se', flip: false, moving: false, atDesk: !startCell, bridge: null, box: null };
-  });
-  function setDir(o, dx, dy) { o.dir = dy >= 0 ? 'se' : 'ne'; o.flip = dx < 0; }
+  const SPEED = 19;
+  let actors = [];
+  const homeOf = (a) => (byId[a.pole] ? a.pole : 'olympe');
+  function initActors() {
+    const count = {};
+    actors = agents.map((a0, k) => {
+      const a = { ...a0 }, isl = byId[homeOf(a)], idx = (count[isl.id] = (count[isl.id] ?? -1) + 1);
+      const spot = isl.work[idx % isl.work.length], seat = isl.W(spot);
+      if (idx >= isl.work.length) { const c = randomFree(isl, seat, 30); if (c) seat.splice(0, 2, ...center(isl, ...c)); }
+      const sitting = a.st === 'travail' || a.st === 'attente' || a.soon;
+      const startCell = sitting ? null : randomFree(isl);
+      const pos = startCell ? center(isl, ...startCell) : seat;
+      return { a, home: isl.id, seat, x: pos[0], y: pos[1], k: isl.s, path: null, wait: 1 + hash(k) * 4, dir: 'se', flip: hash(k, 2) > 0.5, moving: false, atDesk: !startCell, bridge: null, box: null, look: 0 };
+    });
+  }
+  function setDir(o, dx, dy) { o.dir = dy >= 0 ? 'se' : 'ne'; if (Math.abs(dx) > 0.01) o.flip = dx < 0; }
   function step(dt) {
     for (const o of actors) {
       const a = o.a, isl = byId[o.home];
       if (a.soon) { o.moving = false; continue; }
-      if (o.bridge) { // traversée d'un pont
-        const b = o.bridge; b.u += (dt * 22) / b.L; o.moving = true;
-        const x = b.from[0] + (b.to[0] - b.from[0]) * Math.min(1, b.u), y = b.from[1] + (b.to[1] - b.from[1]) * Math.min(1, b.u);
-        setDir(o, b.to[0] - b.from[0], b.to[1] - b.from[1]); o.x = x; o.y = y;
-        if (b.u >= 1) { o.bridge = null; o.home = b.dest; o.path = null; o.wait = 0.5; }
+      if (o.bridge) { // traversée d'un pont : on suit les planches (et leur creux)
+        const b = o.bridge; b.u += (dt * SPEED * o.k) / b.L; o.moving = true;
+        const u = Math.min(1, b.u), dir = b.rev ? 1 - u : u;
+        o.x = b.from[0] + (b.to[0] - b.from[0]) * u; o.y = b.from[1] + (b.to[1] - b.from[1]) * u + sagAt(b.br, dir);
+        o.k = b.k0 + (b.k1 - b.k0) * u;
+        setDir(o, b.to[0] - b.from[0], b.to[1] - b.from[1]);
+        if (b.u >= 1) { o.bridge = null; o.home = b.dest; o.k = byId[b.dest].s; const d = byId[b.dest], c = nearestFree(d, ...b.after); o.path = c ? [center(d, ...c)] : null; o.goal = 'stroll'; }
         continue;
       }
       const working = a.st === 'travail' || a.st === 'attente';
-      if (working && o.home === (byId[a.pole] ? a.pole : 'olympe') && o.atDesk) { o.moving = false; continue; }
+      if (working && o.home === homeOf(a) && o.atDesk) { o.moving = false; continue; }
       if (!o.path || !o.path.length) {
-        if (o.wait > 0 && !working) { o.wait -= dt; o.moving = false; continue; }
+        if (o.wait > 0 && !working) { // pause : de temps en temps il se retourne
+          o.wait -= dt; o.moving = false; o.look -= dt;
+          if (o.look <= 0) { o.look = 1.2 + Math.random() * 2.5; if (Math.random() < 0.5) o.flip = !o.flip; if (Math.random() < 0.3) o.dir = o.dir === 'se' ? 'ne' : 'se'; }
+          continue;
+        }
         if (working) {
-          const target = o.home === (byId[a.pole] ? a.pole : 'olympe') ? 'desk' : 'home';
-          if (target === 'desk') { const p = route(isl, [o.x, o.y], nearestFree(isl, o.seat[0], o.seat[1])); o.path = p ? [...p, o.seat] : [o.seat]; o.goal = 'desk'; }
-          else planCrossing(o, a.pole);
-        } else if (a.courier && Math.random() < 0.4) planCrossing(o);
-        else { o.path = route(isl, [o.x, o.y], randomFree(isl)); o.goal = 'stroll'; if (!o.path) { o.wait = 1; continue; } }
-        if (!o.path || !o.path.length) { o.wait = 1; continue; }
+          if (o.home === homeOf(a)) { const p = route(isl, [o.x, o.y], nearestFree(isl, o.seat[0], o.seat[1])); o.path = p ? [...p, o.seat] : [o.seat]; o.goal = 'desk'; }
+          else planCrossing(o, homeOf(a));
+        } else if ((a.courier && Math.random() < 0.45) || Math.random() < (o.home === homeOf(a) ? 0.1 : 0.35)) planCrossing(o, o.home === homeOf(a) ? null : homeOf(a));
+        else {
+          // la plupart du temps un endroit pas trop loin, parfois l'autre bout de l'île
+          const far = Math.random() < 0.3, c = far ? randomFree(isl) : randomFree(isl, [o.x, o.y], 70 * isl.s);
+          o.path = route(isl, [o.x, o.y], c); o.goal = 'stroll';
+        }
+        if (!o.path || !o.path.length) { o.path = null; o.wait = 0.8 + Math.random(); continue; }
       }
-      const tg = o.path[0], dx = tg[0] - o.x, dy = tg[1] - o.y, d = Math.hypot(dx, dy), v = 20;
-      if (d < 1) {
+      const tg = o.path[0], dx = tg[0] - o.x, dy = tg[1] - o.y, d = Math.hypot(dx, dy), v = SPEED * o.k;
+      if (d < 0.8) {
         o.path.shift();
         if (!o.path.length) {
           o.moving = false;
-          if (o.goal === 'desk') o.atDesk = true;
+          if (o.goal === 'desk') { o.atDesk = true; o.x = o.seat[0]; o.y = o.seat[1]; }
           else if (o.goal === 'bridge') { o.bridge = o.next; o.next = null; }
-          else o.wait = 2 + Math.random() * 5;
+          else { o.wait = 1.5 + Math.random() * 5; o.look = 0.8 + Math.random(); }
         }
         continue;
       }
-      o.atDesk = false; o.x += (dx / d) * v * dt; o.y += (dy / d) * v * dt; o.moving = true; setDir(o, dx, dy);
+      const m = Math.min(d, v * dt);
+      o.atDesk = false; o.x += (dx / d) * m; o.y += (dy / d) * m; o.moving = true; setDir(o, dx, dy);
     }
   }
-  // marcher jusqu'au pont, le traverser, et continuer sur l'autre île
+  // marcher jusqu'au pont, le traverser, et continuer sur l'autre île (vers dest, en passant par Olympe)
   function planCrossing(o, dest) {
     const here = o.home, opts = bridges.filter((b) => b.a === here || b.b === here);
     let br;
-    if (dest) br = opts.find((b) => b.a === dest || b.b === dest) || opts.find((b) => b.main);
+    if (dest) br = opts.find((b) => b.a === dest || b.b === dest) || opts.find((b) => b.a === 'olympe' || b.b === 'olympe');
     else br = opts[Math.floor(Math.random() * opts.length)];
     if (!br) return;
     const fromA = br.a === here, isl = byId[here], end = fromA ? br.w0 : br.w1, edge = fromA ? br.p0 : br.p1, far = fromA ? br.p1 : br.p0, farWalk = fromA ? br.w1 : br.w0;
     const p = route(isl, [o.x, o.y], nearestFree(isl, end[0], end[1])); if (!p) return;
-    o.path = [...p, end, edge]; o.goal = 'bridge';
-    o.next = { from: edge, to: far, u: 0, L: Math.hypot(far[0] - edge[0], far[1] - edge[1]), dest: fromA ? br.b : br.a, after: farWalk };
+    const destId = fromA ? br.b : br.a;
+    o.path = [...p, edge]; o.goal = 'bridge';
+    o.next = { br, rev: !fromA, from: edge, to: far, u: 0, L: Math.hypot(far[0] - edge[0], far[1] - edge[1]), dest: destId, after: farWalk, k0: isl.s, k1: byId[destId].s };
   }
 
   // ======================= Rendu =======================
@@ -604,95 +541,86 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
   function frameKey(o) { const m = sprites.agents[o.a.sprite] || {}; if (o.moving) return o.dir === 'se' ? 'walk_se' : 'walk_ne'; return m.idle ? 'idle' : 'south'; }
   function drawActor(o, t) {
     const a = o.a, key = o.atDesk && !o.moving ? 'walk_ne' : frameKey(o), m = (sprites.agents[a.sprite] || {})[key], im = IMG[`${a.sprite}_${key}`];
-    const fx = Math.round(o.x), fy = Math.round(o.y);
-    ctx.globalAlpha = a.soon ? 0.25 : 0.4; ctx.fillStyle = a.soon ? '#000' : STC[a.st]; ctx.beginPath(); ctx.ellipse(fx, fy, 8, 3, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+    const fx = Math.round(o.x), fy = Math.round(o.y), k = o.k;
+    ctx.globalAlpha = a.soon ? 0.25 : 0.4; ctx.fillStyle = a.soon ? '#000' : STC[a.st]; ctx.beginPath(); ctx.ellipse(fx, fy, 8 * k, 3 * k, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
     if (!im || !m) return;
     const fr = o.atDesk && !o.moving ? 0 : Math.floor(t * (key === 'idle' ? 6 : 10) + hash(a.id.length)) % m.n;
     const bob = o.atDesk && !o.moving && Math.floor(t * 2) % 2 ? 1 : 0;
     ctx.globalAlpha = a.soon ? 0.5 : 1;
     const flip = o.atDesk && !o.moving ? true : o.flip;
-    if (flip) { ctx.save(); ctx.translate(fx * 2, 0); ctx.scale(-1, 1); }
-    ctx.drawImage(im, fr * m.fw, 0, m.fw, m.fh, fx - m.ax, fy - m.ay + bob, m.fw, m.fh);
-    if (flip) ctx.restore();
+    ctx.save(); ctx.translate(fx, fy + bob); ctx.scale(flip ? -k : k, k);
+    ctx.drawImage(im, fr * m.fw, 0, m.fw, m.fh, -m.ax, -m.ay, m.fw, m.fh);
+    ctx.restore();
     ctx.globalAlpha = 1;
-    o.box = [fx - 12, fy - m.h, 24, m.h + 3];
-    const top = fy - m.h - 4;
-    if (hoverId === a.id) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.ellipse(fx, fy, 11, 4.5, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1; }
-    if (a.st === 'travail' && o.atDesk) { // bulle « au travail »
+    const h = m.h * k;
+    o.box = [fx - 12 * k, fy - h, 24 * k, h + 3];
+    const top = fy - h - 4;
+    if (hoverId === a.id) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.ellipse(fx, fy, 11 * k, 4.5 * k, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1; }
+    if (a.st === 'travail' && o.atDesk) later.push(() => { // bulle « au travail » (toujours visible)
       const bx = fx + 5, by = top - 9; ctx.fillStyle = '#ffffff'; ctx.fillRect(bx, by, 15, 9); ctx.fillRect(bx + 2, by + 9, 3, 1); ctx.fillRect(bx + 2, by + 10, 1, 1);
-      for (let k = 0; k < 3; k++) { ctx.fillStyle = a.color; ctx.fillRect(bx + 3 + k * 4, by + 3 + (Math.floor(t * 4) % 3 === k ? -1 : 0), 2, 2); }
-    }
+      for (let j = 0; j < 3; j++) { ctx.fillStyle = a.color; ctx.fillRect(bx + 3 + j * 4, by + 3 + (Math.floor(t * 4) % 3 === j ? -1 : 0), 2, 2); }
+    });
     if (a.need) later.push(() => { const p = Math.sin(t * 5) > 0; ctx.fillStyle = '#ffffff'; ctx.fillRect(fx - 5, top - 12, 11, 11); ctx.fillStyle = p ? '#ff4d6a' : '#d6455d'; ctx.fillRect(fx - 4, top - 11, 9, 9); ctx.fillStyle = '#fff'; ctx.fillRect(fx, top - 10, 1, 4); ctx.fillRect(fx, top - 5, 1, 1); });
     if (a.soon && Math.floor(t * 0.8 + o.x) % 3 === 0) { ctx.fillStyle = '#c9c3e0'; ctx.fillRect(fx + 6, top - 2, 4, 1); ctx.fillRect(fx + 8, top - 6, 3, 1); }
   }
   let later = [];
-  function drawFall(f, t) {
-    const n = f.len, w = f.kind === 'lave' ? 7 : 8;
-    const C = f.kind === 'lave' ? ['#ffe08a', '#ffb347', '#ff7a2a', '#e8452a'] : f.kind === 'arc' ? null : ['#ffffff', '#d8f2ff', '#9ad8f6', '#5ab0e6'];
-    const ARC = ['#ff5a5a', '#ffa64a', '#ffe14a', '#5ad86a', '#4ab0ff', '#8a6aff'];
-    for (let j = 0; j < n; j++) {
-      const fade = j > n * 0.6 ? 1 - (j - n * 0.6) / (n * 0.4) : 1, spread = j * 0.04;
-      for (let i = -Math.floor(w / 2 + spread); i <= Math.floor(w / 2 + spread); i++) {
-        if (!dith(i + 64, j, fade)) continue;
-        const band = Math.floor((j - t * (f.kind === 'lave' ? 18 : 46) + Math.abs(i) * 3) / 5) & 3;
-        ctx.fillStyle = C ? C[Math.abs(i) > w / 2 - 1 ? 3 : band] : ARC[Math.floor((i + w / 2 + spread) / ((w + spread * 2) / 6)) % 6];
-        if (!C && band === 0) ctx.fillStyle = '#ffffff';
-        ctx.fillRect(Math.round(f.x + i), Math.round(f.y + j), 1, 1);
-      }
+  // fumée et étincelles de la forge, étincelles dorées sur Olympe
+  const FX = [{ isl: 'forge', p: [330, 158], kind: 'smoke' }, { isl: 'forge', p: [330, 173], kind: 'sparks' }, { isl: 'olympe', p: [300, 238], kind: 'sparks' }];
+  function drawFx(t) {
+    for (const f of FX) {
+      const isl = byId[f.isl]; if (!isl) continue; const [x, y] = isl.W(f.p);
+      if (f.kind === 'smoke') for (let k = 0; k < 7; k++) { const u = (t * 0.25 + k / 7) % 1; ctx.globalAlpha = (1 - u) * 0.45; ctx.fillStyle = theme === 'dark' ? '#6a6a80' : '#d8d4dc'; const r = Math.round(2 + u * 6); ctx.fillRect(Math.round(x + Math.sin(u * 5 + k) * 4 + u * 10 - r / 2), Math.round(y - u * 55 - r / 2), r, r); }
+      else for (let k = 0; k < 6; k++) { const u = (t * 0.7 + k / 6) % 1; ctx.globalAlpha = 1 - u; ctx.fillStyle = f.isl === 'forge' ? (k % 2 ? '#ffb347' : '#ffe08a') : '#fff2b0'; ctx.fillRect(Math.round(x + Math.sin(k * 2.3 + t) * 8 * u), Math.round(y - u * 26), 1, 1); }
     }
-    // écume ou vapeur en bas
-    ctx.globalAlpha = 0.5; ctx.fillStyle = f.kind === 'lave' ? '#ffb38a' : '#ffffff';
-    for (let k = 0; k < 6; k++) { const a = t * 1.5 + k; ctx.fillRect(Math.round(f.x + Math.sin(a * 1.7) * 8), Math.round(f.y + n * 0.85 - ((a * 6) % 18)), 2, 2); }
     ctx.globalAlpha = 1;
-    if (f.kind === 'lave') lights.push([f.x, f.y + 30, 40, '#ff6a20']);
   }
-  let lights = [];
+  const islandLights = islands.flatMap((isl) => isl.lights.map(([x, y, r]) => { const [X, Y] = isl.W([x, y]); return [X, Y, r * isl.s, isl.id === 'forge' ? '#ff8a2a' : '#ffc870']; }));
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000), t = now / 1000; last = now;
     if (tween) tween(now);
     else if (!drag && (Math.abs(vel.x) > 0.01 || Math.abs(vel.y) > 0.01)) { cam.x -= vel.x * dt * 60; cam.y -= vel.y * dt * 60; vel.x *= 0.9; vel.y *= 0.9; clampCam(); }
-    if (preview) { cam.x = Math.sin(t * 0.05) * 90; cam.y = 60 + Math.sin(t * 0.07) * 40; }
+    if (preview) { cam.x = Math.sin(t * 0.05) * 90; cam.y = CAM0.y + Math.sin(t * 0.07) * 40; }
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     drawBackground(t);
     const v = view(), s = cam.z * dpr;
     ctx.setTransform(s, 0, 0, s, (v.cx - cam.x * cam.z) * dpr, (v.cy - cam.y * cam.z) * dpr);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(stat, minX, minY);
-    for (const isl of islands) if (isl.animAt && ANIM['base_' + isl.id]) ctx.drawImage(ANIM['base_' + isl.id][Math.floor(t * 5) % 8], isl.animAt[0], isl.animAt[1]);
-    lights = []; later = [];
-    for (const f of FALLS) drawFall(f, t);
+    for (const isl of islands) if (ANIM[isl.id]) ctx.drawImage(ANIM[isl.id][Math.floor(t * 5) % 8], isl.ox, isl.oy);
+    later = [];
     step(dt);
-    // objets et agents triés par profondeur
-    const list = objects.map((o) => [o.y - o.gc, 0, o]).concat(actors.map((o) => [o.y, 1, o]));
+    // structures et agents triés par la ligne où ils touchent le sol : devant ou derrière, comme dans un jeu
+    const list = occluders.filter((o) => o.c).map((o) => [o.base, 0, o]).concat(actors.map((o) => [o.y, 1, o]));
     list.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
-    for (const [, kind, o] of list) {
-      if (kind) { drawActor(o, t); continue; }
-      const fr = o.anim && ANIM[o.img] ? ANIM[o.img][Math.floor(t * 6) % 8] : IMG[o.img]; if (!fr) continue;
-      const X = Math.round(o.x - o.w / 2), Y = Math.round(o.y - o.h);
-      if (o.flip) { ctx.save(); ctx.translate(Math.round(o.x) * 2, 0); ctx.scale(-1, 1); ctx.drawImage(fr, X, Y); ctx.restore(); } else ctx.drawImage(fr, X, Y);
-      for (const [lx, ly, r, c] of LIGHTS[o.img] || []) lights.push([X + lx * o.w, Y + ly * o.h, r, c]);
-    }
-    for (const b of bridges) if (b.main) for (const [x, y] of [b.p0, b.p1]) { const [nx, ny] = perp(b.p1[0] - b.p0[0], b.p1[1] - b.p0[1]); for (const sd of [-1, 1]) lights.push([x + nx * 17 * sd, y + ny * 17 * sd - 27, 16, '#ffc870']); }
+    for (const [, kind, o] of list) kind ? drawActor(o, t) : ctx.drawImage(o.c, o.x0, o.y0);
+    drawFx(t);
     // nuit : tout s'assombrit, puis les lumières se rallument
     if (theme === 'dark') {
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = '#7c7ec8'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.restore();
       ctx.globalCompositeOperation = 'lighter';
-      for (const [x, y, r, c] of lights) { const fl = 0.85 + 0.15 * Math.sin(t * 7 + x); const gr = ctx.createRadialGradient(x, y, 0, x, y, r * fl); gr.addColorStop(0, c + '88'); gr.addColorStop(0.4, c + '33'); gr.addColorStop(1, c + '00'); ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2); }
+      for (const [x, y, r, c] of [...islandLights, ...bridgeLights]) { const fl = 0.85 + 0.15 * Math.sin(t * 7 + x); const gr = ctx.createRadialGradient(x, y, 0, x, y, r * fl); gr.addColorStop(0, c + '88'); gr.addColorStop(0.4, c + '33'); gr.addColorStop(1, c + '00'); ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2); }
       ctx.globalCompositeOperation = 'source-over';
     }
     later.forEach((f) => f());
-    if (DEBUG) for (const isl of islands) { // contrôle : losange du plateau et emprises des objets
-      const dia = (u0, v0, d, c) => { ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.beginPath(); [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], k) => { const p = P(isl, u0 + a * d, v0 + b * d); k ? ctx.lineTo(...p) : ctx.moveTo(...p); }); ctx.closePath(); ctx.stroke(); };
-      dia(0, 0, 1, '#ff0000'); dia(0, 0, RIM, '#00ffff');
-      for (const f of isl.foot) dia(f.u, f.v, f.d, f.solid ? '#ffff00' : '#00ff00');
-    }
-    // îlots qui passent devant, très flous (profondeur)
+    if (DEBUG) drawDebug();
     if (!preview) placeLabels(v);
     if (alive) raf = requestAnimationFrame(frame);
   }
+  // contrôle (?debug=1) : plateau en cyan, cases de marche en vert, structures (jaune = bâtiment), pieds en rouge
+  function drawDebug() {
+    const poly = (P, c) => { ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.beginPath(); P.forEach((p, k) => (k ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.closePath(); ctx.stroke(); };
+    for (const isl of islands) {
+      const g = isl.grid; ctx.fillStyle = 'rgba(0,255,90,.35)';
+      if (g) for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) if (g.ok[r * g.cols + c]) ctx.fillRect(g.x0 + c * CELL + 1, g.y0 + r * CELL + 1, CELL - 2, CELL - 2);
+      poly(isl.poly, '#00ffff');
+      for (const [fx, fy, rx, ry] of isl.foot) { const [X, Y] = isl.W([fx, fy]); ctx.strokeStyle = '#ff3030'; ctx.beginPath(); ctx.ellipse(X, Y, rx * isl.s, ry * isl.s, 0, 0, Math.PI * 2); ctx.stroke(); }
+      for (const [x, y] of isl.work) { const [X, Y] = isl.W([x, y]); ctx.fillStyle = '#ff00ff'; ctx.fillRect(X - 2, Y - 2, 4, 4); }
+    }
+    for (const o of occluders) { poly(o.P, o.solid ? '#ffd000' : '#ff8a00'); ctx.fillStyle = o.solid ? '#ffd000' : '#ff8a00'; const xs = o.P.map((p) => p[0]); ctx.fillRect(Math.min(...xs), o.base, Math.max(...xs) - Math.min(...xs), 1); }
+  }
   function placeLabels(v) {
     if (!labels) return;
-    for (const isl of [...islands, ...GHOSTS.map((g) => ({ ...g, ghost: true, x: g.at[0], y: g.at[1] }))]) {
+    for (const isl of [...islands, ...ghosts.map((g) => ({ ...g, ghost: true }))]) {
       let el = labelEls[isl.id];
       if (!el) {
         el = document.createElement('button'); el.className = 'lbl' + (isl.ghost ? ' ghost' : ''); el.type = 'button';
@@ -705,8 +633,8 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
         }
         labels.appendChild(el); labelEls[isl.id] = el;
       }
-      const ly = isl.ghost ? isl.y + 62 : isl.y + (isl.B ? isl.B.hh + 14 : 60);
-      el.style.transform = `translate(${Math.round((isl.x - cam.x) * cam.z + v.cx)}px, ${Math.round((ly - cam.y) * cam.z + v.cy)}px) translate(-50%, -50%)`;
+      const lx = isl.ghost ? isl.x : isl.cx, ly = isl.ghost ? isl.y + 62 : isl.bottom + 40 * isl.s;
+      el.style.transform = `translate(${Math.round((lx - cam.x) * cam.z + v.cx)}px, ${Math.round((ly - cam.y) * cam.z + v.cy)}px) translate(-50%, -50%)`;
     }
   }
 
@@ -753,17 +681,19 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
   const ro = new ResizeObserver(() => resize()); ro.observe(cv);
   resize();
   const ready = Promise.all(loads).then(() => {
-    for (const o of objects) if (o.anim && !ANIM[o.img]) animFrames(o.img, o.anim === 'lave' ? 'lave' : 'eau');
+    for (const isl of islands) if (IMG['isl_' + isl.id]) buildGrid(isl); else isl.grid = { cols: 0, rows: 0, ok: new Uint8Array(0), x0: 0, y0: 0 };
+    initActors();
     buildStatic();
-    baseAnims();
+    islandAnims();
+    cutOccluders();
     if (alive) raf = requestAnimationFrame(frame);
   });
   const api = {
     ready,
-    setTheme(t) { if (t === theme) return; theme = t; bgDirty = true; if (IMG.base_olympe) buildStatic(); },
-    focus(id) { const i = byId[id]; if (i) flyTo(i.x, i.y + 10, clamp(Math.max(cam.z, zFit * 2), zMin(), zMax())); },
+    setTheme(t) { if (t === theme) return; theme = t; bgDirty = true; if (IMG.isl_olympe) { buildStatic(); cutOccluders(); } },
+    focus(id) { const i = byId[id]; if (i) flyTo(i.cx, i.cy, clamp(Math.max(cam.z, zFit * 2), zMin(), zMax())); },
     focusAgent(id) { const o = actors.find((x) => x.a.id === id); if (o) flyTo(o.x, o.y - 20, clamp(Math.max(cam.z, zFit * 2.6), zMin(), zMax())); },
-    reset() { flyTo(0, 40, zFit); },
+    reset() { flyTo(CAM0.x, CAM0.y, zFit); },
     zoom(d) { const v = view(); tween = null; zoomAt(d > 0 ? 1.35 : 1 / 1.35, v.cx, v.cy); },
     setInsets(i) { Object.assign(INS, i); },
     highlight(id) { hoverId = id; },
