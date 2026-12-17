@@ -1,85 +1,88 @@
 // La carte du QG : où sont les îles, et ce qu'il y a dessus.
-// Chaque île = une base PixelLab (île vide) + des objets posés dessus (bâtiments, bureaux, arbres, décors).
-// Positions des objets en coordonnées du plateau : u vers le bas-droite, v vers le bas-gauche, de -1 à 1
-// (u = v = -1 : coin du fond ; u = v = 1 : coin de devant). Le point donné est le pied de l'objet.
-// Images : /qg/v3 (générées avec PixelLab pour Eterland). Tailles : sizes.json.
+// Chaque île a sa propre base PixelLab (thème du pôle, taille propre) ; on pose ensuite dessus bâtiments, bureaux,
+// arbres et décors. Positions des objets en coordonnées du plateau : u vers le bas-droite, v vers le bas-gauche,
+// de -1 à 1 (u = v = -1 : coin du fond ; u = v = 1 : coin de devant). Le point donné est le pied de l'objet.
+// Le moteur vérifie que chaque objet tient entièrement sur son île (rien ne dépasse dans le vide).
+// Images : /qg/v4 (générées avec PixelLab pour Eterland). Tailles des objets : sizes.json.
 
+// c = centre du plateau dans l'image, hw/hh = demi-largeur/demi-hauteur du losange du plateau.
+// anim = eau ou lave de la base qui ondule.
 export const BASES = {
-  // c = centre du plateau dans l'image, hw/hh = demi-largeur/demi-hauteur du losange du plateau
-  olympe: { src: 'v3/base_olympe.png', w: 576, h: 560, c: [288, 145], hw: 250, hh: 131 },
-  std: { src: 'v3/base_std.png', w: 400, h: 400, c: [200, 125], hw: 200, hh: 100 },
+  olympe: { src: 'v4/iles/olympe.png', w: 624, h: 512, c: [312, 203], hw: 228, hh: 118 },
+  forge: { src: 'v4/iles/forge.png', w: 397, h: 397, c: [198, 146], hw: 179, hh: 90, anim: 'lave' },
+  gymnase: { src: 'v4/iles/gymnase.png', w: 387, h: 387, c: [193, 145], hw: 175, hh: 90 },
+  vigie: { src: 'v4/iles/vigie.png', w: 370, h: 302, c: [185, 123], hw: 164, hh: 82 },
+  archives: { src: 'v4/iles/archives.png', w: 371, h: 371, c: [186, 136], hw: 166, hh: 83, anim: 'eau' },
+  tresor: { src: 'v4/iles/tresor.png', w: 358, h: 358, c: [179, 106], hw: 160, hh: 80, anim: 'eau' },
+  muses: { src: 'v4/iles/muses.png', w: 380, h: 311, c: [189, 130], hw: 168, hh: 84, anim: 'eau' },
 };
 
-// Les six places autour d'Olympe : ses quatre faces (ponts face à face) et ses deux pointes est et ouest.
-const G = 160; // écart entre les plateaux
-const face = (sx, sy) => [sx * (225 + G * 0.886), sy * (115.5 + G * 0.464)];
-export const PLACES = { nw: face(-1, -1), ne: face(1, -1), e: [425 + 1.77 * G, 0], se: face(1, 1), sw: face(-1, 1), w: [-(425 + 1.77 * G), 0] };
+// Les six îles en anneau autour d'Olympe, comme sur une horloge vue en perspective :
+// angle en degrés (0 = à droite, -90 = au fond), rayon en pixels du monde, dy = l'île flotte plus haut ou plus bas.
+const RX = 610, RY = 410;
+function place(deg, k = 1, dy = 0) {
+  const a = (deg * Math.PI) / 180;
+  return [Math.round(Math.cos(a) * RX * k), Math.round(Math.sin(a) * RY * k + dy)];
+}
 
 // o: [image, u, v, options] ; options : r = rayon de la zone où l'on ne marche pas (0 = on passe à travers),
-// mirror (île) = base retournée pour varier ; desk = bureau de cet agent (il s'y tient quand il travaille), flip = image retournée, anim = eau | lave
+// desk = bureau de cet agent (il s'y tient quand il travaille), flip = image retournée, anim = eau | lave.
+// no = zones de la base où l'on ne marche pas (eau, lave, volcan) : [u, v, rayon] en unités du plateau.
 export const ISLANDS = [
-  { id: 'olympe', base: 'olympe', at: [0, 0], o: [
-    ['bat_olympe', -0.5, -0.5, { r: 96 }],
-    ['chouette', 0.42, -0.72, { r: 40 }],
-    ['banniere', -0.92, -0.42, { r: 6 }], ['banniere', -0.42, -0.92, { r: 6 }],
-    ['brasero', -0.12, -0.32, { r: 10 }], ['brasero', -0.32, -0.12, { r: 10 }],
-    ['olive', 0.05, -0.86, { r: 9 }], ['cerisier', -0.86, 0.06, { r: 9 }], ['cerisier', 0.82, -0.3, { r: 9 }],
-    ['cypres', -0.9, 0.42, { r: 5 }], ['cypres', 0.6, -0.92, { r: 5 }],
-    ['fontaine', 0.42, 0.5, { r: 52, anim: 'eau' }],
-    ['bureau_1', 0.02, 0.18, { r: 26, desk: 'athena' }],
-    ['banc_marbre', 0.82, 0.25, { r: 18 }], ['banc_marbre', 0.22, 0.86, { r: 18, flip: true }],
-    ['tulipes', -0.55, 0.62, { r: 0 }], ['lavande', 0.66, -0.05, { r: 0 }],
-    ['jardiniere', -0.62, 0.3, { r: 10 }], ['statue', 0.9, 0.62, { r: 10 }],
+  { id: 'olympe', at: [0, 0], o: [
+    ['bat_olympe', -0.46, -0.46, { r: 90 }],
+    ['chouette', 0.55, -0.42, { r: 34 }],
+    ['brasero', 0.1, -0.62, { r: 9 }], ['brasero', -0.62, 0.1, { r: 9 }],
+    ['colonne', 0.74, -0.74, { r: 8 }], ['colonne', -0.74, 0.74, { r: 8 }],
+    ['fontaine', -0.5, 0.48, { r: 46, anim: 'eau' }],
+    ['banc_marbre', 0.66, 0.08, { r: 16, flip: true }],
+    ['bureau_1', 0.28, 0.3, { r: 24, desk: 'athena' }],
   ] },
-  { id: 'vigie', base: 'std', mirror: true, place: 'nw', o: [
-    ['bat_vigie', -0.45, -0.25, { r: 52 }],
-    ['pin', 0.3, -0.85, { r: 6 }], ['pin', 0.6, -0.7, { r: 6 }], ['pin', -0.85, 0.3, { r: 6 }], ['pin', -0.65, 0.65, { r: 6 }],
-    ['bureau_4', 0.35, 0.05, { r: 24, desk: 'argos' }],
-    ['lanterne', 0.75, 0.35, { r: 6 }], ['cristal', -0.2, 0.7, { r: 12 }], ['fougere', 0.75, -0.35, { r: 0 }],
-    ['banc', -0.1, 0.35, { r: 14 }],
+  { id: 'vigie', place: [-60, 1, -10], o: [
+    ['bat_vigie', -0.42, -0.42, { r: 44 }],
+    ['panneau', 0.14, -0.62, { r: 6 }], ['lanterne', 0.6, -0.3, { r: 6 }], ['lanterne', -0.62, 0.3, { r: 6 }],
+    ['bureau_4', 0.3, 0.28, { r: 22, desk: 'argos' }],
   ] },
-  { id: 'gymnase', base: 'std', place: 'ne', o: [
-    ['bat_gymnase', -0.45, -0.4, { r: 78 }],
-    ['halteres', 0.45, -0.55, { r: 16 }], ['mannequin', 0.68, -0.2, { r: 8 }],
-    ['bureau_7', 0.25, 0.25, { r: 24, desk: 'coach' }],
-    ['olive', -0.85, 0.35, { r: 8 }], ['olive', 0.9, 0.3, { r: 8 }], ['cypres', -0.55, 0.75, { r: 5 }],
-    ['puits', -0.25, 0.62, { r: 14 }], ['banc', 0.68, 0.72, { r: 14 }],
+  { id: 'gymnase', place: [-120, 1, 0], o: [
+    ['bat_gymnase', -0.43, -0.43, { r: 70 }],
+    ['halteres', 0.5, -0.5, { r: 14 }], ['mannequin', 0.66, 0.02, { r: 7 }],
+    ['olive', -0.62, 0.12, { r: 7 }], ['banc', -0.42, 0.56, { r: 14 }],
+    ['bureau_7', 0.3, 0.3, { r: 22, desk: 'coach' }],
   ] },
-  { id: 'archives', base: 'std', mirror: true, place: 'e', o: [
-    ['bat_archives', 0.15, -0.55, { r: 70 }],
-    ['fontaine_arcenciel', 0.85, 0.05, { r: 34, anim: 'eau' }],
-    ['bureau_5', 0.15, 0.4, { r: 24, desk: 'mnemosyne' }], ['bureau_9', 0.65, 0.6, { r: 24, desk: 'iris' }],
-    ['champignons', -0.6, -0.55, { r: 0 }], ['bouleau', 0.2, 0.9, { r: 6 }], ['glycine', 0.85, -0.6, { r: 8 }],
-    ['fougere', -0.3, 0.75, { r: 0 }], ['lanterne', -0.55, 0.35, { r: 6 }],
-  ] },
-  { id: 'tresor', base: 'std', place: 'se', o: [
-    ['bat_tresor', 0.3, -0.5, { r: 66 }],
-    ['coffre', 0.8, -0.05, { r: 14 }], ['pieces', 0.8, 0.3, { r: 0 }],
-    ['bureau_2', 0.25, 0.35, { r: 24, desk: 'joseph' }],
-    ['palmier', -0.75, -0.75, { r: 6 }], ['palmier', -0.2, 0.85, { r: 6 }], ['tonneaux', -0.6, 0.55, { r: 18 }],
-    ['bureau_15', 0.75, 0.7, { r: 24 }], ['reverbere', -0.55, -0.05, { r: 5 }],
-  ] },
-  { id: 'muses', base: 'std', mirror: true, place: 'sw', o: [
-    ['bat_muses', -0.6, 0.05, { r: 64 }],
-    ['bureau_13', 0.35, -0.2, { r: 22, desk: 'sheherazade' }], ['bureau_6', 0.75, 0.15, { r: 22, desk: 'dedale' }],
-    ['bureau_8', 0.1, 0.5, { r: 22, desk: 'hephaistos' }], ['bureau_0', 0.6, 0.65, { r: 22, desk: 'pheme' }],
-    ['cerisier', -0.85, -0.6, { r: 8 }], ['erable', -0.3, 0.85, { r: 8 }], ['tulipes', -0.25, -0.5, { r: 0 }], ['lanterne', 0.2, 0.1, { r: 6 }],
-  ] },
-  { id: 'forge', base: 'std', place: 'w', o: [
-    ['bat_forge', -0.45, -0.4, { r: 60 }],
-    ['lave', -0.15, 0.55, { r: 42, anim: 'lave' }],
-    ['bureau_14', 0.35, 0.05, { r: 24, desk: 'reglages' }], ['bureau_11', 0.65, 0.6, { r: 24, desk: 'heimdall' }],
-    ['bureau_3', 0.25, -0.6, { r: 24 }], ['brasero', -0.1, -0.05, { r: 10 }],
-    ['rocher', -0.85, 0.8, { r: 14 }], ['tonneaux', -0.8, -0.2, { r: 16 }], ['cristal', 0.3, 0.9, { r: 10 }],
-  ] },
+  { id: 'archives', place: [0, 1.02, 6], o: [
+    ['bat_archives', -0.42, -0.42, { r: 64 }],
+    ['fontaine_arcenciel', 0.55, -0.45, { r: 30, anim: 'eau' }],
+    ['champignons', -0.64, 0.24, { r: 0 }], ['lanterne', 0.7, 0.06, { r: 6 }],
+    ['bureau_5', 0.32, 0.16, { r: 22, desk: 'mnemosyne' }], ['bureau_9', -0.16, 0.56, { r: 22, desk: 'iris' }],
+  ], no: [[0.9, 0.35, 0.3]] },
+  { id: 'tresor', place: [60, 1, 0], o: [
+    ['bat_tresor', 0.4, -0.44, { r: 60 }],
+    ['coffre', -0.36, 0.12, { r: 13 }], ['pieces', 0.66, 0.24, { r: 0 }], ['palmier', -0.66, 0.5, { r: 6 }],
+    ['bureau_15', -0.08, 0.62, { r: 22 }], ['bureau_2', 0.42, 0.52, { r: 22, desk: 'joseph' }],
+  ], no: [[-0.85, -0.3, 0.3]] },
+  { id: 'muses', place: [120, 1, 10], o: [
+    ['bat_muses', -0.45, -0.45, { r: 58 }],
+    ['lavande', 0.24, -0.62, { r: 0 }], ['cerisier', -0.66, 0.08, { r: 7 }],
+    ['bureau_13', 0.2, -0.06, { r: 20, desk: 'sheherazade' }], ['bureau_6', -0.3, 0.44, { r: 20, desk: 'dedale' }],
+    ['bureau_8', 0.2, 0.44, { r: 20, desk: 'hephaistos' }], ['bureau_0', 0.64, 0.5, { r: 20, desk: 'pheme' }],
+  ], no: [[0.85, -0.1, 0.35]] },
+  { id: 'forge', place: [180, 1.02, -6], o: [
+    ['bat_forge', -0.5, 0.34, { r: 54 }],
+    ['lave', 0.44, -0.36, { r: 40, anim: 'lave' }],
+    ['tonneaux', -0.5, -0.32, { r: 14 }], ['brasero', -0.14, -0.36, { r: 9 }],
+    ['bureau_14', 0.46, 0.16, { r: 22, desk: 'reglages' }], ['bureau_11', 0.1, 0.62, { r: 22, desk: 'heimdall' }],
+  ], no: [[-0.85, -0.85, 0.45], [0.9, 0.3, 0.3]] },
 ];
+for (const isl of ISLANDS) if (isl.place) isl.at = place(...isl.place);
 
-// Ponts : vers Olympe (grands, en pierre et bois, lanternes et bannières), puis entre voisins (cordes).
+// Ponts. Vers Olympe : grands ponts solides en pierre, moitié dans la matière de l'île, moitié en marbre
+// d'Olympe. Entre voisines : petits ponts, chacun différent.
 export const BRIDGES = [
-  ...['vigie', 'gymnase', 'archives', 'tresor', 'muses', 'forge'].map((id) => ({ a: 'olympe', b: id, main: true })),
-  { a: 'vigie', b: 'gymnase' }, { a: 'gymnase', b: 'archives' }, { a: 'archives', b: 'tresor' },
-  { a: 'muses', b: 'forge' }, { a: 'forge', b: 'vigie' },
+  ...['vigie', 'gymnase', 'archives', 'tresor', 'muses', 'forge'].map((id) => ({ a: id, b: 'olympe', main: true })),
+  { a: 'gymnase', b: 'vigie', style: 'bois' }, { a: 'vigie', b: 'archives', style: 'corde' },
+  { a: 'archives', b: 'tresor', style: 'racines' }, { a: 'tresor', b: 'muses', style: 'pierre' },
+  { a: 'muses', b: 'forge', style: 'cristal' }, { a: 'forge', b: 'gymnase', style: 'chaine' },
 ];
 
-// Places libres (« + Nouveau pôle ») et îlots lointains du décor
-export const GHOSTS = [{ id: 'ghost0', at: [0, -430], img: 'chantier_0', from: 'olympe' }, { id: 'ghost1', at: [0, 520], img: 'chantier_2', from: 'olympe' }];
+// Places libres (« + Nouveau pôle »)
+export const GHOSTS = [{ id: 'ghost0', at: [0, -560], img: 'chantier_0', from: 'olympe' }, { id: 'ghost1', at: [0, 590], img: 'chantier_2', from: 'olympe' }];

@@ -1,8 +1,8 @@
 // Moteur de la carte du QG (page Monde) : archipel en pixel art, ponts, agents qui marchent et travaillent.
 // Le monde est dessiné en pixels « monde » puis mis à l'échelle sans lissage : on peut zoomer librement
-// (molette, pincer, double-clic) et se déplacer (glisser, avec élan). Images : PixelLab, dans /qg/v3.
-// Ce qu'il y a sur la carte : scene.js. Le fond (ciel vivant, mer de nuages) suit l'heure et le thème.
-import { BASES, PLACES, ISLANDS, BRIDGES, GHOSTS } from './scene.js';
+// (molette, pincer, double-clic) et se déplacer (glisser, avec élan). Images : PixelLab, dans /qg/v4.
+// Ce qu'il y a sur la carte : scene.js. Le fond : un ciel cosmique (nébuleuse, planète, étoiles) qui suit le thème.
+import { BASES, ISLANDS, BRIDGES, GHOSTS } from './scene.js';
 import SIZES from './sizes.json';
 
 const ASSET = (p) => '/qg/' + p;
@@ -36,7 +36,7 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
   const load = (key, src) => loads.push(new Promise((res) => { const im = new Image(); im.onload = () => { IMG[key] = im; res(); }; im.onerror = () => res(); im.src = src; }));
   for (const [k, b] of Object.entries(BASES)) load('base_' + k, ASSET(b.src));
   const used = new Set(ISLANDS.flatMap((i) => i.o.map((o) => o[0])));
-  for (const k of used) load(k, ASSET(`v3/o/${k}.png`));
+  for (const k of used) load(k, ASSET(`v4/o/${k}.png`));
   for (const g of GHOSTS) load(g.img, ASSET(`decor/${g.img}.png`));
   for (const k of ['mini_0', 'mini_1', 'mini_2', 'mini_3']) load(k, ASSET(`decor/${k}.png`));
   const actorsIn = agents.map((a) => ({ ...a }));
@@ -44,29 +44,50 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
 
   // ======================= Le monde =======================
   const islands = ISLANDS.map((d) => {
-    const B = BASES[d.base], at = d.at || PLACES[d.place];
-    return { ...(poles.find((p) => p.id === d.id) || {}), ...d, B, x: at[0], y: at[1] };
+    const B = BASES[d.id];
+    return { ...(poles.find((p) => p.id === d.id) || {}), ...d, B, x: d.at[0], y: d.at[1] };
   });
   const byId = Object.fromEntries(islands.map((i) => [i.id, i]));
   const P = (isl, u, v) => [isl.x + (u - v) * isl.B.hw / 2, isl.y + (u + v) * isl.B.hh / 2];
+  // Chaque objet est placé par le centre de son emprise au sol (u, v) ; on vérifie qu'il tient sur l'île
+  // (bords compris) et, sinon, on le rapproche du centre. Rien ne dépasse dans le vide.
+  const RIM = 0.9;
+  const DEBUG = typeof location !== 'undefined' && /[?&]debug=1/.test(location.search);
+  const BIG = new Set(['fontaine', 'fontaine_arcenciel', 'lave', 'chouette', 'banc', 'banc_marbre', 'tonneaux', 'halteres', 'puits', 'coffre', 'jardiniere', 'rocher']);
   const objects = [];
   for (const isl of islands) {
     isl.blocks = [];
-    for (const [img, u, v, opt = {}] of isl.o) {
+    const placed = [];
+    for (const [img, u0, v0, opt = {}] of isl.o) {
       const [w, h] = SIZES[img] || [32, 32];
-      const [x, y] = P(isl, u, v);
-      const gc = img.startsWith('bat_') || ['fontaine', 'fontaine_arcenciel', 'lave', 'chouette'].includes(img) || img.startsWith('bureau') || ['banc', 'banc_marbre', 'tonneaux', 'halteres', 'puits', 'coffre', 'jardiniere', 'rocher'].includes(img)
-        ? Math.min(Math.round(w / 4), Math.round(h / 2)) : 3;
+      const solid = img.startsWith('bat_') || img.startsWith('bureau') || BIG.has(img);
+      const gc = solid ? Math.min(Math.round(w / 4), Math.round(h / 2)) : 3;
+      const d = (w / 2) / isl.B.hw * (solid ? 1 : 0.8); // demi-emprise en unités du plateau
+      const lim = Math.max(0, RIM - d);
+      const u = clamp(u0, -lim, lim), v = clamp(v0, -lim, lim);
+      if ((u !== u0 || v !== v0) && import.meta.env?.DEV) console.warn(`[QG] ${img} sur ${isl.id} rapproché du centre (${u0},${v0}) → (${u.toFixed(2)},${v.toFixed(2)})`);
+      placed.push({ img, u, v, d, solid, lim, gc, w, h, opt, fixed: img.startsWith('bat_') });
+    }
+    // les objets qui se chevauchent s'écartent un peu (les bâtiments ne bougent pas)
+    for (let it = 0; it < 12; it++) for (const a of placed) for (const b of placed) {
+      if (a === b || !a.solid || !b.solid || b.fixed) continue;
+      const ou = a.d + b.d - Math.abs(a.u - b.u), ov = a.d + b.d - Math.abs(a.v - b.v);
+      if (ou <= 0.02 || ov <= 0.02) continue;
+      if (ou < ov) b.u = clamp(b.u + Math.sign(b.u - a.u || 1) * (ou - 0.01) * (a.fixed ? 1 : 0.5), -b.lim, b.lim);
+      else b.v = clamp(b.v + Math.sign(b.v - a.v || 1) * (ov - 0.01) * (a.fixed ? 1 : 0.5), -b.lim, b.lim);
+    }
+    isl.foot = placed;
+    for (const { img, u, v, gc, w, h, opt } of placed) {
+      const [cx, cy] = P(isl, u, v), x = cx, y = cy + gc;
       const o = { img, isl: isl.id, x, y, w, h, gc, flip: !!opt.flip, anim: opt.anim, desk: opt.desk, r: opt.r ?? 10 };
       objects.push(o);
       if (o.r) isl.blocks.push([x, y - gc, o.r, o.r * 0.5]);
     }
+    for (const [u, v, r] of isl.no || []) { const [x, y] = P(isl, u, v); isl.blocks.push([x, y, r * isl.B.hw, r * isl.B.hh]); }
   }
   // falls of water and lava down the cliffs (front faces only)
-  const FALLS = [
-    { isl: 'olympe', u: 1, v: 0.38, kind: 'eau', len: 230 }, { isl: 'archives', u: 1, v: 0.55, kind: 'arc', len: 170 },
-    { isl: 'forge', u: 0.3, v: 1, kind: 'lave', len: 160 }, { isl: 'gymnase', u: 0.6, v: 1, kind: 'eau', len: 120 },
-  ].map((f) => { const p = P(byId[f.isl], f.u * 0.985, f.v * 0.985); return { ...f, x: p[0], y: p[1] }; });
+  const FALLS = [{ isl: 'olympe', u: 0.5, v: 1, kind: 'eau', len: 250 }]
+    .map((f) => { const p = P(byId[f.isl], f.u * 0.96, f.v * 0.96); return { ...f, x: p[0], y: p[1] }; });
 
   // ---- marche : une grille par île, sans les bâtiments, l'eau, la lave, ni le vide ----
   const CELL = 5;
@@ -75,7 +96,7 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
     const ok = new Uint8Array(cols * rows);
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
       const x = isl.x - hw + (c + 0.5) * CELL, y = isl.y - hh + (r + 0.5) * CELL;
-      if (Math.abs(x - isl.x) / hw + Math.abs(y - isl.y) / hh > 0.84) continue;
+      if (Math.abs(x - isl.x) / hw + Math.abs(y - isl.y) / hh > 0.8) continue;
       if (isl.blocks.some(([bx, by, rx, ry]) => ((x - bx) / rx) ** 2 + ((y - by) / ry) ** 2 < 1)) continue;
       ok[r * cols + c] = 1;
     }
@@ -147,50 +168,136 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
   }
 
   // ======================= Calque fixe : bases, ponts, chantiers =======================
-  const minX = -1160, minY = -700, maxX = 1160, maxY = 960;
+  const minX = -1000, minY = -660, maxX = 1000, maxY = 820;
   const stat = document.createElement('canvas'); stat.width = maxX - minX; stat.height = maxY - minY;
   const sg = stat.getContext('2d');
   function rect(g, x, y, w, h, c) { g.fillStyle = c; g.fillRect(Math.round(x - minX), Math.round(y - minY), w, h); }
+  // matière de chaque île pour sa moitié du grand pont : [clair, moyen, sombre, accent]
+  const MAT = {
+    olympe: ['#f4efe4', '#d9d1c0', '#8f8574', '#e2b955'], forge: ['#4a3f46', '#342b33', '#17121a', '#ff7a2a'],
+    gymnase: ['#e2c08c', '#c39a64', '#6e4c30', '#fff0c8'], vigie: ['#6f88a2', '#52687f', '#25303f', '#8ad8ff'],
+    archives: ['#b07c48', '#8a5c34', '#47301e', '#7cc04e'], tresor: ['#efcb6a', '#cc9e42', '#6e4c18', '#fff2a8'],
+    muses: ['#f4bfd6', '#d99abb', '#7c4a6c', '#ffffff'],
+  };
   function drawBridge(g, br) {
     const { p0, p1, main } = br, dx = p1[0] - p0[0], dy = p1[1] - p0[1], L = Math.hypot(dx, dy);
-    const [nx, ny] = perp(dx, dy), half = main ? 15 : 6;
-    const sag = (u) => (main ? 0 : Math.sin(u * Math.PI) * Math.min(9, L * 0.05));
+    const [nx, ny] = perp(dx, dy), style = main ? 'grand' : br.style;
+    const half = { grand: 13, corde: 5, bois: 6, racines: 6, pierre: 6, cristal: 6, chaine: 6 }[style];
+    const sagK = { corde: 0.07, chaine: 0.05, racines: 0.03 }[style] || 0;
+    const lift = style === 'pierre' || style === 'cristal' ? 0 : 0;
+    const sag = (u) => Math.sin(u * Math.PI) * Math.min(14, L * sagK) - lift;
     const at = (u, s, h = 0) => [p0[0] + dx * u + nx * s - minX, p0[1] + dy * u + ny * s + sag(u) - h - minY];
-    const W = theme === 'dark' ? ['#9a6e48', '#7a5234', '#3a2416', '#c09468'] : ['#c8935c', '#a8743f', '#5a3a20', '#e6b87e'];
-    const ST = ['#efe9dc', '#cfc6b4', '#8a8070', '#ffffff'];
     const quad = (A, B, C, D, c) => { g.fillStyle = c; g.beginPath(); g.moveTo(...A); g.lineTo(...B); g.lineTo(...C); g.lineTo(...D); g.closePath(); g.fill(); };
     const line = (pts, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.stroke(); };
-    const N = Math.max(4, Math.round(L / (main ? 4 : 3.5)));
-    const rail = (side, h) => { const pts = []; for (let k = 0; k <= 24; k++) pts.push(at(k / 24, half * side, h)); return pts; };
-    // rambarde du fond, puis le tablier planche par planche, puis la rambarde de devant
-    line(rail(-1, main ? 8 : 7), W[2], main ? 2 : 1);
-    for (let k = 0; k < N; k++) {
-      const u0 = k / N, u1 = (k + 0.82) / N, c = main ? (k % 5 === 0 ? W[3] : k % 2 ? W[0] : W[1]) : (k % 3 === 0 ? W[1] : W[0]);
-      quad(at(u0, -half), at(u1, -half), at(u1, half), at(u0, half), c);
-    }
-    // épaisseur du tablier vue de devant
-    for (let k = 0; k < N; k++) { const u0 = k / N, u1 = (k + 1) / N; const A = at(u0, half), B = at(u1, half); quad(A, B, [B[0], B[1] + (main ? 3 : 2)], [A[0], A[1] + (main ? 3 : 2)], main ? ST[2] : W[2]); }
-    if (main) { line(rail(-1, 0), ST[1], 2); line(rail(1, 0), ST[1], 2); }
-    const posts = Math.max(2, Math.round(L / (main ? 18 : 14)));
-    for (let k = 0; k <= posts; k++) for (const s of [-1, 1]) { const [x, y] = at(k / posts, half * s); g.fillStyle = W[2]; g.fillRect(Math.round(x), Math.round(y - (main ? 8 : 7)), main ? 2 : 1, main ? 8 : 7); }
-    line(rail(1, main ? 8 : 7), W[2], main ? 2 : 1);
-    if (main) line(rail(1, 7), W[3], 1);
-    if (main) { // piliers de pierre aux deux bouts, avec lanterne
-      for (const u of [0, 1]) for (const s of [-1, 1]) {
-        const [X0, Y0] = at(u, (half + 2) * s), X = Math.round(X0), Y = Math.round(Y0);
-        g.fillStyle = ST[2]; g.fillRect(X - 3, Y - 20, 7, 21); g.fillStyle = ST[0]; g.fillRect(X - 2, Y - 20, 5, 20); g.fillStyle = ST[1]; g.fillRect(X + 1, Y - 20, 2, 20);
-        g.fillStyle = ST[2]; g.fillRect(X - 4, Y - 23, 9, 3); g.fillStyle = ST[3]; g.fillRect(X - 3, Y - 24, 7, 1);
-        g.fillStyle = '#3a2a20'; g.fillRect(X - 2, Y - 30, 5, 6); g.fillStyle = '#ffd27a'; g.fillRect(X - 1, Y - 29, 3, 4); g.fillStyle = '#3a2a20'; g.fillRect(X - 2, Y - 32, 5, 2);
+    const rail = (side, h, u0 = 0, u1 = 1) => { const pts = []; for (let k = 0; k <= 24; k++) pts.push(at(u0 + (u1 - u0) * k / 24, half * side, h)); return pts; };
+    const px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
+    const lantern = (u, s, glow = '#ffd27a', pole = '#3a2a20', hgt = 12) => {
+      const [X, Y] = at(u, s); px(X, Y - hgt, 1, hgt, pole); px(X - 2, Y - hgt - 6, 5, 6, pole); px(X - 1, Y - hgt - 5, 3, 4, glow); px(X - 2, Y - hgt - 8, 5, 2, pole);
+    };
+    if (style === 'grand') {
+      const A = MAT[br.a] || MAT.olympe, B = MAT.olympe, M = (u) => (u < 0.5 ? A : B);
+      const N = Math.max(8, Math.round(L / 3));
+      // dessous : arche de pierre (deux piles aux bouts, voûte au milieu)
+      for (let k = 0; k < N; k++) {
+        const u0 = k / N, u1 = (k + 1) / N, um = (u0 + u1) / 2, C = M(um);
+        const depth = 5 + 26 * (1 - Math.sin(um * Math.PI)) ** 2.2; // épais aux piles, fin au milieu
+        const Pa = at(u0, half), Pb = at(u1, half);
+        quad(Pa, Pb, [Pb[0], Pb[1] + depth], [Pa[0], Pa[1] + depth], C[2]);
+        quad([Pa[0], Pa[1] + 2], [Pb[0], Pb[1] + 2], [Pb[0], Pb[1] + depth - 2], [Pa[0], Pa[1] + depth - 2], C[1]);
+        if (k % 3 === 0) quad([Pa[0], Pa[1] + 2], [Pb[0], Pb[1] + 2], [Pb[0], Pb[1] + 3], [Pa[0], Pa[1] + 3], C[2]); // joints
       }
-      // bannières de la couleur du pôle au milieu
-      const col = br.B.color || '#d9773b';
+      // tablier dallé
+      line(rail(-1, 0), A[2], 2);
+      for (let k = 0; k < N; k++) {
+        const u0 = k / N, u1 = (k + 0.9) / N, C = M(u0), tone = k % 4 === 0 ? C[1] : C[0];
+        quad(at(u0, -half), at(u1, -half), at(u1, 0), at(u0, 0), tone);
+        quad(at(u0, 0), at(u1, 0), at(u1, half), at(u0, half), k % 4 === 2 ? C[1] : C[0]);
+      }
+      // filet doré / lueur au milieu du tablier
+      line(rail(0, 0, 0.5, 1), B[3], 1);
+      line(rail(0, 0, 0, 0.5), A[3], 1);
+      // balustrades : petits balustres et main courante
+      for (const side of [-1, 1]) {
+        const n = Math.round(L / 5);
+        for (let k = 0; k <= n; k++) { const u = k / n, C = M(u), [X, Y] = at(u, half * side); px(X, Y - 6, 2, 6, C[2]); px(X, Y - 6, 1, 5, C[0]); }
+        for (const [u0, u1] of [[0, 0.5], [0.5, 1]]) { const C = M(u0 + 0.01); line(rail(side, 7, u0, u1), C[2], 2); line(rail(side, 8, u0, u1), C[0], 1); }
+      }
+      // piles d'entrée avec lanterne, et blason de la couleur du pôle au milieu
+      for (const u of [0, 1]) for (const s of [-1, 1]) {
+        const C = M(u), [X0, Y0] = at(u, (half + 2) * s), X = Math.round(X0), Y = Math.round(Y0);
+        px(X - 3, Y - 18, 7, 19, C[2]); px(X - 2, Y - 18, 5, 18, C[0]); px(X + 1, Y - 18, 2, 18, C[1]);
+        px(X - 4, Y - 21, 9, 3, C[2]); px(X - 3, Y - 22, 7, 1, C[3]);
+        px(X - 2, Y - 28, 5, 6, '#3a2a20'); px(X - 1, Y - 27, 3, 4, '#ffd27a'); px(X - 2, Y - 30, 5, 2, '#3a2a20');
+      }
+      const col = byId[br.a]?.color || '#d9773b';
       for (const s of [-1, 1]) {
         const [X0, Y0] = at(0.5, (half + 1) * s), X = Math.round(X0), Y = Math.round(Y0);
-        g.fillStyle = W[2]; g.fillRect(X, Y - 26, 1, 27); g.fillStyle = col; g.fillRect(X + 1, Y - 25, 6, 10); g.fillRect(X + 1, Y - 15, 2, 2); g.fillRect(X + 5, Y - 15, 2, 2);
-        g.fillStyle = '#ffffff'; g.fillRect(X + 2, Y - 22, 3, 1);
+        px(X, Y - 24, 1, 25, B[2]); px(X + 1, Y - 23, 6, 9, col); px(X + 1, Y - 14, 2, 2, col); px(X + 5, Y - 14, 2, 2, col); px(X + 2, Y - 20, 3, 1, '#ffffff');
       }
+      return;
+    }
+    const n = Math.max(4, Math.round(L / 4));
+    if (style === 'corde' || style === 'bois') {
+      const W = style === 'corde' ? ['#b98a58', '#946a3e', '#4e3420', '#d8b07c'] : ['#c8935c', '#a8743f', '#5a3a20', '#e6b87e'];
+      const rh = style === 'corde' ? 8 : 7;
+      line(rail(-1, rh), W[2], 1);
+      for (let k = 0; k < n; k++) {
+        const u0 = k / n, u1 = (k + (style === 'corde' ? 0.62 : 0.85)) / n;
+        quad(at(u0, -half), at(u1, -half), at(u1, half), at(u0, half), k % 3 === 0 ? W[1] : W[0]);
+        quad(at(u0, half), at(u1, half), [at(u1, half)[0], at(u1, half)[1] + 2], [at(u0, half)[0], at(u0, half)[1] + 2], W[2]);
+      }
+      const posts = Math.max(2, Math.round(L / (style === 'corde' ? 9 : 14)));
+      for (let k = 0; k <= posts; k++) for (const sd of [-1, 1]) { const [x, y] = at(k / posts, half * sd); px(x, y - rh, 1, rh, style === 'corde' ? '#d8c09a' : W[2]); }
+      line(rail(1, rh), style === 'corde' ? '#d8c09a' : W[2], 1);
+      if (style === 'bois') { line(rail(1, rh - 1), W[3], 1); lantern(0.5, half + 1, '#ffc870', W[2], 10); }
+      return;
+    }
+    if (style === 'racines') { // pont vivant : racines tressées, feuilles et petites fleurs
+      const R = ['#7a5232', '#5a3a22', '#3a2414', '#9a6a40'];
+      for (let s = -half; s <= half; s += 2) line(Array.from({ length: 25 }, (_, k) => { const u = k / 24; const p = at(u, s + Math.sin(u * 14 + s) * 1.5); return [p[0], p[1] + Math.sin(u * 9 + s * 0.7) * 1]; }), R[(s + 20) % 4 < 2 ? 0 : 1], 2);
+      line(rail(1, 0).map(([x, y]) => [x, y + 2]), R[2], 2);
+      for (let k = 0; k < n * 1.4; k++) { const u = hash(k, br.L) , s = (hash(k, 3) - 0.5) * half * 2.4, [x, y] = at(u, s, 1 + hash(k, 5) * 3); px(x, y, 2, 2, hash(k, 9) > 0.8 ? '#f6a8d0' : hash(k, 7) > 0.5 ? '#6cb04a' : '#4a8a36'); }
+      // racines qui pendent
+      for (let k = 0; k < 7; k++) { const u = (k + 0.5) / 7, [x, y] = at(u, half); const len = 6 + hash(k, 2) * 12; for (let j = 0; j < len; j++) px(x + Math.sin(j * 0.5 + k) * 1.2, y + 2 + j, 1, 1, R[2]); }
+      return;
+    }
+    if (style === 'pierre') { // pas japonais : dalles de grès qui flottent
+      const m = Math.max(4, Math.round(L / 11));
+      for (let k = 0; k < m; k++) {
+        const u = (k + 0.5) / m, bob = Math.sin(k * 1.7) * 1.5, s0 = -half * 0.9, s1 = half * 0.9, du = 0.32 / m;
+        const A = at(u - du, s0, bob), B = at(u + du, s0, bob), C = at(u + du, s1, bob), D = at(u - du, s1, bob);
+        quad(D, C, [C[0], C[1] + 4], [D[0], D[1] + 4], '#9a7440');
+        quad(A, B, C, D, k % 2 ? '#e8c890' : '#dcb878');
+        px((A[0] + C[0]) / 2, (A[1] + C[1]) / 2, 2, 1, '#fff0c8');
+      }
+      return;
+    }
+    if (style === 'cristal') { // éclats de cristal rose et violet, lumineux
+      const m = Math.max(5, Math.round(L / 9));
+      for (let k = 0; k < m; k++) {
+        const u = (k + 0.5) / m, du = 0.38 / m, A = at(u - du, -half), B = at(u + du, -half), C = at(u + du, half), D = at(u - du, half);
+        const c = k % 2 ? ['#f0a8e0', '#c070c0', '#ffffff'] : ['#b8a0ff', '#7a60d0', '#ffffff'];
+        quad(D, C, [C[0], C[1] + 5], [(D[0] + C[0]) / 2, (D[1] + C[1]) / 2 + 9], c[1]);
+        quad(A, B, C, D, c[0]);
+        px(A[0] + 1, A[1] + 1, 2, 1, c[2]);
+      }
+      line(rail(-1, 9), '#e0b8ff', 1); line(rail(1, 9), '#e0b8ff', 1);
+      for (let k = 0; k <= 4; k++) for (const sd of [-1, 1]) { const [x, y] = at(k / 4, half * sd); px(x, y - 9, 1, 9, '#c8a0f0'); px(x - 1, y - 11, 3, 2, '#ffffff'); }
+      return;
+    }
+    if (style === 'chaine') { // pont de fer : plaques rivetées et chaînes
+      line(rail(-1, 8), '#2a2a30', 1);
+      for (let k = 0; k < n; k++) {
+        const u0 = k / n, u1 = (k + 0.92) / n;
+        quad(at(u0, -half), at(u1, -half), at(u1, half), at(u0, half), k % 2 ? '#5a5a66' : '#4a4a56');
+        const [x, y] = at((u0 + u1) / 2, 0); px(x, y, 1, 1, '#9a9aa8');
+        quad(at(u0, half), at(u1, half), [at(u1, half)[0], at(u1, half)[1] + 2], [at(u0, half)[0], at(u0, half)[1] + 2], '#24242c');
+      }
+      for (const sd of [-1, 1]) { const pts = rail(sd, 8); for (let k = 0; k < pts.length - 1; k++) px(pts[k][0], pts[k][1] + (k % 2), 2, 1, '#8a8a96'); }
+      for (const u of [0, 1]) for (const sd of [-1, 1]) { const [x, y] = at(u, half * sd); px(x - 1, y - 12, 3, 13, '#2a2a30'); px(x - 1, y - 14, 3, 2, '#ff7a2a'); }
     }
   }
+  // îles dans l'ordre de profondeur ; un pont se dessine dès que ses deux îles sont posées
   function buildStatic() {
     sg.clearRect(0, 0, stat.width, stat.height); sg.imageSmoothingEnabled = false;
     for (const gh of GHOSTS) { // pointillés vers les places libres
@@ -198,23 +305,25 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
       for (let k = 2; k < 18; k += 2) { const u = k / 20; rect(sg, from.x + (gh.at[0] - from.x) * u, from.y + (gh.at[1] - from.y) * u, 3, 1, theme === 'dark' ? '#8a82a8' : '#ffffff'); }
       if (im) { sg.globalAlpha = 0.9; sg.drawImage(im, gh.at[0] - 64 - minX, gh.at[1] - 70 - minY); sg.globalAlpha = 1; }
     }
+    const done = new Set(), drawn = new Set();
     for (const isl of islands.slice().sort((a, b) => a.y - b.y)) {
-      const im = IMG['base_' + isl.base]; if (!im) continue;
-      const X = Math.round(isl.x - isl.B.c[0] - minX), Y = Math.round(isl.y - isl.B.c[1] - minY);
-      if (isl.mirror) { sg.save(); sg.translate(X * 2 + im.width, 0); sg.scale(-1, 1); sg.drawImage(im, X, Y); sg.restore(); } else sg.drawImage(im, X, Y);
+      const im = IMG['base_' + isl.id];
+      if (im) sg.drawImage(im, Math.round(isl.x - isl.B.c[0] - minX), Math.round(isl.y - isl.B.c[1] - minY));
+      drawn.add(isl.id);
+      for (const br of bridges) if (!done.has(br) && drawn.has(br.a) && drawn.has(br.b)) { drawBridge(sg, br); done.add(br); }
     }
-    for (const br of bridges) drawBridge(sg, br);
   }
 
   // ======================= Eau et lave animées (8 images précalculées) =======================
   const ANIM = {};
-  function animFrames(key, kind) {
+  function animFrames(key, kind, only = false, keep = null) {
     const im = IMG[key]; if (!im) return;
     const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
     const g = c.getContext('2d'); g.drawImage(im, 0, 0);
     const base = g.getImageData(0, 0, c.width, c.height), d = base.data, mask = [];
     for (let i = 0; i < d.length; i += 4) {
       if (d[i + 3] < 50) continue;
+      if (keep && !keep(i)) continue;
       const r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), s = mx ? (mx - mn) / mx : 0;
       let h = 0; if (mx !== mn) { h = mx === r ? ((gg - b) / (mx - mn)) % 6 : mx === gg ? (b - r) / (mx - mn) + 2 : (r - gg) / (mx - mn) + 4; h = (h * 60 + 360) % 360; }
       if (kind === 'eau' && h > 175 && h < 225 && s > 0.15 && mx > 0.55) mask.push(i);
@@ -222,10 +331,11 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
     }
     const frames = [];
     for (let f = 0; f < 8; f++) {
-      const out = new ImageData(new Uint8ClampedArray(d), c.width, c.height), o = out.data;
+      const out = new ImageData(only ? new Uint8ClampedArray(d.length) : new Uint8ClampedArray(d), c.width, c.height), o = out.data;
       for (const i of mask) {
         const p = i / 4, x = p % c.width, y = Math.floor(p / c.width);
-        const w = Math.sin((f / 8) * Math.PI * 2 + x * 0.45 + y * 0.9);
+        const w = Math.sin((f / 8) * Math.PI * 2 + x * 0.45 - y * 0.9);
+        if (only) o[i + 3] = 255;
         if (kind === 'eau') {
           const k = 1 + w * 0.1, sp = hash(x * 3 + f, y) > 0.985;
           o[i] = sp ? 255 : d[i] * k; o[i + 1] = sp ? 255 : d[i + 1] * k; o[i + 2] = sp ? 255 : Math.min(255, d[i + 2] * k + 6);
@@ -238,9 +348,22 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
     }
     ANIM[key] = frames;
   }
+  // eau et lave des bases : seulement les pixels encore visibles (pas sous un pont ni derrière une autre île)
+  function baseAnims() {
+    const sd = sg.getImageData(0, 0, stat.width, stat.height).data;
+    for (const isl of islands) {
+      if (!isl.B.anim || !IMG['base_' + isl.id]) continue;
+      const im = IMG['base_' + isl.id], X0 = Math.round(isl.x - isl.B.c[0] - minX), Y0 = Math.round(isl.y - isl.B.c[1] - minY);
+      const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+      const bd = g.getImageData(0, 0, c.width, c.height).data;
+      const keep = (i) => { const p = i / 4, x = p % c.width + X0, y = Math.floor(p / c.width) + Y0; if (x < 0 || y < 0 || x >= stat.width || y >= stat.height) return false; const j = (y * stat.width + x) * 4; return sd[j] === bd[i] && sd[j + 1] === bd[i + 1] && sd[j + 2] === bd[i + 2]; };
+      animFrames('base_' + isl.id, isl.B.anim, true, keep);
+      isl.animAt = [X0 + minX, Y0 + minY];
+    }
+  }
 
   // ======================= Caméra =======================
-  const WB = { x0: -980, y0: -560, x1: 980, y1: 640 }; // ce que la vue entière montre
+  const WB = { x0: -830, y0: -590, x1: 830, y1: 640 }; // ce que la vue entière montre
   const cam = { x: 0, y: 40, z: 1 }, vel = { x: 0, y: 0 };
   let zFit = 1;
   const view = () => {
@@ -249,7 +372,7 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
   };
   function fit() {
     const v = view();
-    zFit = Math.min(v.w / (WB.x1 - WB.x0), v.h / (WB.y1 - WB.y0)) * (v.phone ? 1.55 : 1.02);
+    zFit = Math.min(v.w / (WB.x1 - WB.x0), v.h / (WB.y1 - WB.y0)) * (v.phone ? 1.25 : 1.02);
     return zFit;
   }
   const zMin = () => zFit * 0.55, zMax = () => Math.max(4, zFit * 6);
@@ -273,20 +396,28 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
   }
   let resized = false;
 
-  // ======================= Le fond : ciel vivant et mer de nuages =======================
-  // Le ciel suit l'heure (aube, jour, fin d'après-midi, crépuscule) ; en sombre c'est la nuit, avec étoiles,
-  // aurore, lune et lanternes célestes qui montent. En bas, trois couches de nuages en pixels qui dérivent.
+  // ======================= Le fond : ciel cosmique =======================
+  // Un ciel peint en pixels tramés : nébuleuse qui ondule doucement, grande planète à anneaux posée sur la mer
+  // de nuages, petite lune, étoiles. En clair c'est l'aube (lavande, pêche, or) ; en sombre la nuit profonde
+  // (indigo, violet, sarcelle), avec étoiles filantes et lanternes célestes. En bas, trois couches de nuages.
   const SKIES = {
-    aube: { sky: ['#f6c6c0', '#f7d8c8', '#e8d6f0', '#c8c8f4'], sun: '#fff1c8', halo: '#ffd8b8', cloud: ['#fff4f0', '#f8d8e0', '#e8b8d0', '#c89ac0'] },
-    jour: { sky: ['#a8b8f6', '#bcc4f6', '#d6cff6', '#f0dcef'], sun: '#fffbe8', halo: '#ffffff', cloud: ['#ffffff', '#eef0ff', '#d6d8f6', '#b4b4e4'] },
-    soir: { sky: ['#7a6ac8', '#c07ab8', '#f0a0a0', '#ffd09a'], sun: '#fff0b0', halo: '#ffc890', cloud: ['#fff0e0', '#ffd0c0', '#e8a0b0', '#a878a8'] },
-    nuit: { sky: ['#07081c', '#0e1236', '#1c1a4e', '#2c2160'], sun: '#f4f0ff', halo: '#8aa0ff', cloud: ['#4a4a8a', '#3a3a74', '#2c2c5e', '#1e1e48'] },
+    aube: { sky: ['#5a5cc8', '#8a7ee0', '#c79ae0', '#f3b6c4', '#ffd6b0'], neb: ['#ffffff', '#ffd0ec', '#b8c4ff'], nebA: 0.5,
+      planet: ['#fff2e0', '#ffc8b0', '#e89ab8', '#9a6ab8', '#5a4a90'], ring: ['#fff6e8', '#ffd8c0', '#c89ad0'], moon: '#fffaf0', stars: 0.35,
+      cloud: ['#fff6f2', '#ffdce4', '#f0b8d0', '#c898c8'] },
+    nuit: { sky: ['#04051a', '#0b0d32', '#1a1450', '#2c1a5e', '#3a2066'], neb: ['#ff6ad8', '#6a8aff', '#3ae0d0'], nebA: 0.42,
+      planet: ['#ffd8f0', '#c88ae8', '#7a5ad0', '#3a2a88', '#160f3e'], ring: ['#e8d8ff', '#a898f0', '#6a58c0'], moon: '#f4f0ff', stars: 1,
+      cloud: ['#5a4a9a', '#43387e', '#302a66', '#211c4e'] },
   };
-  const period = () => { if (theme === 'dark') return 'nuit'; const h = new Date().getHours(); return h >= 5 && h < 9 ? 'aube' : h >= 9 && h < 17 ? 'jour' : 'soir'; };
+  const period = () => (theme === 'dark' ? 'nuit' : 'aube');
   const PX = 3; // un pixel du ciel = 3 pixels CSS
   const bgc = document.createElement('canvas'), bgx = bgc.getContext('2d');
-  let bgDirty = true, BW = 0, BH = 0, sky = SKIES.jour;
+  let bgDirty = true, BW = 0, BH = 0, sky = SKIES.aube;
   const CLOUDS = [];
+  // bruit de valeur lissé, pour la nébuleuse et les bandes de la planète
+  const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, s = (t) => t * t * (3 - 2 * t);
+    const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1), u = s(xf), v = s(yf);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
+  const fbm = (x, y) => vn(x, y) * 0.5 + vn(x * 2.1, y * 2.1) * 0.25 + vn(x * 4.3, y * 4.3) * 0.15 + vn(x * 8.7, y * 8.7) * 0.1;
   function cloudStrip(seed, w, h, cols, density) { // bande de nuages bouclée (gauche = droite)
     const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
     const puffs = []; let x = 0;
@@ -304,59 +435,84 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
     }
     return c;
   }
+  const PLANET = { x: 0.1, y: 0.2, r: 0.17 }, MOON = { x: 0.4, y: 0.08, r: 0.03 };
   function drawSky() {
     sky = SKIES[period()];
     BW = Math.ceil(VW() / PX); BH = Math.ceil(VH() / PX);
     bgc.width = BW; bgc.height = BH;
-    const S = sky.sky;
-    for (let y = 0; y < BH; y++) { // dégradé tramé
-      const t = (y / BH) * (S.length - 1), i = Math.min(S.length - 2, Math.floor(t)), f = t - i;
-      for (let x = 0; x < BW; x += 1) { bgx.fillStyle = dith(x, y, f) ? S[i + 1] : S[i]; bgx.fillRect(x, y, 1, 1); }
+    const S = sky.sky, img = bgx.createImageData(BW, BH), D = img.data;
+    const C = S.map(hex), N = sky.neb.map(hex);
+    const put = (x, y, c, a = 1) => { const i = (y * BW + x) * 4; D[i] = D[i] * (1 - a) + c[0] * a; D[i + 1] = D[i + 1] * (1 - a) + c[1] * a; D[i + 2] = D[i + 2] * (1 - a) + c[2] * a; D[i + 3] = 255; };
+    const sc = 1 / Math.max(BW, BH);
+    for (let y = 0; y < BH; y++) for (let x = 0; x < BW; x++) {
+      // dégradé tramé, légèrement ondulé par la nébuleuse
+      const n = fbm(x * sc * 3.2, y * sc * 5.4 + 7);
+      const t = clamp(y / BH + (n - 0.5) * 0.16, 0, 0.999) * (C.length - 1), i = Math.floor(t), f = t - i;
+      put(x, y, dith(x, y, f) ? C[i + 1] : C[i]);
+      // nuages de la nébuleuse : rubans diagonaux, trois teintes
+      const band = fbm(x * sc * 2.4 + y * sc * 1.3, y * sc * 4 - x * sc * 0.6 + 3), m = clamp((band - 0.52) * 4, 0, 1);
+      if (m > 0 && dith(x, y, m * sky.nebA * 2)) { const k = fbm(x * sc * 6, y * sc * 6 + 11); put(x, y, N[k < 0.45 ? 0 : k < 0.58 ? 1 : 2], 0.35 + m * 0.3); }
     }
-    // soleil ou lune, avec halo tramé
-    const night = theme === 'dark', sx = Math.round(BW * (night ? 0.82 : 0.78)), sy = Math.round(BH * (night ? 0.16 : 0.2)), R = Math.round(Math.min(BW, BH) * 0.045);
-    for (let j = -R * 4; j <= R * 4; j++) for (let i = -R * 4; i <= R * 4; i++) {
-      const d = Math.hypot(i, j) / R; if (d > 4) continue;
-      if (d <= 1) { const crater = night && (hash(Math.floor((i + 40) / 3), Math.floor((j + 40) / 3)) > 0.82); bgx.fillStyle = crater ? '#c8c4e0' : sky.sun; bgx.fillRect(sx + i, sy + j, 1, 1); }
-      else if (dith(sx + i, sy + j, (1 - (d - 1) / 3) ** 2 * (night ? 0.45 : 0.6))) { bgx.globalAlpha = 0.35; bgx.fillStyle = sky.halo; bgx.fillRect(sx + i, sy + j, 1, 1); bgx.globalAlpha = 1; }
+    // étoiles fixes (pâles à l'aube)
+    for (let k = 0; k < (BW * BH) / 90; k++) { const x = Math.floor(hash(k, 21) * BW), y = Math.floor(hash(k, 22) * BH * 0.8), b = hash(k, 23);
+      if (hash(k, 24) > sky.stars) continue; put(x, y, b > 0.9 ? [255, 236, 190] : [255, 255, 255], 0.35 + b * 0.5); }
+    // grande planète à anneaux, éclairée du haut à droite
+    const R = Math.round(Math.min(BW, BH) * PLANET.r), px0 = Math.round(BW * PLANET.x), py0 = Math.round(BH * PLANET.y), P5 = sky.planet.map(hex), RG = sky.ring.map(hex);
+    const ringPix = (front) => { for (let a = 0; a < Math.PI * 2; a += 0.6 / R) for (let w = 0; w < R * 0.55; w += 0.7) {
+      const rr = R * 1.35 + w, x = px0 + Math.cos(a) * rr, y = py0 + Math.sin(a) * rr * 0.26 - Math.cos(a) * rr * 0.12, isFront = Math.sin(a) > 0;
+      if (isFront !== front || x < 0 || y < 0 || x >= BW || y >= BH) continue;
+      if (!front && Math.hypot(x - px0, y - py0) < R) continue;
+      const gap = w > R * 0.3 && w < R * 0.36; if (gap) continue;
+      const tone = RG[w < R * 0.12 ? 2 : w < R * 0.3 ? 1 : 0]; put(Math.floor(x), Math.floor(y), tone, front ? 0.92 : 0.6); } };
+    ringPix(false);
+    for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) {
+      const d = Math.hypot(x, y) / R; if (d > 1) continue; const X = px0 + x, Y = py0 + y; if (X < 0 || Y < 0 || X >= BW || Y >= BH) continue;
+      const nz = Math.sqrt(1 - d * d), light = clamp((x / R) * 0.55 + (-y / R) * 0.45 + nz * 0.55, 0, 1); // lumière du haut à droite
+      const bands = fbm(x / R * 1.2 + 3, (y / R) * 6 + fbm(x / R * 2, y / R * 2) * 1.5) * 1.4;
+      const l = clamp(light * 0.85 + (bands - 0.7) * 0.35, 0, 0.999) * 4, i = Math.floor(l);
+      put(X, Y, P5[4 - Math.min(4, i + (dith(X, Y, l - i) ? 1 : 0))]);
+      if (d > 0.93 && light > 0.3) put(X, Y, P5[0], 0.5); // liseré de lumière
     }
+    ringPix(true);
+    // halo autour de la planète
+    for (let y = -R * 2; y <= R * 2; y++) for (let x = -R * 2; x <= R * 2; x++) { const d = Math.hypot(x, y) / R; if (d <= 1.02 || d > 2) continue; const X = px0 + x, Y = py0 + y;
+      if (X < 0 || Y < 0 || X >= BW || Y >= BH) continue; if (dith(X, Y, ((2 - d) / 1) ** 2 * 0.35)) put(X, Y, P5[1], 0.25); }
+    // petite lune avec cratères
+    const mr = Math.max(4, Math.round(Math.min(BW, BH) * MOON.r)), mx0 = Math.round(BW * MOON.x), my0 = Math.round(BH * MOON.y), MC = hex(sky.moon);
+    for (let y = -mr * 3; y <= mr * 3; y++) for (let x = -mr * 3; x <= mr * 3; x++) { const d = Math.hypot(x, y) / mr, X = mx0 + x, Y = my0 + y;
+      if (X < 0 || Y < 0 || X >= BW || Y >= BH) continue;
+      if (d <= 1) { const cr = hash(Math.floor((x + 50) / 2), Math.floor((y + 50) / 2)) > 0.8; put(X, Y, cr ? MC.map((v) => v * 0.86) : MC); }
+      else if (d < 3 && dith(X, Y, ((3 - d) / 2) ** 2 * 0.5)) put(X, Y, MC, 0.3); }
+    bgx.putImageData(img, 0, 0);
     CLOUDS.length = 0;
     const cw = 320;
-    CLOUDS.push({ c: cloudStrip(1, cw, 46, sky.cloud.map((c) => mixc(c, S[2], 0.55)), 0.7), y: 0.66, v: 1.2, par: 0.05, a: 0.9 });
-    CLOUDS.push({ c: cloudStrip(2, cw, 60, sky.cloud.map((c) => mixc(c, S[3], 0.25)), 1), y: 0.78, v: 2.4, par: 0.1, a: 1 });
-    CLOUDS.push({ c: cloudStrip(3, cw, 70, sky.cloud, 1.2), y: 0.9, v: 4, par: 0.16, a: 1 });
+    CLOUDS.push({ c: cloudStrip(1, cw, 46, sky.cloud.map((c) => mixc(c, S[3], 0.5)), 0.7), y: 0.68, v: 1.2, par: 0.05, a: 0.85 });
+    CLOUDS.push({ c: cloudStrip(2, cw, 60, sky.cloud.map((c) => mixc(c, S[4], 0.25)), 1), y: 0.8, v: 2.4, par: 0.1, a: 1 });
+    CLOUDS.push({ c: cloudStrip(3, cw, 70, sky.cloud, 1.2), y: 0.92, v: 4, par: 0.16, a: 1 });
     for (const c of CLOUDS) { const d = c.c.getContext('2d').getImageData(2, c.c.height - 2, 1, 1).data; c.fill = `rgb(${d[0]},${d[1]},${d[2]})`; }
     bgDirty = false;
   }
-  const STARS = Array.from({ length: 260 }, (_, i) => [hash(i, 1), hash(i, 2) * 0.7, hash(i, 3)]);
-  const MINIS = [[-0.42, 0.28, 'mini_0', 0.55], [0.4, 0.33, 'mini_1', 0.5], [-0.2, 0.1, 'mini_2', 0.35], [0.22, 0.08, 'mini_3', 0.32], [0.46, 0.12, 'mini_2', 0.3], [-0.46, 0.1, 'mini_3', 0.28]];
+  const STARS = Array.from({ length: 140 }, (_, i) => [hash(i, 1), hash(i, 2) * 0.62, hash(i, 3)]);
+  const MINIS = [[-0.42, 0.3, 'mini_0', 0.55], [0.4, 0.35, 'mini_1', 0.5], [-0.2, 0.12, 'mini_2', 0.35], [0.22, 0.1, 'mini_3', 0.32], [0.46, 0.14, 'mini_2', 0.3], [-0.46, 0.12, 'mini_3', 0.28]];
   const LANTERNS = Array.from({ length: 18 }, (_, i) => ({ x: hash(i, 9), s: 0.4 + hash(i, 8) * 0.6, p: hash(i, 7) }));
-  const birds = [];
+  const birds = [], comets = [];
   function drawBackground(t) {
     if (bgDirty) drawSky();
     const night = theme === 'dark';
     ctx.setTransform(PX * dpr, 0, 0, PX * dpr, 0, 0); ctx.imageSmoothingEnabled = false;
     ctx.drawImage(bgc, 0, 0);
     const px = (cam.x / 40), py = (cam.y / 60);
-    if (night) { // étoiles qui scintillent
-      for (let i = 0; i < STARS.length; i++) { const [a, b, c] = STARS[i]; const tw = Math.sin(t * (0.8 + c * 2) + i * 3); if (tw < -0.6) continue;
-        ctx.globalAlpha = 0.4 + c * 0.6; ctx.fillStyle = c > 0.93 ? '#ffe9a8' : c > 0.85 ? '#a8d8ff' : '#ffffff';
-        const x = Math.floor(((a * BW - px * 0.5) % BW + BW) % BW), y = Math.floor(b * BH - py * 0.3); ctx.fillRect(x, y, 1, 1); if (c > 0.96 && tw > 0.5) { ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x, y - 1, 1, 3); } }
-      ctx.globalAlpha = 1;
-      // aurore : rubans qui ondulent
-      for (const [base, c1, c2, al, k] of [[0.2, '#4affc0', '#3ad0ff', 0.5, 0], [0.28, '#9a7aff', '#ff7ad8', 0.32, 1]]) {
-        for (let x = 0; x < BW; x += 1) {
-          const y = BH * base + Math.sin(x / 40 + t * 0.25 + k) * 8 + Math.sin(x / 15 - t * 0.5 + k * 2) * 3, h = 18 + Math.sin(x / 22 + t * 0.6 + k) * 8;
-          for (let j = 0; j < h; j++) { const f = j / h; if (!dith(x, j, (1 - f) * al)) continue; ctx.fillStyle = f < 0.4 ? c1 : c2; ctx.globalAlpha = 0.5; ctx.fillRect(x, Math.round(y - j), 1, 1); }
-        }
-      }
-      ctx.globalAlpha = 1;
-    } else { // rayons de soleil qui tournent lentement
-      const sx = BW * 0.78, sy = BH * 0.2;
-      ctx.globalAlpha = 0.07; ctx.fillStyle = '#ffffff';
-      for (let k = 0; k < 7; k++) { const a = t * 0.02 + k * 0.9; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(a) * BW, sy + Math.sin(a) * BW); ctx.lineTo(sx + Math.cos(a + 0.12) * BW, sy + Math.sin(a + 0.12) * BW); ctx.fill(); }
-      ctx.globalAlpha = 1;
-    }
+    // étoiles qui scintillent (plus nombreuses la nuit)
+    for (let i = 0; i < STARS.length * (night ? 1 : 0.35); i++) { const [a, b, c] = STARS[i]; const tw = Math.sin(t * (0.8 + c * 2) + i * 3); if (tw < 0.2) continue;
+      ctx.globalAlpha = (tw - 0.2) * (night ? 1 : 0.7); ctx.fillStyle = c > 0.9 ? '#ffe9a8' : c > 0.8 ? '#a8d8ff' : '#ffffff';
+      const x = Math.floor(((a * BW - px * 0.5) % BW + BW) % BW), y = Math.floor(b * BH - py * 0.3); ctx.fillRect(x, y, 1, 1); if (c > 0.6 && tw > 0.8) { ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x, y - 1, 1, 3); } }
+    ctx.globalAlpha = 1;
+    // étoiles filantes
+    if (Math.random() < (night ? 0.006 : 0.002) && comets.length < 2) comets.push({ x: Math.random() * BW * 0.8 + BW * 0.2, y: Math.random() * BH * 0.3, life: 0 });
+    for (let k = comets.length - 1; k >= 0; k--) { const c = comets[k]; c.life += 0.016; const L = 14, a = 1 - c.life;
+      for (let j = 0; j < L; j++) { ctx.globalAlpha = a * (1 - j / L); ctx.fillStyle = j < 2 ? '#ffffff' : '#ffe0f0'; ctx.fillRect(Math.round(c.x - c.life * 90 + j * 2), Math.round(c.y + c.life * 45 - j), 1, 1); }
+      if (c.life >= 1) comets.splice(k, 1); }
+    ctx.globalAlpha = 1;
     // îlots lointains (brume)
     const ms = Math.min(1, BW / 420); for (const [mx, my, k, s] of MINIS) { const im = IMG[k]; if (!im) continue; const w = Math.round(im.width * s * ms / PX * 2);
       ctx.globalAlpha = night ? 0.55 : 0.7; ctx.drawImage(im, Math.round(BW / 2 + mx * BW - px * 2 * s - w / 2), Math.round(my * BH + Math.sin(t * 0.4 + mx * 9) * 2 - py * s), w, w); }
@@ -502,6 +658,7 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
     ctx.setTransform(s, 0, 0, s, (v.cx - cam.x * cam.z) * dpr, (v.cy - cam.y * cam.z) * dpr);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(stat, minX, minY);
+    for (const isl of islands) if (isl.animAt && ANIM['base_' + isl.id]) ctx.drawImage(ANIM['base_' + isl.id][Math.floor(t * 5) % 8], isl.animAt[0], isl.animAt[1]);
     lights = []; later = [];
     for (const f of FALLS) drawFall(f, t);
     step(dt);
@@ -524,6 +681,11 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
       ctx.globalCompositeOperation = 'source-over';
     }
     later.forEach((f) => f());
+    if (DEBUG) for (const isl of islands) { // contrôle : losange du plateau et emprises des objets
+      const dia = (u0, v0, d, c) => { ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.beginPath(); [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], k) => { const p = P(isl, u0 + a * d, v0 + b * d); k ? ctx.lineTo(...p) : ctx.moveTo(...p); }); ctx.closePath(); ctx.stroke(); };
+      dia(0, 0, 1, '#ff0000'); dia(0, 0, RIM, '#00ffff');
+      for (const f of isl.foot) dia(f.u, f.v, f.d, f.solid ? '#ffff00' : '#00ff00');
+    }
     // îlots qui passent devant, très flous (profondeur)
     if (!preview) placeLabels(v);
     if (alive) raf = requestAnimationFrame(frame);
@@ -593,11 +755,12 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
   const ready = Promise.all(loads).then(() => {
     for (const o of objects) if (o.anim && !ANIM[o.img]) animFrames(o.img, o.anim === 'lave' ? 'lave' : 'eau');
     buildStatic();
+    baseAnims();
     if (alive) raf = requestAnimationFrame(frame);
   });
   const api = {
     ready,
-    setTheme(t) { if (t === theme) return; theme = t; bgDirty = true; if (IMG.base_std) buildStatic(); },
+    setTheme(t) { if (t === theme) return; theme = t; bgDirty = true; if (IMG.base_olympe) buildStatic(); },
     focus(id) { const i = byId[id]; if (i) flyTo(i.x, i.y + 10, clamp(Math.max(cam.z, zFit * 2), zMin(), zMax())); },
     focusAgent(id) { const o = actors.find((x) => x.a.id === id); if (o) flyTo(o.x, o.y - 20, clamp(Math.max(cam.z, zFit * 2.6), zMin(), zMax())); },
     reset() { flyTo(0, 40, zFit); },
