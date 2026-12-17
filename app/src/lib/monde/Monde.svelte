@@ -147,7 +147,7 @@
   {/if}
 
   <!-- Barre du haut : retour au menu, onglets du QG, services, moteurs -->
-  <div class="top">
+  <div class="bar">
     <div class="left">
       <button class="brand chip" onclick={() => go('home')} aria-label="Retour au menu d'Eterland" title="Retour au menu">
         <Logo size={22} /><span>Eterland</span>
@@ -317,8 +317,8 @@
   .panel { border-radius: 22px; }
 
   /* barre du haut */
-  .top { position: absolute; z-index: 6; left: 0; right: 0; top: 0; padding: max(0.8rem, env(safe-area-inset-top)) 0.8rem 0; display: flex; align-items: center; gap: 0.6rem; pointer-events: none; }
-  .top > * { pointer-events: auto; }
+  .bar { position: absolute; z-index: 6; left: 0; right: 0; top: 0; padding: max(0.8rem, env(safe-area-inset-top)) 0.8rem 0; display: flex; align-items: center; gap: 0.6rem; pointer-events: none; }
+  .bar > * { pointer-events: auto; }
   .left { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
   .brand { display: inline-flex; align-items: center; gap: 0.5rem; height: 2.7rem; padding: 0 0.9rem 0 0.65rem; font: 600 1.08rem/1 var(--font-display, serif); flex: none;
     transition: transform 0.2s var(--ease-out); }
@@ -424,7 +424,7 @@
   .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--bad); }
 
   /* téléphone */
-  .monde:not(.wide) .top { flex-wrap: wrap; row-gap: 0.5rem; }
+  .monde:not(.wide) .bar { flex-wrap: wrap; row-gap: 0.5rem; }
   .monde:not(.wide) .left { display: contents; }
   .monde:not(.wide) .brand { order: 0; height: 2.5rem; font-size: 1rem; }
   .monde:not(.wide) .right { order: 1; }
