@@ -1,530 +1,615 @@
-// Moteur de la carte du QG (page Monde) : îles flottantes en pixel art, ponts, agents qui marchent,
-// fonds animés. Canvas 2D dessiné en basse résolution puis agrandi sans lissage.
-// Images : PixelLab (générées pour Eterland), dans /qg/ (public). Réglages de chaque style : styles.js.
-export function createQG({ canvas, labels, style, assets, poles, agents, theme: theme0, fond: fond0, insets, onAgent, onHover, onIsland }) {
-  const ST = style, K = ST.size / 256, PAD = ST.pad || 0, A = assets, POLES = poles, AGENTS = agents, SPOTS = ST.spots;
-  const INS = { right: 0, ...insets };
-  const VW = () => canvas.clientWidth || 1, VH = () => canvas.clientHeight || 1;
-  let theme = theme0, alive = true, raf = 0;
-  const IMG = {};
-  const load = (key, src) => new Promise(res => { const im = new Image(); im.onload = () => { IMG[key] = im; res(); }; im.onerror = () => res(); im.src = src; });
-  const ASSET = p => '/qg/' + p;
-  const loads = [];
-  for (const p of POLES) loads.push(load('isl_' + p.id, ASSET(`iles/${ST.id}/${p.id}.png`)));
-  for (const k of A.props) loads.push(load(k, ASSET(`decor/${k}.png`)));
-  for (const [id, L] of Object.entries(ST.occ || {})) L.forEach((r, k) => loads.push(load(`occ_${id}_${k}`, ASSET(`iles/${ST.id}/occ_${id}_${k}.png`))));
-  for (const a of AGENTS) for (const [k, m] of Object.entries(A.agents[a.sprite] || {})) loads.push(load(`${a.sprite}_${k}`, ASSET(m.src)));
-  // ======================= Canvas pixel =======================
-  const cv = canvas, out = cv.getContext('2d');
-  const buf = document.createElement('canvas'), g = buf.getContext('2d');
-  let BW = 0, BH = 0, dev = 2, dpr = 1;
-  const hash = (a, b = 0) => { let h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
-  const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  const mix = (h, h2, t) => { const a = hex(h), b = hex(h2); return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`; };
-  const lite = (h, t) => mix(h, '#ffffff', t);
-  function px(x, y, w, h, c) { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); }
-  function disc(cx, cy, rx, ry, c) { g.fillStyle = c; for (let y = -ry; y <= ry; y++) { const w = Math.round(rx * Math.sqrt(Math.max(0, 1 - (y / (ry + .5)) ** 2))); g.fillRect(Math.round(cx - w), Math.round(cy + y), w * 2 + 1, 1); } }
+// Moteur de la carte du QG (page Monde) : archipel en pixel art, ponts, agents qui marchent et travaillent.
+// Le monde est dessiné en pixels « monde » puis mis à l'échelle sans lissage : on peut zoomer librement
+// (molette, pincer, double-clic) et se déplacer (glisser, avec élan). Images : PixelLab, dans /qg/v3.
+// Ce qu'il y a sur la carte : scene.js. Le fond (ciel vivant, mer de nuages) suit l'heure et le thème.
+import { BASES, PLACES, ISLANDS, BRIDGES, GHOSTS } from './scene.js';
+import SIZES from './sizes.json';
 
-  // ======================= Placement des îles (anneaux extensibles) =======================
-  // 6 places sur l'anneau 1 ; les places suivantes vont sur l'anneau 2 (« + Nouveau pôle »)
-  const SP = 1.28, RX = 330 * K * .92 * SP, RY = 238 * K * .92 * SP, ANG = [-90, -30, 30, 90, 150, 210];
-  const islands = POLES.map(p => {
-    if (p.ring === undefined) return { ...p, x: 0, y: 0, ph: 0 };
-    const a = ANG[p.ring] * Math.PI / 180;
-    return { ...p, x: Math.round(Math.cos(a) * RX), y: Math.round(Math.sin(a) * RY), ph: p.ring * 1.3 };
+const ASSET = (p) => '/qg/' + p;
+const hash = (a, b = 0) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+const dith = (x, y, v) => v > BAYER[(y & 3) * 4 + (x & 3)];
+const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const mixc = (a, b, t) => { const A = hex(a), B = hex(b); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',')})`; };
+
+// Où la lumière s'allume la nuit, en fractions de l'image [x, y, rayon, couleur]
+const LIGHTS = {
+  lanterne: [[0.5, 0.22, 22, '#ffb347']], reverbere: [[0.78, 0.22, 22, '#ffd27a']], brasero: [[0.5, 0.3, 30, '#ff9a3a']],
+  lave: [[0.45, 0.45, 70, '#ff6a20']], bat_forge: [[0.31, 0.72, 46, '#ff8a2a'], [0.2, 0.08, 18, '#ffb347']],
+  bat_olympe: [[0.18, 0.62, 18, '#ffc870'], [0.82, 0.62, 18, '#ffc870'], [0.5, 0.5, 40, '#ffe2a0']],
+  bat_vigie: [[0.72, 0.25, 20, '#ffd27a'], [0.45, 0.6, 16, '#ffc870']], bat_archives: [[0.45, 0.35, 26, '#ffd27a'], [0.6, 0.5, 18, '#ffc870']],
+  bat_muses: [[0.5, 0.3, 40, '#ffd9a0']], bat_tresor: [[0.5, 0.55, 26, '#ffd36a']], bat_gymnase: [[0.12, 0.45, 14, '#ffb347'], [0.4, 0.55, 18, '#ffc870']],
+  cristal: [[0.5, 0.5, 26, '#6ad8ff']], fontaine_arcenciel: [[0.5, 0.2, 30, '#ffd0ff']], chouette: [[0.45, 0.3, 26, '#ffe08a']],
+  coffre: [[0.5, 0.4, 16, '#ffd36a']], pieces: [[0.5, 0.5, 18, '#ffd36a']],
+};
+
+export function createQG({ canvas, labels, sprites, agents, poles = [], theme: theme0, insets, onAgent, onHover, onIsland, preview = false }) {
+  const cv = canvas, ctx = cv.getContext('2d');
+  let theme = theme0, alive = true, raf = 0, dpr = 1;
+  const INS = { right: 0, bottom: 0, top: 0, ...insets };
+  const VW = () => cv.clientWidth || 1, VH = () => cv.clientHeight || 1;
+
+  // ======================= Images =======================
+  const IMG = {};
+  const loads = [];
+  const load = (key, src) => loads.push(new Promise((res) => { const im = new Image(); im.onload = () => { IMG[key] = im; res(); }; im.onerror = () => res(); im.src = src; }));
+  for (const [k, b] of Object.entries(BASES)) load('base_' + k, ASSET(b.src));
+  const used = new Set(ISLANDS.flatMap((i) => i.o.map((o) => o[0])));
+  for (const k of used) load(k, ASSET(`v3/o/${k}.png`));
+  for (const g of GHOSTS) load(g.img, ASSET(`decor/${g.img}.png`));
+  for (const k of ['mini_0', 'mini_1', 'mini_2', 'mini_3']) load(k, ASSET(`decor/${k}.png`));
+  const actorsIn = agents.map((a) => ({ ...a }));
+  for (const a of actorsIn) for (const [k, m] of Object.entries(sprites.agents[a.sprite] || {})) load(`${a.sprite}_${k}`, ASSET(m.src));
+
+  // ======================= Le monde =======================
+  const islands = ISLANDS.map((d) => {
+    const B = BASES[d.base], at = d.at || PLACES[d.place];
+    return { ...(poles.find((p) => p.id === d.id) || {}), ...d, B, x: at[0], y: at[1] };
   });
-  const ghosts = [[-330 * K * SP, -250 * K * SP, 'chantier_0'], [330 * K * SP, -250 * K * SP, 'chantier_2']].map(([x, y, s], i) => ({ id: 'ghost' + i, x: Math.round(x), y: Math.round(y), s, ph: 2 + i }));
-  const minis = [[-470, 60, 'mini_0', .9], [480, 90, 'mini_1', .9], [-250, -330, 'mini_2', .7], [260, -360, 'mini_3', .6], [-560, 260, 'mini_1', .6], [560, 300, 'mini_0', .55], [-60, -420, 'mini_3', .5]];
+  const byId = Object.fromEntries(islands.map((i) => [i.id, i]));
+  const P = (isl, u, v) => [isl.x + (u - v) * isl.B.hw / 2, isl.y + (u + v) * isl.B.hh / 2];
+  const objects = [];
+  for (const isl of islands) {
+    isl.blocks = [];
+    for (const [img, u, v, opt = {}] of isl.o) {
+      const [w, h] = SIZES[img] || [32, 32];
+      const [x, y] = P(isl, u, v);
+      const gc = img.startsWith('bat_') || ['fontaine', 'fontaine_arcenciel', 'lave', 'chouette'].includes(img) || img.startsWith('bureau') || ['banc', 'banc_marbre', 'tonneaux', 'halteres', 'puits', 'coffre', 'jardiniere', 'rocher'].includes(img)
+        ? Math.min(Math.round(w / 4), Math.round(h / 2)) : 3;
+      const o = { img, isl: isl.id, x, y, w, h, gc, flip: !!opt.flip, anim: opt.anim, desk: opt.desk, r: opt.r ?? 10 };
+      objects.push(o);
+      if (o.r) isl.blocks.push([x, y - gc, o.r, o.r * 0.5]);
+    }
+  }
+  // falls of water and lava down the cliffs (front faces only)
+  const FALLS = [
+    { isl: 'olympe', u: 1, v: 0.38, kind: 'eau', len: 230 }, { isl: 'archives', u: 1, v: 0.55, kind: 'arc', len: 170 },
+    { isl: 'forge', u: 0.3, v: 1, kind: 'lave', len: 160 }, { isl: 'gymnase', u: 0.6, v: 1, kind: 'eau', len: 120 },
+  ].map((f) => { const p = P(byId[f.isl], f.u * 0.985, f.v * 0.985); return { ...f, x: p[0], y: p[1] }; });
+
+  // ---- marche : une grille par île, sans les bâtiments, l'eau, la lave, ni le vide ----
+  const CELL = 5;
+  for (const isl of islands) {
+    const { hw, hh } = isl.B, cols = Math.ceil((hw * 2) / CELL), rows = Math.ceil((hh * 2) / CELL);
+    const ok = new Uint8Array(cols * rows);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const x = isl.x - hw + (c + 0.5) * CELL, y = isl.y - hh + (r + 0.5) * CELL;
+      if (Math.abs(x - isl.x) / hw + Math.abs(y - isl.y) / hh > 0.84) continue;
+      if (isl.blocks.some(([bx, by, rx, ry]) => ((x - bx) / rx) ** 2 + ((y - by) / ry) ** 2 < 1)) continue;
+      ok[r * cols + c] = 1;
+    }
+    isl.grid = { cols, rows, ok, x0: isl.x - hw, y0: isl.y - hh };
+  }
+  const cellOf = (isl, x, y) => [Math.floor((x - isl.grid.x0) / CELL), Math.floor((y - isl.grid.y0) / CELL)];
+  const free = (isl, c, r) => c >= 0 && r >= 0 && c < isl.grid.cols && r < isl.grid.rows && isl.grid.ok[r * isl.grid.cols + c] === 1;
+  const center = (isl, c, r) => [isl.grid.x0 + (c + 0.5) * CELL, isl.grid.y0 + (r + 0.5) * CELL];
+  function nearestFree(isl, x, y) {
+    const [c0, r0] = cellOf(isl, x, y);
+    for (let d = 0; d < 40; d++) for (let dr = -d; dr <= d; dr++) for (let dc = -d; dc <= d; dc++) {
+      if (Math.max(Math.abs(dr), Math.abs(dc)) !== d) continue;
+      if (free(isl, c0 + dc, r0 + dr)) return [c0 + dc, r0 + dr];
+    }
+    return null;
+  }
+  function randomFree(isl) {
+    const g = isl.grid;
+    for (let k = 0; k < 200; k++) { const c = Math.floor(Math.random() * g.cols), r = Math.floor(Math.random() * g.rows); if (free(isl, c, r)) return [c, r]; }
+    return null;
+  }
+  function los(isl, a, b) { // ligne droite libre entre deux cases
+    const n = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) * 2;
+    for (let k = 0; k <= n; k++) { const c = Math.round(a[0] + (b[0] - a[0]) * k / Math.max(1, n)), r = Math.round(a[1] + (b[1] - a[1]) * k / Math.max(1, n)); if (!free(isl, c, r)) return false; }
+    return true;
+  }
+  function route(isl, fromXY, toCell) { // A* sur la grille, puis on tire des lignes droites
+    const g = isl.grid, start = nearestFree(isl, fromXY[0], fromXY[1]); if (!start || !toCell) return null;
+    const key = (c, r) => r * g.cols + c, goal = key(toCell[0], toCell[1]);
+    const gs = new Map([[key(...start), 0]]), prev = new Map(), open = [[0, start[0], start[1]]];
+    let found = false, guard = 0;
+    while (open.length && guard++ < 6000) {
+      let bi = 0; for (let i = 1; i < open.length; i++) if (open[i][0] < open[bi][0]) bi = i;
+      const [, c, r] = open.splice(bi, 1)[0], k = key(c, r);
+      if (k === goal) { found = true; break; }
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const nc = c + dc, nr = r + dr; if (!free(isl, nc, nr)) continue;
+        if (dc && dr && (!free(isl, c + dc, r) || !free(isl, c, r + dr))) continue;
+        const nk = key(nc, nr), ng = gs.get(k) + (dc && dr ? 1.414 : 1);
+        if (ng < (gs.get(nk) ?? 1e9)) { gs.set(nk, ng); prev.set(nk, k); open.push([ng + Math.hypot(toCell[0] - nc, toCell[1] - nr), nc, nr]); }
+      }
+    }
+    if (!found) return null;
+    const cells = []; for (let k = goal; k !== undefined; k = prev.get(k)) cells.unshift([k % g.cols, Math.floor(k / g.cols)]);
+    const out = []; let a = cells[0];
+    for (let i = 1; i < cells.length; i++) if (i === cells.length - 1 || !los(isl, a, cells[i + 1])) { out.push(center(isl, ...cells[i])); a = cells[i]; }
+    return out;
+  }
+
+  // ---- ponts : d'un bord de plateau à l'autre, du côté qui se fait face ----
+  const SPOTS = [[0, -1], [1, 0], [0, 1], [-1, 0], [-1, -1], [1, 1], [-1, 1], [1, -1]];
+  function landing(isl, tx, ty) {
+    let best = null, bd = -2;
+    const L = Math.hypot(tx - isl.x, ty - isl.y);
+    for (const [u, v] of SPOTS) {
+      const p = P(isl, u, v), d = ((p[0] - isl.x) * (tx - isl.x) + (p[1] - isl.y) * (ty - isl.y)) / (Math.hypot(p[0] - isl.x, p[1] - isl.y) * L);
+      if (d > bd) { bd = d; best = [u, v]; }
+    }
+    return { edge: P(isl, best[0] * 0.97, best[1] * 0.97), walk: P(isl, best[0] * 0.74, best[1] * 0.74) };
+  }
+  const bridges = BRIDGES.map((b) => {
+    const A = byId[b.a], B = byId[b.b], la = landing(A, B.x, B.y), lb = landing(B, A.x, A.y);
+    return { ...b, A, B, p0: la.edge, p1: lb.edge, w0: la.walk, w1: lb.walk, L: Math.hypot(lb.edge[0] - la.edge[0], lb.edge[1] - la.edge[1]) };
+  });
+  // vecteur perpendiculaire au pont, dans le plan du sol (projection 2:1)
+  function perp(dx, dy) {
+    const a = dy + dx / 2, b = dy - dx / 2, L = Math.hypot(a, b) || 1, pa = -b / L, pb = a / L;
+    return [pa - pb, (pa + pb) / 2];
+  }
+
+  // ======================= Calque fixe : bases, ponts, chantiers =======================
+  const minX = -1160, minY = -700, maxX = 1160, maxY = 960;
+  const stat = document.createElement('canvas'); stat.width = maxX - minX; stat.height = maxY - minY;
+  const sg = stat.getContext('2d');
+  function rect(g, x, y, w, h, c) { g.fillStyle = c; g.fillRect(Math.round(x - minX), Math.round(y - minY), w, h); }
+  function drawBridge(g, br) {
+    const { p0, p1, main } = br, dx = p1[0] - p0[0], dy = p1[1] - p0[1], L = Math.hypot(dx, dy);
+    const [nx, ny] = perp(dx, dy), half = main ? 15 : 6;
+    const sag = (u) => (main ? 0 : Math.sin(u * Math.PI) * Math.min(9, L * 0.05));
+    const at = (u, s, h = 0) => [p0[0] + dx * u + nx * s - minX, p0[1] + dy * u + ny * s + sag(u) - h - minY];
+    const W = theme === 'dark' ? ['#9a6e48', '#7a5234', '#3a2416', '#c09468'] : ['#c8935c', '#a8743f', '#5a3a20', '#e6b87e'];
+    const ST = ['#efe9dc', '#cfc6b4', '#8a8070', '#ffffff'];
+    const quad = (A, B, C, D, c) => { g.fillStyle = c; g.beginPath(); g.moveTo(...A); g.lineTo(...B); g.lineTo(...C); g.lineTo(...D); g.closePath(); g.fill(); };
+    const line = (pts, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.stroke(); };
+    const N = Math.max(4, Math.round(L / (main ? 4 : 3.5)));
+    const rail = (side, h) => { const pts = []; for (let k = 0; k <= 24; k++) pts.push(at(k / 24, half * side, h)); return pts; };
+    // rambarde du fond, puis le tablier planche par planche, puis la rambarde de devant
+    line(rail(-1, main ? 8 : 7), W[2], main ? 2 : 1);
+    for (let k = 0; k < N; k++) {
+      const u0 = k / N, u1 = (k + 0.82) / N, c = main ? (k % 5 === 0 ? W[3] : k % 2 ? W[0] : W[1]) : (k % 3 === 0 ? W[1] : W[0]);
+      quad(at(u0, -half), at(u1, -half), at(u1, half), at(u0, half), c);
+    }
+    // épaisseur du tablier vue de devant
+    for (let k = 0; k < N; k++) { const u0 = k / N, u1 = (k + 1) / N; const A = at(u0, half), B = at(u1, half); quad(A, B, [B[0], B[1] + (main ? 3 : 2)], [A[0], A[1] + (main ? 3 : 2)], main ? ST[2] : W[2]); }
+    if (main) { line(rail(-1, 0), ST[1], 2); line(rail(1, 0), ST[1], 2); }
+    const posts = Math.max(2, Math.round(L / (main ? 18 : 14)));
+    for (let k = 0; k <= posts; k++) for (const s of [-1, 1]) { const [x, y] = at(k / posts, half * s); g.fillStyle = W[2]; g.fillRect(Math.round(x), Math.round(y - (main ? 8 : 7)), main ? 2 : 1, main ? 8 : 7); }
+    line(rail(1, main ? 8 : 7), W[2], main ? 2 : 1);
+    if (main) line(rail(1, 7), W[3], 1);
+    if (main) { // piliers de pierre aux deux bouts, avec lanterne
+      for (const u of [0, 1]) for (const s of [-1, 1]) {
+        const [X0, Y0] = at(u, (half + 2) * s), X = Math.round(X0), Y = Math.round(Y0);
+        g.fillStyle = ST[2]; g.fillRect(X - 3, Y - 20, 7, 21); g.fillStyle = ST[0]; g.fillRect(X - 2, Y - 20, 5, 20); g.fillStyle = ST[1]; g.fillRect(X + 1, Y - 20, 2, 20);
+        g.fillStyle = ST[2]; g.fillRect(X - 4, Y - 23, 9, 3); g.fillStyle = ST[3]; g.fillRect(X - 3, Y - 24, 7, 1);
+        g.fillStyle = '#3a2a20'; g.fillRect(X - 2, Y - 30, 5, 6); g.fillStyle = '#ffd27a'; g.fillRect(X - 1, Y - 29, 3, 4); g.fillStyle = '#3a2a20'; g.fillRect(X - 2, Y - 32, 5, 2);
+      }
+      // bannières de la couleur du pôle au milieu
+      const col = br.B.color || '#d9773b';
+      for (const s of [-1, 1]) {
+        const [X0, Y0] = at(0.5, (half + 1) * s), X = Math.round(X0), Y = Math.round(Y0);
+        g.fillStyle = W[2]; g.fillRect(X, Y - 26, 1, 27); g.fillStyle = col; g.fillRect(X + 1, Y - 25, 6, 10); g.fillRect(X + 1, Y - 15, 2, 2); g.fillRect(X + 5, Y - 15, 2, 2);
+        g.fillStyle = '#ffffff'; g.fillRect(X + 2, Y - 22, 3, 1);
+      }
+    }
+  }
+  function buildStatic() {
+    sg.clearRect(0, 0, stat.width, stat.height); sg.imageSmoothingEnabled = false;
+    for (const gh of GHOSTS) { // pointillés vers les places libres
+      const from = byId[gh.from], im = IMG[gh.img];
+      for (let k = 2; k < 18; k += 2) { const u = k / 20; rect(sg, from.x + (gh.at[0] - from.x) * u, from.y + (gh.at[1] - from.y) * u, 3, 1, theme === 'dark' ? '#8a82a8' : '#ffffff'); }
+      if (im) { sg.globalAlpha = 0.9; sg.drawImage(im, gh.at[0] - 64 - minX, gh.at[1] - 70 - minY); sg.globalAlpha = 1; }
+    }
+    for (const isl of islands.slice().sort((a, b) => a.y - b.y)) {
+      const im = IMG['base_' + isl.base]; if (!im) continue;
+      const X = Math.round(isl.x - isl.B.c[0] - minX), Y = Math.round(isl.y - isl.B.c[1] - minY);
+      if (isl.mirror) { sg.save(); sg.translate(X * 2 + im.width, 0); sg.scale(-1, 1); sg.drawImage(im, X, Y); sg.restore(); } else sg.drawImage(im, X, Y);
+    }
+    for (const br of bridges) drawBridge(sg, br);
+  }
+
+  // ======================= Eau et lave animées (8 images précalculées) =======================
+  const ANIM = {};
+  function animFrames(key, kind) {
+    const im = IMG[key]; if (!im) return;
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+    const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+    const base = g.getImageData(0, 0, c.width, c.height), d = base.data, mask = [];
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 50) continue;
+      const r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), s = mx ? (mx - mn) / mx : 0;
+      let h = 0; if (mx !== mn) { h = mx === r ? ((gg - b) / (mx - mn)) % 6 : mx === gg ? (b - r) / (mx - mn) + 2 : (r - gg) / (mx - mn) + 4; h = (h * 60 + 360) % 360; }
+      if (kind === 'eau' && h > 175 && h < 225 && s > 0.15 && mx > 0.55) mask.push(i);
+      if (kind === 'lave' && (h < 48 || h > 345) && s > 0.55 && mx > 0.75) mask.push(i);
+    }
+    const frames = [];
+    for (let f = 0; f < 8; f++) {
+      const out = new ImageData(new Uint8ClampedArray(d), c.width, c.height), o = out.data;
+      for (const i of mask) {
+        const p = i / 4, x = p % c.width, y = Math.floor(p / c.width);
+        const w = Math.sin((f / 8) * Math.PI * 2 + x * 0.45 + y * 0.9);
+        if (kind === 'eau') {
+          const k = 1 + w * 0.1, sp = hash(x * 3 + f, y) > 0.985;
+          o[i] = sp ? 255 : d[i] * k; o[i + 1] = sp ? 255 : d[i + 1] * k; o[i + 2] = sp ? 255 : Math.min(255, d[i + 2] * k + 6);
+        } else {
+          const k = 1 + w * 0.16, bub = hash(x + f * 7, y * 3) > 0.988;
+          o[i] = Math.min(255, d[i] * k + (bub ? 40 : 0)); o[i + 1] = Math.min(255, d[i + 1] * k + (bub ? 70 : 0)); o[i + 2] = d[i + 2] * (bub ? 1.5 : 1);
+        }
+      }
+      const fc = document.createElement('canvas'); fc.width = c.width; fc.height = c.height; fc.getContext('2d').putImageData(out, 0, 0); frames.push(fc);
+    }
+    ANIM[key] = frames;
+  }
 
   // ======================= Caméra =======================
-  const cam = { x: 0, y: 0, k: 0 };
-  const phoneish = () => VW() < 760;
-  function fitDev() {
-    const W = VW(), H = VH(), phone = phoneish();
-    const availW = (phone ? W : W - INS.right - 10) * dpr, availH = (phone ? H - 180 : H - 130) * dpr;
-    let f = Math.min(availW / (900 * K * .92 * SP), availH / (760 * K * .92 * SP));
-    if (phone) f = availW / (900 * K * .92 * SP * .8); // téléphone : la largeur compte, les îles du bord dépassent un peu
-    return f < 1 ? Math.max(.3, f) : Math.floor(f);
+  const WB = { x0: -980, y0: -560, x1: 980, y1: 640 }; // ce que la vue entière montre
+  const cam = { x: 0, y: 40, z: 1 }, vel = { x: 0, y: 0 };
+  let zFit = 1;
+  const view = () => {
+    const phone = VW() < 760, r = phone ? 0 : INS.right;
+    return { w: VW() - r, h: VH() - INS.top - INS.bottom, cx: (VW() - r) / 2, cy: INS.top + (VH() - INS.top - INS.bottom) / 2, phone };
+  };
+  function fit() {
+    const v = view();
+    zFit = Math.min(v.w / (WB.x1 - WB.x0), v.h / (WB.y1 - WB.y0)) * (v.phone ? 1.55 : 1.02);
+    return zFit;
   }
+  const zMin = () => zFit * 0.55, zMax = () => Math.max(4, zFit * 6);
+  function clampCam() {
+    cam.z = clamp(cam.z, zMin(), zMax());
+    cam.x = clamp(cam.x, WB.x0 + 80, WB.x1 - 80); cam.y = clamp(cam.y, WB.y0 + 60, WB.y1 - 60);
+  }
+  const toWorld = (sx, sy) => { const v = view(); return [(sx - v.cx) / cam.z + cam.x, (sy - v.cy) / cam.z + cam.y]; };
+  function zoomAt(f, sx, sy) {
+    const [wx, wy] = toWorld(sx, sy);
+    cam.z = clamp(cam.z * f, zMin(), zMax());
+    const v = view(); cam.x = wx - (sx - v.cx) / cam.z; cam.y = wy - (sy - v.cy) / cam.z; clampCam();
+  }
+  let tween = null;
+  function flyTo(x, y, z, ms = 650) { const f = { ...cam }, t0 = performance.now(); tween = (now) => { const u = Math.min(1, (now - t0) / ms), e = 1 - (1 - u) ** 3; cam.x = f.x + (x - f.x) * e; cam.y = f.y + (y - f.y) * e; cam.z = f.z + (z - f.z) * e; if (u >= 1) tween = null; }; }
   function resize() {
-    dpr = Math.min(3, devicePixelRatio || 1);
+    dpr = Math.min(preview ? 1.5 : 2, devicePixelRatio || 1);
     cv.width = Math.round(VW() * dpr); cv.height = Math.round(VH() * dpr);
-    const fd = fitDev(); dev = fd < 1 ? Math.min(1, fd * Math.pow(1.3, cam.k)) : Math.max(1, fd + cam.k);
-    BW = Math.ceil(cv.width / dev); BH = Math.ceil(cv.height / dev);
-    buf.width = BW; buf.height = BH; bgDirty = true;
+    const old = zFit; fit(); if (!resized) { cam.z = zFit; resized = true; } else cam.z *= zFit / old;
+    clampCam(); bgDirty = true;
   }
-  const center = () => [Math.round((phoneish() ? VW() / 2 : (VW() - INS.right) / 2) * dpr / dev), Math.round((phoneish() ? VH() * .47 : VH() * .5 - 6) * dpr / dev)];
+  let resized = false;
 
-  // ======================= Fonds : ciel, coucher de soleil, espace, aurore =======================
-  const bgc = document.createElement('canvas'), bg = bgc.getContext('2d');
-  let bgDirty = true;
-  const FONDS = [['ciel', 'Ciel'], ['coucher', 'Coucher de soleil'], ['espace', 'Espace'], ['aurore', 'Aurore']];
-  let fond = fond0 || 'ciel';
-  if (!FONDS.some(f => f[0] === fond)) fond = 'ciel';
-  const space = () => fond === 'espace';
-  const night = () => theme === 'dark' || fond === 'espace' || fond === 'aurore';
-  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + .5) / 16);
-  const dith = (x, y, v) => v > BAYER[(y & 3) * 4 + (x & 3)];
-  const STARS = Array.from({ length: 700 }, (_, i) => [hash(i, 1), hash(i, 2), hash(i, 3)]);
-  // bruit lisse pour les nébuleuses
-  function vnoise(x, y, s) { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-    const h = (a, b) => hash(a + s * 17.3, b - s * 9.1); return (h(xi, yi) * (1 - u) + h(xi + 1, yi) * u) * (1 - v) + (h(xi, yi + 1) * (1 - u) + h(xi + 1, yi + 1) * u) * v; }
-  const fbm = (x, y, s) => vnoise(x, y, s) * .55 + vnoise(x * 2.1, y * 2.1, s + 1) * .3 + vnoise(x * 4.3, y * 4.3, s + 2) * .15;
-  function grad(stops) { const gr = bg.createLinearGradient(0, 0, 0, BH); stops.forEach((c, i) => gr.addColorStop(i / (stops.length - 1), c)); bg.fillStyle = gr; bg.fillRect(0, 0, BW, BH); }
-  function nebula(cols, amt, seed, sc) { // nébuleuse tramée, cellules de 2 px
-    const C = 2;
-    for (let y = 0; y < BH; y += C) for (let x = 0; x < BW; x += C) {
-      const n = fbm(x / sc, y / sc, seed), w = Math.max(0, n - (1 - amt)) / amt;
-      if (w <= 0) continue;
-      const k = Math.min(cols.length - 1, Math.floor(w * cols.length * 1.4));
-      if (dith(x / C | 0, y / C | 0, Math.min(1, w * 1.8))) { bg.fillStyle = cols[k]; bg.fillRect(x, y, C, C); }
-    }
-  }
-  function sphere(cx, cy, r, pal, opt = {}) { // planète tramée, lumière en haut à gauche
-    const lx = -.6, ly = -.5, lz = .62;
-    for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
-      const d2 = i * i + j * j; if (d2 > r * r) continue;
-      const z = Math.sqrt(r * r - d2) / r, nx = i / r, ny = j / r;
-      let l = Math.max(0, nx * lx + ny * ly + z * lz);
-      if (opt.bands) l *= .82 + .18 * Math.sin((j / r) * opt.bands + Math.sin(i / r * 3) * .6);
-      if (opt.craters) for (const [a, b, s] of opt.craters) { const dd = Math.hypot(i - a * r, j - b * r); if (dd < s * r) l *= dd > s * r * .7 ? 1.15 : .72; }
-      const v = l * (pal.length - 1), k = Math.floor(v), f = v - k;
-      const idx = Math.min(pal.length - 1, k + (dith(i + cx, j + cy, f) ? 1 : 0));
-      bg.fillStyle = pal[idx]; bg.fillRect(cx + i, cy + j, 1, 1);
-    }
-    if (opt.atmo) { bg.fillStyle = opt.atmo; for (let a = 0; a < 6.283; a += 1 / r) { const x = Math.round(cx + Math.cos(a) * (r + 1)), y = Math.round(cy + Math.sin(a) * (r + 1)); if (Math.cos(a) * lx + Math.sin(a) * ly > -.2) bg.fillRect(x, y, 1, 1); } }
-  }
-  function ring(cx, cy, r, front, cols) { // anneau incliné : moitié arrière puis avant
-    for (let k = 0; k < 3; k++) { const R = r * (1.45 + k * .18); bg.fillStyle = cols[k % cols.length];
-      for (let a = 0; a < 6.283; a += .6 / R) { const s = Math.sin(a); if ((s > 0) !== front) continue; const x = cx + Math.cos(a) * R, y = cy + s * R * .28 - Math.cos(a) * R * .12; bg.fillRect(Math.round(x), Math.round(y), 2, 1); } }
-  }
-  function galaxy(cx, cy, R) {
-    for (let i = 0; i < 1800; i++) {
-      const arm = i % 2, t = hash(i, 31) * 3.2, a = t * 2.2 + arm * Math.PI + (hash(i, 32) - .5) * .5, d = t / 3.2 * R + (hash(i, 33) - .5) * 6;
-      const x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d * .42;
-      bg.globalAlpha = .35 + (1 - t / 3.2) * .6; bg.fillStyle = t < .5 ? '#fff4d8' : (hash(i, 34) > .5 ? '#b9a8ff' : '#8fd2ff'); bg.fillRect(Math.round(x), Math.round(y), 1, 1);
-    }
-    bg.globalAlpha = .5; bg.fillStyle = '#fff1c8'; for (let k = 0; k < 3; k++) { bg.globalAlpha = .25 + k * .25; bg.fillRect(cx - 6 + k * 2, cy - 2 + k / 2, 12 - k * 4, 4 - k); }
-    bg.globalAlpha = 1;
-  }
-  function flare(x, y, s, c) { bg.fillStyle = c; bg.fillRect(x - s, y, s * 2 + 1, 1); bg.fillRect(x, y - s, 1, s * 2 + 1); bg.fillRect(x - 1, y - 1, 3, 3); bg.globalAlpha = .5; bg.fillRect(x - s / 2, y - s / 2, 1, 1); bg.fillRect(x + s / 2, y + s / 2, 1, 1); bg.fillRect(x + s / 2, y - s / 2, 1, 1); bg.fillRect(x - s / 2, y + s / 2, 1, 1); bg.globalAlpha = 1; }
-  function drawBg() {
-    bgc.width = BW; bgc.height = BH;
-    const S = Math.max(1, Math.min(BW, BH) / 400);
-    if (fond === 'espace') {
-      grad(['#03020a', '#0a0820', '#150f36', '#1e1446']);
-      nebula(['#1d1650', '#33206e', '#5a2b86', '#8a3a8f', '#c45a9a'], .42, 3, 140 * S);
-      nebula(['#0f2a4a', '#164a6e', '#1f7a92', '#4ab8b0'], .3, 7, 110 * S);
-      galaxy(Math.round(BW * .8), Math.round(BH * .2), Math.round(70 * S));
-      const R = Math.round(70 * S), X = Math.round(BW * .1), Y = Math.round(BH * .84);
-      ring(X, Y, R, false, ['#c89a6a', '#e8c49a', '#a87a50']);
-      sphere(X, Y, R, ['#1a0f1e', '#3e2236', '#7a3e4a', '#c0685a', '#e8a070', '#ffd3a0'], { bands: 14 });
-      ring(X, Y, R, true, ['#c89a6a', '#e8c49a', '#a87a50']);
-      sphere(Math.round(BW * .6), Math.round(BH * .09), Math.round(13 * S), ['#1a1a26', '#4a4a5e', '#8a8aa0', '#c8c8d8', '#f0f0ff'], { craters: [[-.3, -.2, .25], [.3, .3, .2], [.1, -.5, .15], [-.4, .4, .12]] });
-      sphere(Math.round(BW * .93), Math.round(BH * .62), Math.round(24 * S), ['#06142a', '#0e2e5a', '#1e5a9a', '#3a8ad0', '#7ac8f0', '#d8f4ff'], { bands: 6, atmo: '#9ae6ff' });
-      sphere(Math.round(BW * .36), Math.round(BH * .93), Math.round(9 * S), ['#1a2a10', '#3a5a20', '#6a9a3a', '#a8d870'], {});
-      flare(Math.round(BW * .22), Math.round(BH * .12), Math.round(6 * S), '#fff6d8'); flare(Math.round(BW * .7), Math.round(BH * .45), Math.round(4 * S), '#cfe8ff');
-      // ceinture d'astéroïdes
-      for (let i = 0; i < 160; i++) { const u = hash(i, 51), x = u * BW, y = BH * (.7 - u * .35) + (hash(i, 52) - .5) * 40 * S, s = 1 + Math.floor(hash(i, 53) * 3);
-        bg.fillStyle = hash(i, 54) > .5 ? '#5a4e62' : '#3a3244'; bg.fillRect(Math.round(x), Math.round(y), s + 1, s); bg.fillStyle = '#8a7e92'; bg.fillRect(Math.round(x), Math.round(y), 1, 1); }
-    } else if (fond === 'aurore') {
-      grad(['#02040c', '#061428', '#0b2236', '#123040']);
-      nebula(['#0c2a3a', '#123a4a'], .25, 11, 160 * S);
-    } else if (fond === 'coucher') {
-      if (theme === 'dark') { grad(['#0b0a24', '#231a4a', '#4a2a5e', '#7a3a5a']); nebula(['#3a2058', '#5a2a66'], .3, 5, 150 * S); }
-      else {
-        grad(['#3d2b70', '#8a4a8a', '#d86a7a', '#f6a05a', '#ffd38a']);
-        const sx = Math.round(BW * .5), sy = Math.round(BH * .9), r = Math.round(90 * S);
-        for (let j = -r; j <= 0; j++) for (let i = -r; i <= r; i++) { const d = Math.hypot(i, j) / r; if (d > 1) continue; if (j > -r * .45 && ((-j) % 9) < (1 + (j + r * .45) / (r * .45) * -4 + 4)) continue;
-          bg.fillStyle = dith(i, j, -j / r) ? '#ffe9a0' : '#ffb35a'; bg.fillRect(sx + i, sy + j, 1, 1); }
+  // ======================= Le fond : ciel vivant et mer de nuages =======================
+  // Le ciel suit l'heure (aube, jour, fin d'après-midi, crépuscule) ; en sombre c'est la nuit, avec étoiles,
+  // aurore, lune et lanternes célestes qui montent. En bas, trois couches de nuages en pixels qui dérivent.
+  const SKIES = {
+    aube: { sky: ['#f6c6c0', '#f7d8c8', '#e8d6f0', '#c8c8f4'], sun: '#fff1c8', halo: '#ffd8b8', cloud: ['#fff4f0', '#f8d8e0', '#e8b8d0', '#c89ac0'] },
+    jour: { sky: ['#a8b8f6', '#bcc4f6', '#d6cff6', '#f0dcef'], sun: '#fffbe8', halo: '#ffffff', cloud: ['#ffffff', '#eef0ff', '#d6d8f6', '#b4b4e4'] },
+    soir: { sky: ['#7a6ac8', '#c07ab8', '#f0a0a0', '#ffd09a'], sun: '#fff0b0', halo: '#ffc890', cloud: ['#fff0e0', '#ffd0c0', '#e8a0b0', '#a878a8'] },
+    nuit: { sky: ['#07081c', '#0e1236', '#1c1a4e', '#2c2160'], sun: '#f4f0ff', halo: '#8aa0ff', cloud: ['#4a4a8a', '#3a3a74', '#2c2c5e', '#1e1e48'] },
+  };
+  const period = () => { if (theme === 'dark') return 'nuit'; const h = new Date().getHours(); return h >= 5 && h < 9 ? 'aube' : h >= 9 && h < 17 ? 'jour' : 'soir'; };
+  const PX = 3; // un pixel du ciel = 3 pixels CSS
+  const bgc = document.createElement('canvas'), bgx = bgc.getContext('2d');
+  let bgDirty = true, BW = 0, BH = 0, sky = SKIES.jour;
+  const CLOUDS = [];
+  function cloudStrip(seed, w, h, cols, density) { // bande de nuages bouclée (gauche = droite)
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+    const puffs = []; let x = 0;
+    while (x < w) { const r = 8 + hash(seed, x) * 18 * density; puffs.push([x, h - 6 - hash(x, seed) * h * 0.35 - r * 0.4, r]); x += r * (0.9 + hash(x + 1, seed) * 0.6); }
+    for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+      let best = 0, top = 0;
+      for (const [px, py, r] of puffs) for (const ox of [0, -w, w]) {
+        const dx = xx - px - ox, dy = y - py; const d = (dx * dx) / (r * r) + (dy * dy) / (r * r * 0.7);
+        if (d < 1) { const v = 1 - d; if (v > best) { best = v; top = -dy / r; } }
       }
-    } else { // ciel
-      if (theme === 'dark') grad(['#0d0b22', '#1c1846', '#2d2160']); else grad(['#b7b4ef', '#d6c8f2', '#f6d9de']);
-      nebula(theme === 'dark' ? ['#2a2260', '#3a2c78'] : ['#e4dcfa', '#f4eefe'], .3, 2, 170 * S);
+      if (y > h - 8) best = Math.max(best, 0.4);
+      if (!best) continue;
+      const l = clamp(0.55 + top * 0.6, 0, 1), k = l * 3, i = Math.floor(k);
+      g.fillStyle = cols[3 - Math.min(3, i + (dith(xx, y, k - i) ? 1 : 0))]; g.fillRect(xx, y, 1, 1);
     }
+    return c;
+  }
+  function drawSky() {
+    sky = SKIES[period()];
+    BW = Math.ceil(VW() / PX); BH = Math.ceil(VH() / PX);
+    bgc.width = BW; bgc.height = BH;
+    const S = sky.sky;
+    for (let y = 0; y < BH; y++) { // dégradé tramé
+      const t = (y / BH) * (S.length - 1), i = Math.min(S.length - 2, Math.floor(t)), f = t - i;
+      for (let x = 0; x < BW; x += 1) { bgx.fillStyle = dith(x, y, f) ? S[i + 1] : S[i]; bgx.fillRect(x, y, 1, 1); }
+    }
+    // soleil ou lune, avec halo tramé
+    const night = theme === 'dark', sx = Math.round(BW * (night ? 0.82 : 0.78)), sy = Math.round(BH * (night ? 0.16 : 0.2)), R = Math.round(Math.min(BW, BH) * 0.045);
+    for (let j = -R * 4; j <= R * 4; j++) for (let i = -R * 4; i <= R * 4; i++) {
+      const d = Math.hypot(i, j) / R; if (d > 4) continue;
+      if (d <= 1) { const crater = night && (hash(Math.floor((i + 40) / 3), Math.floor((j + 40) / 3)) > 0.82); bgx.fillStyle = crater ? '#c8c4e0' : sky.sun; bgx.fillRect(sx + i, sy + j, 1, 1); }
+      else if (dith(sx + i, sy + j, (1 - (d - 1) / 3) ** 2 * (night ? 0.45 : 0.6))) { bgx.globalAlpha = 0.35; bgx.fillStyle = sky.halo; bgx.fillRect(sx + i, sy + j, 1, 1); bgx.globalAlpha = 1; }
+    }
+    CLOUDS.length = 0;
+    const cw = 320;
+    CLOUDS.push({ c: cloudStrip(1, cw, 46, sky.cloud.map((c) => mixc(c, S[2], 0.55)), 0.7), y: 0.66, v: 1.2, par: 0.05, a: 0.9 });
+    CLOUDS.push({ c: cloudStrip(2, cw, 60, sky.cloud.map((c) => mixc(c, S[3], 0.25)), 1), y: 0.78, v: 2.4, par: 0.1, a: 1 });
+    CLOUDS.push({ c: cloudStrip(3, cw, 70, sky.cloud, 1.2), y: 0.9, v: 4, par: 0.16, a: 1 });
+    for (const c of CLOUDS) { const d = c.c.getContext('2d').getImageData(2, c.c.height - 2, 1, 1).data; c.fill = `rgb(${d[0]},${d[1]},${d[2]})`; }
     bgDirty = false;
   }
-  function stars(t) {
-    const N = night(), n = fond === 'espace' ? 700 : N ? 420 : (fond === 'coucher' ? 60 : 120);
-    for (let i = 0; i < n; i++) {
-      const [a, b, c] = STARS[i], x = Math.floor(a * BW), y = Math.floor(b * BH * (N ? 1 : .5));
-      const tw = Math.sin(t * (1 + c * 2) + i) > .7;
-      const col = N ? (c > .9 ? '#ffe9a8' : c > .8 ? '#a8d8ff' : c > .7 ? '#ffb8d8' : '#ffffff') : '#ffffff';
-      g.globalAlpha = N ? (.35 + c * .65) * (tw ? 1 : .8) : .7;
-      if (c > .95) { px(x - 1, y, 3, 1, col); px(x, y - 1, 1, 3, col); if (tw) { px(x - 2, y, 5, 1, col); px(x, y - 2, 1, 5, col); } }
-      else px(x, y, c > .85 ? 2 : 1, 1, col);
-    }
-    g.globalAlpha = 1;
-  }
-  // aurores boréales animées (rubans verticaux)
-  function aurora(t) {
-    if (fond !== 'aurore') return;
-    const bands = [[.18, '#3affb0', '#2ad0ff', 1], [.3, '#8a6aff', '#ff6ad8', .7], [.12, '#5affd0', '#6a8aff', .6]];
-    bands.forEach(([base, c1, c2, al], k) => {
-      for (let x = 0; x < BW; x += 2) {
-        const y = BH * base + Math.sin(x / 90 + t * .4 + k) * 22 + Math.sin(x / 37 - t * .7 + k * 2) * 9;
-        const h = 40 + Math.sin(x / 50 + t * .9 + k) * 18 + 18, s = .5 + .5 * Math.sin(x / 23 + t * 1.3 + k * 3);
-        for (let j = 0; j < h; j += 2) { const f = j / h; g.globalAlpha = al * (1 - f) * (.25 + .35 * s); g.fillStyle = f < .35 ? c1 : c2; g.fillRect(x, Math.round(y - j), 2, 2); }
+  const STARS = Array.from({ length: 260 }, (_, i) => [hash(i, 1), hash(i, 2) * 0.7, hash(i, 3)]);
+  const MINIS = [[-0.42, 0.28, 'mini_0', 0.55], [0.4, 0.33, 'mini_1', 0.5], [-0.2, 0.1, 'mini_2', 0.35], [0.22, 0.08, 'mini_3', 0.32], [0.46, 0.12, 'mini_2', 0.3], [-0.46, 0.1, 'mini_3', 0.28]];
+  const LANTERNS = Array.from({ length: 18 }, (_, i) => ({ x: hash(i, 9), s: 0.4 + hash(i, 8) * 0.6, p: hash(i, 7) }));
+  const birds = [];
+  function drawBackground(t) {
+    if (bgDirty) drawSky();
+    const night = theme === 'dark';
+    ctx.setTransform(PX * dpr, 0, 0, PX * dpr, 0, 0); ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(bgc, 0, 0);
+    const px = (cam.x / 40), py = (cam.y / 60);
+    if (night) { // étoiles qui scintillent
+      for (let i = 0; i < STARS.length; i++) { const [a, b, c] = STARS[i]; const tw = Math.sin(t * (0.8 + c * 2) + i * 3); if (tw < -0.6) continue;
+        ctx.globalAlpha = 0.4 + c * 0.6; ctx.fillStyle = c > 0.93 ? '#ffe9a8' : c > 0.85 ? '#a8d8ff' : '#ffffff';
+        const x = Math.floor(((a * BW - px * 0.5) % BW + BW) % BW), y = Math.floor(b * BH - py * 0.3); ctx.fillRect(x, y, 1, 1); if (c > 0.96 && tw > 0.5) { ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x, y - 1, 1, 3); } }
+      ctx.globalAlpha = 1;
+      // aurore : rubans qui ondulent
+      for (const [base, c1, c2, al, k] of [[0.2, '#4affc0', '#3ad0ff', 0.5, 0], [0.28, '#9a7aff', '#ff7ad8', 0.32, 1]]) {
+        for (let x = 0; x < BW; x += 1) {
+          const y = BH * base + Math.sin(x / 40 + t * 0.25 + k) * 8 + Math.sin(x / 15 - t * 0.5 + k * 2) * 3, h = 18 + Math.sin(x / 22 + t * 0.6 + k) * 8;
+          for (let j = 0; j < h; j++) { const f = j / h; if (!dith(x, j, (1 - f) * al)) continue; ctx.fillStyle = f < 0.4 ? c1 : c2; ctx.globalAlpha = 0.5; ctx.fillRect(x, Math.round(y - j), 1, 1); }
+        }
       }
-    });
-    g.globalAlpha = 1;
-  }
-  // comète qui traverse lentement l'espace
-  function comet(t) {
-    if (fond !== 'espace') return;
-    const u = (t / 70) % 1, x = BW * (1.1 - u * 1.3), y = BH * (.05 + u * .35);
-    for (let i = 0; i < 60; i++) { g.globalAlpha = (1 - i / 60) * .7; px(x + i * 1.6, y - i * .5 + Math.sin(i * .5 + t * 3) * (i / 30), i < 6 ? 2 : 1, 1, i < 10 ? '#ffffff' : (i % 2 ? '#9ae6ff' : '#c8b0ff')); }
-    g.globalAlpha = 1; px(x - 1, y - 1, 3, 3, '#ffffff');
-  }
-  // étoiles filantes de temps en temps (nuit)
-  const shooting = [];
-  function shoot(t) {
-    if (night() && Math.random() < .005) shooting.push({ x: Math.random() * BW * .7, y: Math.random() * BH * .3, l: 0 });
-    for (let k = shooting.length - 1; k >= 0; k--) { const s = shooting[k]; s.l += 1; for (let i = 0; i < 14; i++) { g.globalAlpha = (1 - i / 14) * (1 - s.l / 40); px(s.x + s.l * 4 - i * 2, s.y + s.l * 2 - i, 2, 1, '#fff'); } if (s.l > 40) shooting.splice(k, 1); }
-    g.globalAlpha = 1;
-  }
-
-  // ======================= Nuages en pixel art =======================
-  const CLOUDS = Array.from({ length: 16 }, (_, i) => ({ k: 'cloud_' + (i % 4), x: hash(i, 4), y: hash(i, 5), s: (i % 3 === 0 ? .35 : .5) + hash(i, 6) * .6, v: 2 + hash(i, 7) * 5, front: i % 3 === 0 }));
-  function drawCloud(c, t, cx, cy, front) {
-    const im = IMG[c.k]; if (!im) return;
-    if (space()) return;
-    const span = 2200, X = ((c.x * span + t * c.v) % span) - span / 2 + cx, Y = cy - 360 + c.y * 820;
-    if (front !== c.front) return;
-    const w = Math.round(im.width * c.s), h = Math.round(im.height * c.s);
-    g.globalAlpha = theme === 'dark' ? (front ? .25 : .45) : (front ? .5 : .9);
-    g.drawImage(im, Math.round(X - w / 2), Math.round(Y - h / 2), w, h);
-    g.globalAlpha = 1;
-  }
-  // mer de nuages en bas (comme un horizon)
-  function cloudSea(t, cy) {
-    if (space()) return;
-    const im = IMG.cloud_1, im2 = IMG.cloud_0; if (!im) return;
-    const y0 = BH - 90;
-    for (let row = 0; row < 3; row++) for (let x = -200 + ((t * (4 + row * 3)) % 140); x < BW + 140; x += 120) {
-      const I = (Math.floor(x / 120) + row) % 2 ? im : im2;
-      g.globalAlpha = theme === 'dark' ? .35 + row * .1 : .85; g.drawImage(I, Math.round(x - 30 * row), Math.round(y0 + row * 26 - 30), 150, 150);
+      ctx.globalAlpha = 1;
+    } else { // rayons de soleil qui tournent lentement
+      const sx = BW * 0.78, sy = BH * 0.2;
+      ctx.globalAlpha = 0.07; ctx.fillStyle = '#ffffff';
+      for (let k = 0; k < 7; k++) { const a = t * 0.02 + k * 0.9; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(a) * BW, sy + Math.sin(a) * BW); ctx.lineTo(sx + Math.cos(a + 0.12) * BW, sy + Math.sin(a + 0.12) * BW); ctx.fill(); }
+      ctx.globalAlpha = 1;
     }
-    g.globalAlpha = 1;
-  }
-
-  // ======================= Ponts suspendus =======================
-  function deck(id) { const d = ST.deck && ST.deck[id]; return d ? [d[0] - ST.size / 2, d[1] - ST.size / 2, d[2], d[3]] : [0, -14 * K, 92 * K, 54 * K]; }
-  function rim(isl, ang) { // point du bord de l'île dans la direction donnée
-    const [ox, oy, rx, ry] = deck(isl.id);
-    return [isl.x + ox + Math.cos(ang) * rx, isl.y + oy + Math.sin(ang) * ry];
-  }
-  const toLocal = (isl, p) => [p[0] - isl.x + ST.size / 2, p[1] - isl.y + ST.size / 2];
-  function bridgePts(a, b) {
-    const ang = Math.atan2(b.y - a.y, b.x - a.x);
-    return [rim(a, ang), rim(b, ang + Math.PI)];
-  }
-  const WOOD = { light: ['#c08a55', '#9a6a3e', '#7a4f2c', '#e2b47c'], dark: ['#8a6040', '#6a4630', '#4a3020', '#b08660'] };
-  function bridge(p0, p1, t, glow) {
-    const W = ST.wood ? ST.wood[theme === 'dark' ? 1 : 0] : WOOD[theme === 'dark' ? 'dark' : 'light'];
-    const dx = p1[0] - p0[0], dy = p1[1] - p0[1], L = Math.hypot(dx, dy), n = Math.floor(L / 2.2);
-    const nx = -dy / L, ny = dx / L; // normale
-    const half = 5.5;
-    const sagAt = u => Math.sin(u * Math.PI) * Math.min(18, L * .05);
-    // cordes arrière
-    for (let k = 0; k <= n; k++) { const u = k / n, x = p0[0] + dx * u - nx * half, y = p0[1] + dy * u - ny * half * .5 + sagAt(u) * .85 - 8; px(x, y, 1, 1, W[2]); }
-    // planches
-    for (let k = 0; k <= n; k++) {
-      const u = k / n, x = p0[0] + dx * u, y = p0[1] + dy * u + sagAt(u);
-      const c = (k % 3 === 0) ? W[1] : (k % 7 === 0 ? W[3] : W[0]);
-      for (let s = -half; s <= half; s += 1) px(x + nx * s, y + ny * s * .5, 1, 1, c);
-      px(x + nx * half, y + ny * half * .5 + 1, 1, 1, W[2]);
-      if (k % 6 === 0) { const yy = y - 8 + sagAt(u) * -.15; px(x + nx * half, yy, 1, 8, W[2]); px(x - nx * half, yy, 1, 8, W[2]); }
+    // îlots lointains (brume)
+    const ms = Math.min(1, BW / 420); for (const [mx, my, k, s] of MINIS) { const im = IMG[k]; if (!im) continue; const w = Math.round(im.width * s * ms / PX * 2);
+      ctx.globalAlpha = night ? 0.55 : 0.7; ctx.drawImage(im, Math.round(BW / 2 + mx * BW - px * 2 * s - w / 2), Math.round(my * BH + Math.sin(t * 0.4 + mx * 9) * 2 - py * s), w, w); }
+    ctx.globalAlpha = 1;
+    // lanternes célestes la nuit, oiseaux le jour
+    if (night) for (const l of LANTERNS) { const u = (t * 0.012 * l.s + l.p) % 1, x = Math.round(((l.x * BW + Math.sin(t * 0.3 + l.p * 9) * 6 - px) % BW + BW) % BW), y = Math.round(BH * (1 - u)); ctx.globalAlpha = Math.min(1, u * 4) * (1 - u) * 1.4;
+      ctx.fillStyle = '#ffb347'; ctx.fillRect(x - 1, y - 1, 3, 3); ctx.fillStyle = '#fff0b0'; ctx.fillRect(x, y, 1, 1); ctx.globalAlpha *= 0.25; ctx.fillRect(x - 2, y - 2, 5, 5); }
+    else {
+      if (Math.random() < 0.004 && birds.length < 2) birds.push({ x: -20, y: BH * (0.12 + Math.random() * 0.25), n: 3 + Math.floor(Math.random() * 3), v: 0.15 + Math.random() * 0.1 });
+      for (let k = birds.length - 1; k >= 0; k--) { const b = birds[k]; b.x += b.v; for (let i = 0; i < b.n; i++) { const x = Math.round(b.x - i * 5), y = Math.round(b.y + Math.abs(i - b.n / 2) * 3), up = Math.sin(t * 9 + i) > 0; ctx.fillStyle = '#5a4a6a'; ctx.fillRect(x, y, 1, 1); ctx.fillRect(x - 1, y + (up ? -1 : 0), 1, 1); ctx.fillRect(x + 1, y + (up ? -1 : 0), 1, 1); } if (b.x > BW + 30) birds.splice(k, 1); }
     }
-    // cordes avant
-    for (let k = 0; k <= n; k++) { const u = k / n, x = p0[0] + dx * u + nx * half, y = p0[1] + dy * u + ny * half * .5 + sagAt(u) * .85 - 8; px(x, y, 1, 1, W[2]); if (k % 2) px(x, y + 1, 1, 1, W[1]); }
-    // poteaux et lanternes aux deux bouts
-    for (const [x, y] of [p0, p1]) for (const s of [-1, 1]) {
-      const X = x + nx * half * s * 1.4, Y = y + ny * half * s * .7;
-      px(X - 1, Y - 16, 3, 17, W[2]); px(X, Y - 16, 1, 16, W[1]);
-      px(X - 2, Y - 20, 5, 4, '#3a2a20'); px(X - 1, Y - 19, 3, 2, glow ? '#ffd27a' : '#e8c070');
-      if (theme === 'dark') lights.push(() => { g.globalCompositeOperation = 'lighter'; g.globalAlpha = .18 + .05 * Math.sin(t * 3 + X); disc(X, Y - 18, 9, 7, '#ffb347'); g.globalAlpha = .3; disc(X, Y - 18, 4, 3, '#ffd27a'); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; });
+    ctx.globalAlpha = 1;
+    // mer de nuages : trois couches qui dérivent (parallaxe avec la caméra)
+    for (const c of CLOUDS) {
+      const w = c.c.width, off = ((t * c.v + cam.x * c.par) % w + w) % w, y = Math.round(BH * c.y - c.c.height / 2 - cam.y * c.par * 0.5);
+      ctx.globalAlpha = c.a; for (let x = -off; x < BW; x += w) ctx.drawImage(c.c, Math.round(x), y);
+      ctx.fillStyle = c.fill;
+      ctx.fillRect(0, y + c.c.height - 1, BW, BH);
     }
+    ctx.globalAlpha = 1;
   }
 
   // ======================= Agents =======================
   const STC = { travail: '#2fbf71', attente: '#f0a020', repos: '#9aa3ad', bientot: '#9aa3ad' };
-  const actors = AGENTS.map((a, k) => {
-    const sp = SPOTS[a.pole], idx = AGENTS.filter(b => b.pole === a.pole).indexOf(a);
-    const seat = sp.work[idx % sp.work.length];
-    const start = a.st === 'travail' || a.st === 'bientot' ? seat : sp.walk[k % sp.walk.length];
-    return { a, seat, seated: a.st === 'travail', x: start[0], y: start[1], tgt: null, wait: hash(k) * 3, dir: 'se', flip: false, moving: false, sx: 0, sy: 0, onBridge: null };
+  const desks = objects.filter((o) => o.desk);
+  const actors = actorsIn.map((a, k) => {
+    const isl = byId[a.pole] || byId.olympe;
+    const desk = desks.find((d) => d.desk === a.id) || desks.find((d) => d.isl === isl.id && !d.taken);
+    if (desk) desk.taken = true;
+    const seat = desk ? [desk.x + desk.w * 0.22, desk.y - desk.gc + desk.h * 0.06 + 6] : P(isl, 0.3, 0.3);
+    const startCell = a.st === 'travail' || a.soon ? null : randomFree(isl);
+    const pos = startCell ? center(isl, ...startCell) : seat;
+    return { a, home: isl.id, seat, x: pos[0], y: pos[1], path: null, wait: hash(k) * 3, dir: 'se', flip: false, moving: false, atDesk: !startCell, bridge: null, box: null };
   });
-  const isl = id => islands.find(i => i.id === id);
-  function stepActors(dt) {
+  function setDir(o, dx, dy) { o.dir = dy >= 0 ? 'se' : 'ne'; o.flip = dx < 0; }
+  function step(dt) {
     for (const o of actors) {
-      if (o.onBridge) { // traversée d'un pont (messagère)
-        const b = o.onBridge; b.u += dt * 18 * Math.sqrt(K) / b.L; o.moving = true;
-        if (b.u >= 1) { o.onBridge = null; o.home = b.to; o.x = b.exit[0]; o.y = b.exit[1]; o.path = b.landPath.slice(); o.tgt = o.path.shift(); o.after = 'arrive'; }
+      const a = o.a, isl = byId[o.home];
+      if (a.soon) { o.moving = false; continue; }
+      if (o.bridge) { // traversée d'un pont
+        const b = o.bridge; b.u += (dt * 22) / b.L; o.moving = true;
+        const x = b.from[0] + (b.to[0] - b.from[0]) * Math.min(1, b.u), y = b.from[1] + (b.to[1] - b.from[1]) * Math.min(1, b.u);
+        setDir(o, b.to[0] - b.from[0], b.to[1] - b.from[1]); o.x = x; o.y = y;
+        if (b.u >= 1) { o.bridge = null; o.home = b.dest; o.path = null; o.wait = 0.5; }
         continue;
       }
-      if (o.a.st === 'bientot') { o.moving = false; continue; }
-      if (o.a.st === 'travail') { // au travail : rejoint son poste à pied, puis ne bouge plus
-        if (o.seated) { o.moving = false; continue; }
-        if (!o.tgt) {
-          const home = o.home || o.a.pole;
-          if (home !== o.a.pole) { if (planCrossing(o, home, o.a.pole)) o.tgt = o.path.shift(); else { o.moving = false; continue; } }
-          else { const r = route(home, [o.x, o.y], o.seat); if (r) { o.path = r; o.tgt = o.path.shift(); } else { o.x = o.seat[0]; o.y = o.seat[1]; o.seated = true; continue; } }
-        }
-      } else { o.seated = false;
-      if (o.wait > 0) { o.wait -= dt; o.moving = false; continue; } }
-      const home = o.home || o.a.pole, sp = SPOTS[home];
-      if (!o.tgt) {
-        if (o.path && o.path.length) o.tgt = o.path.shift();
-        else if (o.a.courier && Math.random() < .55 && planCrossing(o, home)) o.tgt = o.path.shift();
-        else {
-          const r = route(home, [o.x, o.y], sp.walk[Math.floor(Math.random() * sp.walk.length)]);
-          if (r) { o.path = r; o.tgt = o.path.shift(); } else { o.wait = 1; continue; }
-        }
+      const working = a.st === 'travail' || a.st === 'attente';
+      if (working && o.home === (byId[a.pole] ? a.pole : 'olympe') && o.atDesk) { o.moving = false; continue; }
+      if (!o.path || !o.path.length) {
+        if (o.wait > 0 && !working) { o.wait -= dt; o.moving = false; continue; }
+        if (working) {
+          const target = o.home === (byId[a.pole] ? a.pole : 'olympe') ? 'desk' : 'home';
+          if (target === 'desk') { const p = route(isl, [o.x, o.y], nearestFree(isl, o.seat[0], o.seat[1])); o.path = p ? [...p, o.seat] : [o.seat]; o.goal = 'desk'; }
+          else planCrossing(o, a.pole);
+        } else if (a.courier && Math.random() < 0.4) planCrossing(o);
+        else { o.path = route(isl, [o.x, o.y], randomFree(isl)); o.goal = 'stroll'; if (!o.path) { o.wait = 1; continue; } }
+        if (!o.path || !o.path.length) { o.wait = 1; continue; }
       }
-      const dx = o.tgt[0] - o.x, dy = o.tgt[1] - o.y, d = Math.hypot(dx, dy), v = 16 * Math.sqrt(K);
+      const tg = o.path[0], dx = tg[0] - o.x, dy = tg[1] - o.y, d = Math.hypot(dx, dy), v = 20;
       if (d < 1) {
-        if (o.path && o.path.length) { o.tgt = o.path.shift(); continue; }
-        if (o.cross) { const c = o.cross; o.cross = null; o.tgt = null; o.onBridge = c; setDir(o, c.p1[0] - c.p0[0], c.p1[1] - c.p0[1]); continue; }
-        o.tgt = null; o.moving = false; if (o.a.st === 'travail' && (o.home || o.a.pole) === o.a.pole) o.seated = true; else o.wait = 1.5 + Math.random() * 4; continue; }
-      o.x += dx / d * v * dt; o.y += dy / d * v * dt; o.moving = true; setDir(o, dx, dy);
+        o.path.shift();
+        if (!o.path.length) {
+          o.moving = false;
+          if (o.goal === 'desk') o.atDesk = true;
+          else if (o.goal === 'bridge') { o.bridge = o.next; o.next = null; }
+          else o.wait = 2 + Math.random() * 5;
+        }
+        continue;
+      }
+      o.atDesk = false; o.x += (dx / d) * v * dt; o.y += (dy / d) * v * dt; o.moving = true; setDir(o, dx, dy);
     }
   }
-  // ---- marche : jamais à travers l'eau, la lave ou les bâtiments (zones ST.block) ----
-  const BLK = id => (ST.block && ST.block[id]) || [];
-  function clearPath(id, a, b) {
-    const L = BLK(id); if (!L.length) return true;
-    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3));
-    for (let k = 0; k <= n; k++) { const x = a[0] + (b[0] - a[0]) * k / n, y = a[1] + (b[1] - a[1]) * k / n;
-      for (const r of L) if (x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]) return false; }
-    return true;
-  }
-  // plus court chemin (en nombre d'étapes) par les points de marche de l'île
-  function route(id, from, to) {
-    if (clearPath(id, from, to)) return [to];
-    const N = SPOTS[id].walk, prev = new Map(), q = [];
-    N.forEach((p, i) => { if (clearPath(id, from, p)) { prev.set(i, -1); q.push(i); } });
-    while (q.length) {
-      const i = q.shift();
-      if (clearPath(id, N[i], to)) { const out = [to]; for (let j = i; j !== -1; j = prev.get(j)) out.unshift(N[j]); return out; }
-      N.forEach((p, j) => { if (!prev.has(j) && clearPath(id, N[i], p)) { prev.set(j, i); q.push(j); } });
-    }
-    return null;
-  }
-  function setDir(o, dx, dy) { o.dir = dy >= 0 ? 'se' : 'ne'; o.flip = dx < 0; }
-  // la messagère marche jusqu'au pont, le traverse, puis marche jusqu'à sa place sur l'autre île
-  function planCrossing(o, home, dest) {
-    const from = isl(home), to = home === 'olympe' ? isl(o.a.pole) : isl('olympe');
-    const [p0, p1] = bridgePts(from, to), sp = SPOTS[to.id].walk;
-    const entry = toLocal(from, p0), exit = toLocal(to, p1), land = dest === to.id ? o.seat : sp[Math.floor(Math.random() * sp.length)];
-    const go = route(from.id, [o.x, o.y], entry), landPath = route(to.id, exit, land);
-    if (!go || !landPath) return false; // pas de chemin sûr jusqu'au pont : on reste sur l'île
-    o.cross = { from, to: to.id, p0, p1, u: 0, L: Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), exit, landPath };
-    o.path = go; return true;
-  }
-  function anim(o) {
-    const m = A.agents[o.a.sprite] || {};
-    if (o.moving) return o.dir === 'se' ? 'walk_se' : 'walk_ne';
-    return m.idle ? 'idle' : 'south';
-  }
-  function drawActor(o, t, ox, oy) {
-    const a = o.a, key = anim(o), m = (A.agents[a.sprite] || {})[key], im = IMG[`${a.sprite}_${key}`];
-    let wx, wy;
-    if (o.onBridge) {
-      const b = o.onBridge, sag = Math.sin(b.u * Math.PI) * Math.min(18, b.L * .05);
-      wx = ox + b.p0[0] + (b.p1[0] - b.p0[0]) * b.u; wy = oy + b.p0[1] + (b.p1[1] - b.p0[1]) * b.u + sag;
-    } else { wx = ox + o.x - ST.size / 2; wy = oy + o.y - ST.size / 2; }
-    const fx = Math.round(wx), fy = Math.round(wy);
-    // halo d'état au sol
-    g.globalAlpha = a.st === 'bientot' ? .3 : .55; disc(fx, fy, 7, 2, STC[a.st]); g.globalAlpha = 1;
-    if (!im || !m) return;
-    const fw = m.fw, n = m.n, fr = Math.floor(t * (key === 'idle' ? 6 : 10) + hash(a.id.length)) % n;
-    const dx = fx - m.ax, dy = fy - m.ay;
-    g.globalAlpha = a.st === 'bientot' ? .55 : 1;
-    const flip = (key === 'walk_se' || key === 'walk_ne') ? o.flip : (o.a.st === 'travail' ? false : o.flip);
-    if (flip) { g.save(); g.translate(fx * 2, 0); g.scale(-1, 1); }
-    g.drawImage(im, fr * fw, 0, fw, m.fh, dx, dy, fw, m.fh);
-    if (flip) g.restore();
-    g.globalAlpha = 1;
-    o.sx = fx - 14; o.sy = fy - m.h; o.h = m.h; o.w = 28;
-    const top = fy - m.h - 3;
-    if (a.st === 'travail') { // bulle « au travail »
-      const bx = fx + 6, by = top - 8; px(bx, by, 13, 8, '#ffffff'); px(bx + 2, by + 8, 3, 1, '#ffffff'); px(bx + 2, by + 9, 1, 1, '#ffffff');
-      px(bx, by + 8, 1, 1, 'rgba(0,0,0,.12)');
-      for (let k = 0; k < 3; k++) px(bx + 3 + k * 3, by + 3 + (Math.floor(t * 4) % 3 === k ? -1 : 0), 2, 2, a.color);
-    }
-    if (a.need) { // pastille rouge : ça te concerne
-      const pulse = Math.sin(t * 5) > 0;
-      lights.push(() => { px(fx - 4, top - 10, 9, 9, '#ffffff'); px(fx - 3, top - 9, 7, 7, pulse ? '#ff4d6a' : '#d6455d'); px(fx, top - 8, 1, 3, '#fff'); px(fx, top - 4, 1, 1, '#fff'); });
-    }
-    if (a.st === 'bientot' && Math.floor(t * .8 + o.x) % 3 === 0) { px(fx + 6, top - 4, 4, 1, '#c9c3e0'); px(fx + 8, top - 8, 3, 1, '#c9c3e0'); }
-  }
-  // arbres et bâtiments devant l'agent : on redessine ces pixels de l'île par-dessus lui
-  function occlude(o, id, im, ix, iy) {
-    const L = ST.occ && ST.occ[id]; if (!L || !im || !o.h) return;
-    const ox = ix - ST.size / 2, oy = iy - ST.size / 2;
-    L.forEach(([rx, ry, rw, rh, base], k) => {
-      const cut = IMG[`occ_${id}_${k}`]; // seulement les pixels du feuillage, pas le sol autour
-      if (o.y >= base || o.y < base - 70) return; // seulement juste derrière l'objet
-      const ax = o.sx - ox, ay = o.sy - oy, x0 = Math.max(rx, ax), y0 = Math.max(ry, ay), x1 = Math.min(rx + rw, ax + o.w), y1 = Math.min(ry + rh, ay + o.h + 3);
-      if (x1 <= x0 || y1 <= y0) return;
-      if (cut) g.drawImage(cut, x0 - rx, y0 - ry, x1 - x0, y1 - y0, ox + x0, oy + y0, x1 - x0, y1 - y0);
-      else g.drawImage(im, x0, y0 + PAD, x1 - x0, y1 - y0, ox + x0, oy + y0, x1 - x0, y1 - y0);
-    });
-  }
-  // ======================= Petits effets vivants =======================
-  const FX = { parts: [], birds: [] };
-  function fxIsland(id, ix, iy, t) {
-    const ox = ix - ST.size / 2, oy = iy - ST.size / 2, N = night();
-    for (const f of (ST.fx || []).filter(f => f.isl === id)) {
-      if (f.type === 'smoke' && Math.random() < .25) FX.parts.push({ k: 'smoke', x: ox + f.x, y: oy + f.y, vx: .1 + Math.random() * .2, vy: -.35, life: 1 });
-      if (f.type === 'sparks' && Math.random() < .3) FX.parts.push({ k: 'spark', x: ox + f.x + (Math.random() - .5) * 10, y: oy + f.y, vx: (Math.random() - .5) * .6, vy: -.8 - Math.random(), life: 1 });
-    }
-    // lucioles la nuit, papillons le jour, autour de chaque île
-    if (Math.random() < (N ? .08 : .03)) {
-      const a = Math.random() * 6.283, [dx, dy, rx, ry] = deck(id);
-      FX.parts.push({ k: N ? 'fly' : 'bfly', x: ix + dx + Math.cos(a) * rx * .8, y: iy + dy + Math.sin(a) * ry * .8 - 8, vx: (Math.random() - .5) * .3, vy: (Math.random() - .5) * .2, life: 1, c: ['#ffd27a', '#ff9ad8', '#9ae6ff', '#fff1a8'][Math.floor(Math.random() * 4)] });
-    }
-  }
-  function fxStep(t) {
-    for (let k = FX.parts.length - 1; k >= 0; k--) {
-      const p = FX.parts[k]; p.x += p.vx; p.y += p.vy;
-      if (p.k === 'smoke') { p.life -= .006; g.globalAlpha = p.life * .45; disc(p.x, p.y, 2 + (1 - p.life) * 5, 1 + (1 - p.life) * 3, night() ? '#6a6a7a' : '#d8d4e0'); }
-      else if (p.k === 'spark') { p.life -= .02; p.vy += .03; lights.push(((q, a) => () => { g.globalAlpha = a; px(q.x, q.y, 1, 1, '#ffb347'); })({ x: p.x, y: p.y }, p.life)); }
-      else if (p.k === 'fly') { p.life -= .004; p.vx += (Math.random() - .5) * .08; p.vy += (Math.random() - .5) * .08; const a = p.life * (.5 + .5 * Math.sin(t * 6 + k));
-        lights.push(((q, al) => () => { g.globalCompositeOperation = 'lighter'; g.globalAlpha = al * .35; disc(q.x, q.y, 3, 2, q.c); g.globalAlpha = al; px(q.x, q.y, 1, 1, '#fffbe0'); g.globalCompositeOperation = 'source-over'; })({ x: p.x, y: p.y, c: p.c }, a)); }
-      else if (p.k === 'bfly') { p.life -= .004; p.vx += (Math.random() - .5) * .1; p.vy += (Math.random() - .5) * .1; const w = Math.sin(t * 14 + k) > 0; g.globalAlpha = Math.min(1, p.life * 3); px(p.x - (w ? 2 : 1), p.y, w ? 2 : 1, 2, p.c); px(p.x + 1, p.y, w ? 2 : 1, 2, p.c); px(p.x, p.y, 1, 2, '#3a2a40'); }
-      g.globalAlpha = 1;
-      if (p.life <= 0) FX.parts.splice(k, 1);
-    }
-    // oiseaux qui traversent le ciel (le jour)
-    if (!night() && Math.random() < .003 && FX.birds.length < 2) { const y = BH * (.1 + Math.random() * .3); FX.birds.push({ x: -40, y, n: 3 + Math.floor(Math.random() * 4), v: .5 + Math.random() * .4 }); }
-    for (let k = FX.birds.length - 1; k >= 0; k--) {
-      const b = FX.birds[k]; b.x += b.v;
-      for (let i = 0; i < b.n; i++) { const x = b.x - i * 9, y = b.y + Math.abs(i - b.n / 2) * 5 + Math.sin(t * 2 + i) * 1.5, up = Math.sin(t * 9 + i) > 0, c = '#4a3a5a';
-        px(x, y, 1, 1, c); px(x - 1, y + (up ? -1 : 1), 1, 1, c); px(x + 1, y + (up ? -1 : 1), 1, 1, c); px(x - 2, y + (up ? -2 : 1), 1, 1, c); px(x + 2, y + (up ? -2 : 1), 1, 1, c); }
-      if (b.x > BW + 80) FX.birds.splice(k, 1);
-    }
-  }
-  function portrait(a, scale) {
-    const m = (A.agents[a.sprite] || {}).south, im = IMG[`${a.sprite}_south`];
-    const c = document.createElement('canvas'); c.width = 30; c.height = 30;
-    if (m && im) { const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(im, m.ax - 15, m.ay - m.h - 2, 30, 30, 0, 0, 30, 30); }
-    c.style.width = c.style.height = Math.round(15 * scale) + 'px'; c.style.marginTop = Math.round(scale * 3) + 'px'; c.style.imageRendering = 'pixelated';
-    return c;
+  // marcher jusqu'au pont, le traverser, et continuer sur l'autre île
+  function planCrossing(o, dest) {
+    const here = o.home, opts = bridges.filter((b) => b.a === here || b.b === here);
+    let br;
+    if (dest) br = opts.find((b) => b.a === dest || b.b === dest) || opts.find((b) => b.main);
+    else br = opts[Math.floor(Math.random() * opts.length)];
+    if (!br) return;
+    const fromA = br.a === here, isl = byId[here], end = fromA ? br.w0 : br.w1, edge = fromA ? br.p0 : br.p1, far = fromA ? br.p1 : br.p0, farWalk = fromA ? br.w1 : br.w0;
+    const p = route(isl, [o.x, o.y], nearestFree(isl, end[0], end[1])); if (!p) return;
+    o.path = [...p, end, edge]; o.goal = 'bridge';
+    o.next = { from: edge, to: far, u: 0, L: Math.hypot(far[0] - edge[0], far[1] - edge[1]), dest: fromA ? br.b : br.a, after: farWalk };
   }
 
   // ======================= Rendu =======================
-  let last = performance.now(), lights = [];
+  let last = performance.now(), hoverId = null;
   const labelEls = {};
-  function islandPos(i, t, cx, cy) { return [cx + i.x + cam.x, cy + i.y + cam.y + Math.round(Math.sin(t * .8 + i.ph) * 1.6)]; }
-  function frame(now) {
-    const dt = Math.min(.05, (now - last) / 1000), t = now / 1000; last = now;
-    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
-    if (bgDirty) drawBg();
-    g.imageSmoothingEnabled = false;
-    g.drawImage(bgc, 0, 0);
-    const [cx, cy] = center();
-    lights = [];
-    stars(t); shoot(t); aurora(t); comet(t);
-    for (const c of CLOUDS) drawCloud(c, t, cx + cam.x, cy + cam.y, false);
-    // îlots décoratifs lointains
-    for (const [x0, y0, k, s0] of minis) {
-      const x = x0 * K * SP, y = y0 * K * SP, s = s0 * (K > 1 ? 1.3 : 1);
-      const im = IMG[k]; if (!im) continue; const w = Math.round(im.width * s);
-      g.globalAlpha = theme === 'dark' ? .8 : .9;
-      g.drawImage(im, Math.round(cx + cam.x + x - w / 2), Math.round(cy + cam.y + y - w / 2 + Math.sin(t * .6 + x) * 2), w, w); g.globalAlpha = 1;
+  function frameKey(o) { const m = sprites.agents[o.a.sprite] || {}; if (o.moving) return o.dir === 'se' ? 'walk_se' : 'walk_ne'; return m.idle ? 'idle' : 'south'; }
+  function drawActor(o, t) {
+    const a = o.a, key = o.atDesk && !o.moving ? 'walk_ne' : frameKey(o), m = (sprites.agents[a.sprite] || {})[key], im = IMG[`${a.sprite}_${key}`];
+    const fx = Math.round(o.x), fy = Math.round(o.y);
+    ctx.globalAlpha = a.soon ? 0.25 : 0.4; ctx.fillStyle = a.soon ? '#000' : STC[a.st]; ctx.beginPath(); ctx.ellipse(fx, fy, 8, 3, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+    if (!im || !m) return;
+    const fr = o.atDesk && !o.moving ? 0 : Math.floor(t * (key === 'idle' ? 6 : 10) + hash(a.id.length)) % m.n;
+    const bob = o.atDesk && !o.moving && Math.floor(t * 2) % 2 ? 1 : 0;
+    ctx.globalAlpha = a.soon ? 0.5 : 1;
+    const flip = o.atDesk && !o.moving ? true : o.flip;
+    if (flip) { ctx.save(); ctx.translate(fx * 2, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(im, fr * m.fw, 0, m.fw, m.fh, fx - m.ax, fy - m.ay + bob, m.fw, m.fh);
+    if (flip) ctx.restore();
+    ctx.globalAlpha = 1;
+    o.box = [fx - 12, fy - m.h, 24, m.h + 3];
+    const top = fy - m.h - 4;
+    if (hoverId === a.id) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.ellipse(fx, fy, 11, 4.5, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1; }
+    if (a.st === 'travail' && o.atDesk) { // bulle « au travail »
+      const bx = fx + 5, by = top - 9; ctx.fillStyle = '#ffffff'; ctx.fillRect(bx, by, 15, 9); ctx.fillRect(bx + 2, by + 9, 3, 1); ctx.fillRect(bx + 2, by + 10, 1, 1);
+      for (let k = 0; k < 3; k++) { ctx.fillStyle = a.color; ctx.fillRect(bx + 3 + k * 4, by + 3 + (Math.floor(t * 4) % 3 === k ? -1 : 0), 2, 2); }
     }
-    stepActors(dt);
-    // positions animées
-    const P = {}; for (const i of islands) P[i.id] = islandPos(i, t, cx, cy);
-    const O = islands[0];
-    // ponts : chacun est dessiné juste après l'île du fond de la paire, avant celle de devant
-    const drawBridge = i => { const [p0, p1] = bridgePts(O, i), oo = P.olympe, oi = P[i.id];
-      bridge([p0[0] - O.x + oo[0], p0[1] - O.y + oo[1]], [p1[0] - i.x + oi[0], p1[1] - i.y + oi[1]], t, i.id !== 'muses'); };
-    const backOf = i => (i.y < O.y || (i.y === O.y && i.x < O.x)) ? i.id : 'olympe';
-    // places libres : ponts en pointillés vers les chantiers
-    for (const gh of ghosts) {
-      const p = islandPos(gh, t, cx, cy), q = P[gh.x < 0 ? 'forge' : 'vigie'];
-      for (let k = 4; k < 26; k += 2) { const u = k / 30; px(q[0] + (p[0] - q[0]) * u, q[1] - 20 + (p[1] - q[1]) * u, 2, 1, theme === 'dark' ? '#8a82a8' : '#ffffff'); }
-    }
-    // îles de l'arrière vers l'avant
-    const all = [...islands, ...ghosts].sort((p, q) => p.y - q.y);
-    for (const it of all) {
-      if (it.id.startsWith('ghost')) {
-        const [x, y] = islandPos(it, t, cx, cy), im = IMG[it.s]; if (im) { g.globalAlpha = .92; g.drawImage(im, x - 64, y - 64); g.globalAlpha = 1; }
-        placeLabel(it, x, y + 66); continue;
+    if (a.need) later.push(() => { const p = Math.sin(t * 5) > 0; ctx.fillStyle = '#ffffff'; ctx.fillRect(fx - 5, top - 12, 11, 11); ctx.fillStyle = p ? '#ff4d6a' : '#d6455d'; ctx.fillRect(fx - 4, top - 11, 9, 9); ctx.fillStyle = '#fff'; ctx.fillRect(fx, top - 10, 1, 4); ctx.fillRect(fx, top - 5, 1, 1); });
+    if (a.soon && Math.floor(t * 0.8 + o.x) % 3 === 0) { ctx.fillStyle = '#c9c3e0'; ctx.fillRect(fx + 6, top - 2, 4, 1); ctx.fillRect(fx + 8, top - 6, 3, 1); }
+  }
+  let later = [];
+  function drawFall(f, t) {
+    const n = f.len, w = f.kind === 'lave' ? 7 : 8;
+    const C = f.kind === 'lave' ? ['#ffe08a', '#ffb347', '#ff7a2a', '#e8452a'] : f.kind === 'arc' ? null : ['#ffffff', '#d8f2ff', '#9ad8f6', '#5ab0e6'];
+    const ARC = ['#ff5a5a', '#ffa64a', '#ffe14a', '#5ad86a', '#4ab0ff', '#8a6aff'];
+    for (let j = 0; j < n; j++) {
+      const fade = j > n * 0.6 ? 1 - (j - n * 0.6) / (n * 0.4) : 1, spread = j * 0.04;
+      for (let i = -Math.floor(w / 2 + spread); i <= Math.floor(w / 2 + spread); i++) {
+        if (!dith(i + 64, j, fade)) continue;
+        const band = Math.floor((j - t * (f.kind === 'lave' ? 18 : 46) + Math.abs(i) * 3) / 5) & 3;
+        ctx.fillStyle = C ? C[Math.abs(i) > w / 2 - 1 ? 3 : band] : ARC[Math.floor((i + w / 2 + spread) / ((w + spread * 2) / 6)) % 6];
+        if (!C && band === 0) ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(f.x + i), Math.round(f.y + j), 1, 1);
       }
-      const [x, y] = P[it.id], im = IMG['isl_' + it.id];
-      if (im) g.drawImage(im, x - ST.size / 2, y - ST.size / 2 - PAD);
-      actors.filter(o => !o.onBridge && (o.home || o.a.pole) === it.id).sort((p, q) => p.y - q.y).forEach(o => { drawActor(o, t, x, y); occlude(o, it.id, im, x, y); });
-      fxIsland(it.id, x, y, t);
-      placeLabel(it, x, y + 52 * K);
-      for (const j of islands.slice(1)) if (backOf(j) === it.id) drawBridge(j);
     }
-    // messagers sur les ponts (au-dessus)
-    actors.filter(o => o.onBridge).forEach(o => { const f = P[o.onBridge.from.id]; drawActor(o, t, f[0] - o.onBridge.from.x, f[1] - o.onBridge.from.y); });
-    for (const c of CLOUDS) drawCloud(c, t, cx + cam.x, cy + cam.y, true);
-    // nuit : on assombrit le monde puis on rallume les lumières
+    // écume ou vapeur en bas
+    ctx.globalAlpha = 0.5; ctx.fillStyle = f.kind === 'lave' ? '#ffb38a' : '#ffffff';
+    for (let k = 0; k < 6; k++) { const a = t * 1.5 + k; ctx.fillRect(Math.round(f.x + Math.sin(a * 1.7) * 8), Math.round(f.y + n * 0.85 - ((a * 6) % 18)), 2, 2); }
+    ctx.globalAlpha = 1;
+    if (f.kind === 'lave') lights.push([f.x, f.y + 30, 40, '#ff6a20']);
+  }
+  let lights = [];
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000), t = now / 1000; last = now;
+    if (tween) tween(now);
+    else if (!drag && (Math.abs(vel.x) > 0.01 || Math.abs(vel.y) > 0.01)) { cam.x -= vel.x * dt * 60; cam.y -= vel.y * dt * 60; vel.x *= 0.9; vel.y *= 0.9; clampCam(); }
+    if (preview) { cam.x = Math.sin(t * 0.05) * 90; cam.y = 60 + Math.sin(t * 0.07) * 40; }
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    drawBackground(t);
+    const v = view(), s = cam.z * dpr;
+    ctx.setTransform(s, 0, 0, s, (v.cx - cam.x * cam.z) * dpr, (v.cy - cam.y * cam.z) * dpr);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(stat, minX, minY);
+    lights = []; later = [];
+    for (const f of FALLS) drawFall(f, t);
+    step(dt);
+    // objets et agents triés par profondeur
+    const list = objects.map((o) => [o.y - o.gc, 0, o]).concat(actors.map((o) => [o.y, 1, o]));
+    list.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    for (const [, kind, o] of list) {
+      if (kind) { drawActor(o, t); continue; }
+      const fr = o.anim && ANIM[o.img] ? ANIM[o.img][Math.floor(t * 6) % 8] : IMG[o.img]; if (!fr) continue;
+      const X = Math.round(o.x - o.w / 2), Y = Math.round(o.y - o.h);
+      if (o.flip) { ctx.save(); ctx.translate(Math.round(o.x) * 2, 0); ctx.scale(-1, 1); ctx.drawImage(fr, X, Y); ctx.restore(); } else ctx.drawImage(fr, X, Y);
+      for (const [lx, ly, r, c] of LIGHTS[o.img] || []) lights.push([X + lx * o.w, Y + ly * o.h, r, c]);
+    }
+    for (const b of bridges) if (b.main) for (const [x, y] of [b.p0, b.p1]) { const [nx, ny] = perp(b.p1[0] - b.p0[0], b.p1[1] - b.p0[1]); for (const sd of [-1, 1]) lights.push([x + nx * 17 * sd, y + ny * 17 * sd - 27, 16, '#ffc870']); }
+    // nuit : tout s'assombrit, puis les lumières se rallument
     if (theme === 'dark') {
-      g.globalCompositeOperation = 'multiply'; g.fillStyle = '#8c8ad0'; g.fillRect(0, 0, BW, BH);
-      g.globalCompositeOperation = 'source-over';
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = '#7c7ec8'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.restore();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [x, y, r, c] of lights) { const fl = 0.85 + 0.15 * Math.sin(t * 7 + x); const gr = ctx.createRadialGradient(x, y, 0, x, y, r * fl); gr.addColorStop(0, c + '88'); gr.addColorStop(0.4, c + '33'); gr.addColorStop(1, c + '00'); ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2); }
+      ctx.globalCompositeOperation = 'source-over';
     }
-    fxStep(t);
-    lights.forEach(f => f()); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
-    cloudSea(t, cy);
-    out.imageSmoothingEnabled = dev < 1; out.imageSmoothingQuality = 'high';
-    out.drawImage(buf, 0, 0, BW * dev, BH * dev);
+    later.forEach((f) => f());
+    // îlots qui passent devant, très flous (profondeur)
+    if (!preview) placeLabels(v);
     if (alive) raf = requestAnimationFrame(frame);
   }
-  function placeLabel(i, x, y) {
-    let el = labelEls[i.id];
-    if (!el) {
-      el = document.createElement('button'); el.className = 'lbl glass' + (i.id.startsWith('ghost') ? ' ghost' : '');
-      if (i.id.startsWith('ghost')) el.innerHTML = '+ Nouveau pôle';
-      else {
-        const ag = AGENTS.filter(a => a.pole === i.id && a.st !== 'bientot'), w = ag.filter(a => a.st === 'travail').length;
-        el.innerHTML = `<span class="ic" style="background:${i.color}">${i.ic}</span><span></span><small>${ag.length ? `${w}/${ag.length}` : 'bientôt'}</small>`;
-        el.children[1].textContent = i.nom;
-        el.onclick = () => { focusIsland(i); onIsland && onIsland(i.id); };
+  function placeLabels(v) {
+    if (!labels) return;
+    for (const isl of [...islands, ...GHOSTS.map((g) => ({ ...g, ghost: true, x: g.at[0], y: g.at[1] }))]) {
+      let el = labelEls[isl.id];
+      if (!el) {
+        el = document.createElement('button'); el.className = 'lbl' + (isl.ghost ? ' ghost' : ''); el.type = 'button';
+        if (isl.ghost) el.textContent = '+ Nouveau pôle';
+        else {
+          const ag = actors.filter((o) => o.a.pole === isl.id && !o.a.soon && o.a.st !== 'bientot'), w = ag.filter((o) => o.a.st === 'travail').length;
+          el.innerHTML = `<span class="ic" style="background:${isl.color}">${isl.ic}</span><span></span><small>${ag.length ? `${w}/${ag.length}` : 'bientôt'}</small>`;
+          el.children[1].textContent = isl.nom;
+          el.onclick = () => { api.focus(isl.id); onIsland && onIsland(isl.id); };
+        }
+        labels.appendChild(el); labelEls[isl.id] = el;
       }
-      labels.appendChild(el); labelEls[i.id] = el;
+      const ly = isl.ghost ? isl.y + 62 : isl.y + (isl.B ? isl.B.hh + 14 : 60);
+      el.style.transform = `translate(${Math.round((isl.x - cam.x) * cam.z + v.cx)}px, ${Math.round((ly - cam.y) * cam.z + v.cy)}px) translate(-50%, -50%)`;
     }
-    el.style.left = (x * dev / dpr) + 'px'; el.style.top = (y * dev / dpr) + 'px';
-  }
-  function focusIsland(i) {
-    const from = { x: cam.x, y: cam.y }, to = { x: -i.x, y: -i.y + 10 }, t0 = performance.now();
-    const go = now => { const u = Math.min(1, (now - t0) / 600), e = 1 - (1 - u) ** 3; cam.x = Math.round(from.x + (to.x - from.x) * e); cam.y = Math.round(from.y + (to.y - from.y) * e); if (u < 1) requestAnimationFrame(go); };
-    requestAnimationFrame(go);
   }
 
-  // ======================= Interactions =======================
-  let drag = null;
-  cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false }; cv.setPointerCapture(e.pointerId); });
-  cv.addEventListener('pointermove', e => {
-    if (drag) { const dx = (e.clientX - drag.x) * dpr / dev, dy = (e.clientY - drag.y) * dpr / dev; if (Math.abs(dx) + Math.abs(dy) > 2) { drag.moved = true; cv.classList.add('drag'); } cam.x = Math.round(drag.cx + dx); cam.y = Math.round(drag.cy + dy); return; }
-    const o = hit(e), r = cv.getBoundingClientRect();
-    onHover && onHover(o ? { id: o.a.id, x: e.clientX - r.left, y: e.clientY - r.top } : null); cv.style.cursor = o ? 'pointer' : '';
-  });
-  cv.addEventListener('pointerup', e => { const was = drag && drag.moved; drag = null; cv.classList.remove('drag'); if (!was) { const o = hit(e); if (o && onAgent) onAgent(o.a.id); } });
-  cv.addEventListener('wheel', e => { e.preventDefault(); cam.k = Math.max(-1, Math.min(3, cam.k + (e.deltaY < 0 ? 1 : -1))); resize(); }, { passive: false });
-  function hit(e) { const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * dpr / dev, y = (e.clientY - r.top) * dpr / dev; return actors.find(o => x >= o.sx && x <= o.sx + o.w && y >= o.sy && y <= o.sy + o.h + 3); }
+  // ======================= Gestes =======================
+  const ptrs = new Map();
+  let drag = null, pinch = null, lastTap = 0;
+  const local = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  function hit(sx, sy) { const [x, y] = toWorld(sx, sy); return actors.find((o) => o.box && x >= o.box[0] && x <= o.box[0] + o.box[2] && y >= o.box[1] && y <= o.box[1] + o.box[3]); }
+  if (!preview) {
+    cv.addEventListener('pointerdown', (e) => {
+      cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, local(e)); tween = null; vel.x = vel.y = 0;
+      if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: cam.z }; drag = null; }
+      else { const [x, y] = local(e); drag = { x, y, cx: cam.x, cy: cam.y, moved: false, t: performance.now(), lx: x, ly: y }; }
+    });
+    cv.addEventListener('pointermove', (e) => {
+      const p = local(e);
+      if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, p);
+      if (pinch && ptrs.size === 2) { const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); zoomAt((pinch.z * d / pinch.d) / cam.z, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); return; }
+      if (drag) {
+        const dx = p[0] - drag.x, dy = p[1] - drag.y;
+        if (Math.abs(dx) + Math.abs(dy) > 4) { drag.moved = true; cv.classList.add('drag'); }
+        if (drag.moved) { vel.x = (p[0] - drag.lx) / cam.z; vel.y = (p[1] - drag.ly) / cam.z; drag.lx = p[0]; drag.ly = p[1]; cam.x = drag.cx - dx / cam.z; cam.y = drag.cy - dy / cam.z; clampCam(); }
+        return;
+      }
+      if (e.pointerType === 'mouse') { const o = hit(...p); hoverId = o ? o.a.id : null; onHover && onHover(o ? { id: o.a.id, x: p[0], y: p[1] } : null); cv.style.cursor = o ? 'pointer' : ''; }
+    });
+    const up = (e) => {
+      ptrs.delete(e.pointerId); cv.classList.remove('drag');
+      if (pinch) { if (ptrs.size < 2) pinch = null; drag = null; return; }
+      if (!drag) return;
+      const moved = drag.moved, p = local(e); drag = null;
+      if (moved) return;
+      vel.x = vel.y = 0;
+      const o = hit(...p);
+      if (o) { onAgent && onAgent(o.a.id); return; }
+      const now = performance.now();
+      if (now - lastTap < 320) { const [wx, wy] = toWorld(...p); const z = clamp(cam.z * 1.8, zMin(), zMax()); flyTo(wx, wy, z, 380); lastTap = 0; } else lastTap = now;
+    };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', (e) => { e.preventDefault(); tween = null; const p = local(e); const k = e.ctrlKey ? 0.012 : 0.0016; zoomAt(Math.exp(-e.deltaY * k), ...p); }, { passive: false });
+    // Safari (trackpad) : gestes natifs
+    cv.addEventListener('gesturestart', (e) => e.preventDefault());
+  }
   const ro = new ResizeObserver(() => resize()); ro.observe(cv);
   resize();
-  Promise.all(loads).then(() => { if (alive) raf = requestAnimationFrame(frame); });
-  return {
-    setTheme(t) { theme = t; bgDirty = true; },
-    setFond(f) { fond = f; bgDirty = true; },
-    focus(id) { const i = islands.find(x => x.id === id); if (i) focusIsland(i); },
-    reset() { cam.x = 0; cam.y = 0; cam.k = 0; resize(); },
-    zoom(d) { cam.k = Math.max(-1, Math.min(3, cam.k + d)); resize(); },
-    // nouveaux états (au travail, attend, au calme…) : les agents rejoignent leur poste à pied
+  const ready = Promise.all(loads).then(() => {
+    for (const o of objects) if (o.anim && !ANIM[o.img]) animFrames(o.img, o.anim === 'lave' ? 'lave' : 'eau');
+    buildStatic();
+    if (alive) raf = requestAnimationFrame(frame);
+  });
+  const api = {
+    ready,
+    setTheme(t) { if (t === theme) return; theme = t; bgDirty = true; if (IMG.base_std) buildStatic(); },
+    focus(id) { const i = byId[id]; if (i) flyTo(i.x, i.y + 10, clamp(Math.max(cam.z, zFit * 2), zMin(), zMax())); },
+    focusAgent(id) { const o = actors.find((x) => x.a.id === id); if (o) flyTo(o.x, o.y - 20, clamp(Math.max(cam.z, zFit * 2.6), zMin(), zMax())); },
+    reset() { flyTo(0, 40, zFit); },
+    zoom(d) { const v = view(); tween = null; zoomAt(d > 0 ? 1.35 : 1 / 1.35, v.cx, v.cy); },
+    setInsets(i) { Object.assign(INS, i); },
+    highlight(id) { hoverId = id; },
+    debugCam(x, y, z) { tween = null; cam.x = x; cam.y = y; cam.z = z; },
     update(list) {
-      for (const n of list) { const o = actors.find(x => x.a.id === n.id); if (o) Object.assign(o.a, n); }
-      for (const k in labelEls) { labelEls[k].remove(); delete labelEls[k]; } // les compteurs des étiquettes se refont
+      for (const n of list) { const o = actors.find((x) => x.a.id === n.id); if (o) { const was = o.a.st; Object.assign(o.a, n); if (was !== n.st) { o.path = null; o.wait = 0; } } }
+      for (const k in labelEls) { labelEls[k].remove(); delete labelEls[k]; }
     },
-    portrait: (a, s) => portrait(a, s),
-    ready: Promise.all(loads),
-    destroy() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); labels.replaceChildren(); },
+    destroy() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); labels && labels.replaceChildren(); },
   };
+  return api;
 }
