@@ -91,7 +91,7 @@
   function build() {
     qg?.destroy();
     qg = createQG({ canvas, labels, sprites, poles: POLES, agents: roster(agents).map((a) => ({ ...a })),
-      theme: look.dark ? 'dark' : 'light', insets: insets(),
+      theme: look.dark ? 'dark' : 'light', style: look.qg, insets: insets(),
       onAgent: (id) => show(id), onHover: (h) => (hover = h) });
   }
 

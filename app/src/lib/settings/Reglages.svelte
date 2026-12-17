@@ -10,7 +10,7 @@
   import AgentPanel from '../agent/AgentPanel.svelte';
   import Icon from '../look/Icon.svelte';
   import Switch from './Switch.svelte';
-  import { modes, look, setMode, setGlass, setGlassLevel } from '../theme.svelte.js';
+  import { modes, look, setMode, setGlass, setGlassLevel, qgStyles, setQgStyle } from '../theme.svelte.js';
 
   let { onunauthorized } = $props();
 
@@ -366,6 +366,14 @@
                       oninput={(e) => setGlassLevel(Number(e.currentTarget.value))}
                       onchange={(e) => setOption('appearance.glass_level', Number(e.currentTarget.value), 'glass-level')} />
                     <output>{look.glassLevel} %</output>
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="main"><strong>Style du QG</strong><small>Les îles de la page Monde</small></div>
+                  <div class="seg" role="radiogroup" aria-label="Style du QG">
+                    {#each qgStyles as q (q.id)}
+                      <button role="radio" aria-checked={look.qg === q.id} class:on={look.qg === q.id} onclick={() => setQgStyle(q.id)}>{q.name}</button>
+                    {/each}
                   </div>
                 </div>
               </div>
