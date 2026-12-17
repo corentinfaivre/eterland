@@ -77,6 +77,14 @@
   </div>
 {:else if state === 'login'}
   <Login {configured} onlogin={() => (state = 'app')} />
+{:else if active.full}
+  <!-- Monde: the whole screen, its own way back to the menu (the Eterland logo) -->
+  <div class="fullpage">
+    {#key current}
+      <active.component {...active.props} go={select} oncommand={() => (palette = true)} onunauthorized={() => (state = 'login')} onlogout={logout} />
+    {/key}
+    <CommandPalette bind:open={palette} go={select} />
+  </div>
 {:else}
   <div class="shell">
     {#if ios && !standalone && !hideInstall}

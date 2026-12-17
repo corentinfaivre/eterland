@@ -56,7 +56,8 @@ class Agent:
         return {"id": self.id, "name": self.nom, "pole": self.pole, "role": self.role, "origin": self.origine,
                 "description": self.description, "color": self.couleur, "engine": self.moteur,
                 "engine_label": self.engine_label, "model": self.modele, "chat": self.chat, "page": self.page,
-                "active": self.actif, "max_per_day": self.max_par_jour, "letter": self.nom[:1].upper()}
+                "active": self.actif, "max_per_day": self.max_par_jour, "letter": self.nom[:1].upper(),
+                "tools": list(self.outils)}
 
 
 def _load(folder: Path) -> Agent | None:

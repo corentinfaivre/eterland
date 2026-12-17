@@ -1,4 +1,5 @@
 // One entry per page. A new part of the app (notes, finances…) = one component + one line here.
+// full: the page takes the whole screen (no sidebar nor tab bar; it brings its own way back).
 // group: "main" = the big pages (spaces), "life" = the detailed pages of Life (opened from its modules),
 // "hidden" = reachable by a link or a panel but not in the menu (agent chats live on the pages).
 import Chat from './lib/Chat.svelte';
@@ -14,7 +15,7 @@ import Monde from './lib/monde/Monde.svelte';
 export const tabs = [
   { id: 'home', label: 'Accueil', icon: 'home', group: 'main', component: Home, props: {} },
   { id: 'life', label: 'Life', icon: 'life', group: 'main', component: Life, props: {} },
-  { id: 'monde', label: 'Monde', icon: 'world', group: 'main', component: Monde, props: {} },
+  { id: 'monde', label: 'Monde', icon: 'world', group: 'main', component: Monde, props: {}, full: true },
   { id: 'salle', label: 'Salle', icon: 'gym', group: 'life', component: Salle, props: {} },
   { id: 'nutrition', label: 'Nutrition', icon: 'food', group: 'life', component: Nutrition, props: {} },
   { id: 'calendrier', label: 'Calendrier', icon: 'calendar', group: 'life', component: Agenda, props: {} },

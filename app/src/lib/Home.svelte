@@ -62,7 +62,7 @@
 
   const poles = [
     { name: 'Life', live: true }, { name: 'Salle', live: true }, { name: 'Nutrition', live: true }, { name: 'Calendrier', live: true },
-    { name: 'Notes' }, { name: 'Finance' }, { name: 'Monde' },
+    { name: 'Notes' }, { name: 'Finance' }, { name: 'Monde', live: true },
   ];
 
   function ago(iso) {
@@ -207,10 +207,12 @@
         {:else if id === 'mondes'}
           <Module title="Mondes" icon="world">
             <div class="worlds">
-              <button class="world life" onclick={() => go('life')}>
-                <span class="planet" aria-hidden="true"></span>
-                <span class="name">Monde Life</span>
-                <span class="desc">Salle, nutrition, calendrier : ton QG de tous les jours.</span>
+              <button class="portal" onclick={() => go('monde')} aria-label="Ouvrir le Monde, le QG de tes agents">
+                <img src={`/qg/v5/apercu-${look.qg}-${look.dark ? 'nuit' : 'jour'}.jpg`} alt="" loading="lazy" />
+                <span class="veil"></span>
+                <span class="kicker">Portail</span>
+                <span class="name">Monde</span>
+                <span class="desc">Le QG de tes agents en pixel art : îles, bureaux, ponts{working ? ` · ${working} au travail` : ''}.</span>
               </button>
               <div class="world soon">
                 <span class="planet" aria-hidden="true"></span>
@@ -343,7 +345,20 @@
   .adot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--c); }
   .adot.err { background: var(--bad); }
   .gsmall { font: 500 0.86rem var(--font-ui); font-variant-numeric: tabular-nums; }
-  .worlds { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; flex: 1; }
+  .worlds { display: grid; grid-template-columns: 2fr 1fr; gap: 0.6rem; flex: 1; }
+  .portal { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 0.2rem;
+    min-height: 11rem; padding: 1rem 1.1rem; border-radius: 18px; border: 1px solid var(--line); text-align: left; color: #fff; background: #1c1a3a; isolation: isolate;
+    transition: transform 0.35s var(--spring), box-shadow 0.35s; }
+  .portal img { position: absolute; inset: -6% -10%; width: 120%; height: 112%; object-fit: cover; image-rendering: pixelated; z-index: -2;
+    animation: drift 38s ease-in-out infinite alternate; }
+  .portal .veil { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 30%, rgba(16, 12, 40, 0.72)); }
+  .portal:hover { transform: translateY(-3px); box-shadow: 0 14px 34px rgba(30, 20, 70, 0.25); }
+  .portal:hover img { animation-duration: 12s; }
+  .portal .kicker { font: 600 0.66rem/1 var(--font-ui); letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.85; }
+  .portal .name { font: 400 1.7rem/1.05 var(--font-display); }
+  .portal .desc { font-size: 0.8rem; opacity: 0.9; max-width: 90%; }
+  @keyframes drift { from { transform: translate(-3%, 1%) scale(1); } to { transform: translate(3%, -2%) scale(1.06); } }
+  @media (prefers-reduced-motion: reduce) { .portal img { animation: none; } }
   .world { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; text-align: left;
     padding: 0.9rem 1rem; border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--text); min-height: 7.5rem;
     transition: transform 0.35s var(--spring), border-color 0.25s; }
@@ -354,5 +369,5 @@
   .world .name { font: 400 1.25rem/1.1 var(--font-display); position: relative; }
   .world .desc { font-size: 0.78rem; color: var(--muted); max-width: 70%; position: relative; }
   .world.soon { opacity: 0.75; }
-  @media (max-width: 460px) { .worlds { grid-template-columns: 1fr; } }
+  @media (max-width: 560px) { .worlds { grid-template-columns: 1fr; } .portal { min-height: 12rem; } }
 </style>

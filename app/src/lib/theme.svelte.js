@@ -9,7 +9,15 @@ export const modes = [
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const asked = new URLSearchParams(location.search).get('mode') || localStorage.getItem('mode');
 export const look = $state({ mode: modes.some((m) => m.id === asked) ? asked : 'auto', dark: false,
-  glass: localStorage.getItem('glass') === '1', glassLevel: Number(localStorage.getItem('glass-level') ?? 60) });
+  glass: localStorage.getItem('glass') === '1', glassLevel: Number(localStorage.getItem('glass-level') ?? 60),
+  qg: localStorage.getItem('qg-style') === 'medieval' ? 'medieval' : 'fantaisie' });
+
+// Style des îles du QG (page Monde) : Fantaisie ou Médiéval. Gardé sur cet appareil.
+export const qgStyles = [{ id: 'fantaisie', name: 'Fantaisie' }, { id: 'medieval', name: 'Médiéval' }];
+export function setQgStyle(id) {
+  look.qg = id === 'medieval' ? 'medieval' : 'fantaisie';
+  localStorage.setItem('qg-style', look.qg);
+}
 
 function apply() {
   look.dark = look.mode === 'dark' || (look.mode === 'auto' && media.matches);
