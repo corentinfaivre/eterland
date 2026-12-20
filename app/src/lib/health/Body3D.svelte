@@ -159,13 +159,14 @@
       const shared = { time: { value: 0 }, scanY: { value: -1 }, reveal: { value: still ? 9 : -0.05 }, grow: { value: still ? 9 : 0 }, near: { value: 3.6 } };
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       // dots per unit of surface, so the whole body is about 70k dots on a computer and 40k on a phone
-      const density = (window.innerWidth < 640 ? 40000 : 70000) / 3.2;
+      // L0.dots scales it: 'points' is about 240k dots on a computer, 140k on a phone
+      const density = ((window.innerWidth < 640 ? 40000 : 70000) / 3.2) * (L0.dots ?? 1);
       const cloud = (mesh, color, size, share = 1, gain = 1) => {
         const sampler = new MeshSurfaceSampler(mesh).build();
         // the area in metres: some meshes are stored quantized, with their scale on the node
         const k = mesh.getWorldScale(new THREE.Vector3());
         const area = (sampler.distribution[sampler.distribution.length - 1] ?? 0) * Math.abs(k.x * k.y);
-        const n = Math.max(12, Math.min(26000, Math.round(area * density * share)));
+        const n = Math.max(12, Math.min(120000, Math.round(area * density * share)));
         const pos = new Float32Array(n * 3), seed = new Float32Array(n), q = new THREE.Vector3();
         for (let i = 0; i < n; i++) { sampler.sample(q); q.toArray(pos, i * 3); seed[i] = Math.random(); }
         const g = new THREE.BufferGeometry();
@@ -210,20 +211,29 @@
         else if (ORGAN_OF[name]) { kind = 'organ'; group = ORGAN_OF[name]; mat = make(L0.organ ?? ORGANS.find((g) => g.id === group).color, 0.07 * soft, 0.95 * soft, 0.4 * lines); }
         else if (BONE.has(name)) { kind = 'bone'; mat = make(L0.bone, L0.scan ? 0.03 : 0.05, L0.scan ? 0.8 : 1.2, 0.3 * lines); }
         else { kind = 'muscle'; group = `m:${muscleBase(name)}`; mat = make(L0.muscle, 0.04, 0.8, 0.5 * lines); }
+        let u2 = null;   // the dots' uniforms when they come on top of the surface ('mixte')
         if (L0.points) {
-          // the mesh itself is hidden; its dots take its colour and its uniforms (opacity, beat...)
           const col = mat.uniforms.color.value.getHexString();
-          // dots add up where they overlap: dense parts (organs, bones) get fewer, dimmer dots so they keep their colour
-          const size = { skin: 2.7, organ: 3.1, bone: 2.2, muscle: 2.0 }[kind];
+          // more dots means smaller and dimmer ones; dense parts (organs, bones) get fewer, dimmer dots so they keep
+          // their colour where they pile up
+          const fine = 1 / Math.sqrt(L0.dots ?? 1);
+          const size = { skin: 2.7, organ: 3.1, bone: 2.2, muscle: 2.0 }[kind] * (0.45 + 0.55 * fine) * (L0.surfaces ? 0.9 : 1);
           const share = { skin: 2.4, organ: 1.5 * soft, bone: 0.5, muscle: 0.3 }[kind];
-          const gain = { skin: 1.1, organ: 0.95, bone: 0.8, muscle: 0.7 }[kind];
-          mat.dispose();
-          mat = cloud(o, '#' + col, size, share, gain);
-          o.material = hidden;
+          const gain = { skin: 1.1, organ: 0.95, bone: 0.8, muscle: 0.7 }[kind] * (0.4 + 0.6 * fine) * (L0.surfaces ? 0.85 : 1.15);
+          const dots = cloud(o, '#' + col, size, share, gain);
+          if (L0.surfaces) {
+            // keep the glowing surface, softer, and the dots ride along with it
+            mat.uniforms.base.value *= L0.surfaces; mat.uniforms.rim.value *= L0.surfaces;
+            o.material = mat; u2 = dots.uniforms;
+          } else {
+            // the mesh itself is hidden (still there to be touched); its dots take its uniforms (opacity, beat...)
+            mat.dispose(); mat = dots; o.material = hidden;
+          }
         } else o.material = mat;
+        if (u2) o.geometry.boundingBox.getCenter(u2.pivot.value);
         o.geometry.boundingBox.getCenter(mat.uniforms.pivot.value);
         o.renderOrder = kind === 'skin' ? 3 : kind === 'organ' ? 2 : 1;
-        meshes.push({ mesh: o, kind, group, u: mat.uniforms, name });
+        meshes.push({ mesh: o, kind, group, u: mat.uniforms, u2, name });
       });
       scene.add(body);
       body.updateMatrixWorld(true);
@@ -247,7 +257,11 @@
 
       // ---- colours of the muscles from the week's sets
       const paint = () => {
-        for (const m of meshes) if (m.kind === 'muscle') m.u.color.value.set(layer === 'muscles' ? LEVEL_COLORS[levelOf(m.group.slice(2))] : L0.muscle);
+        for (const m of meshes) {
+          if (m.kind !== 'muscle') continue;
+          m.u.color.value.set(layer === 'muscles' ? LEVEL_COLORS[levelOf(m.group.slice(2))] : L0.muscle);
+          m.u2?.color.value.copy(m.u.color.value);
+        }
       };
       paint();
 
@@ -368,6 +382,7 @@
           } else if (hovered && m.group === hovered) target = 1.35;
           m.u.opacity.value += (target - m.u.opacity.value) * Math.min(1, dt * 6);
           m.u.pulse.value = m.group === 'heart' ? beat : m.group === 'lungs' ? breath : 1;
+          if (m.u2) { m.u2.opacity.value = m.u.opacity.value; m.u2.pulse.value = m.u.pulse.value; }
         }
         renderer.render(scene, camera);
 
