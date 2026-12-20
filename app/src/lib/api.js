@@ -68,6 +68,11 @@ export const api = {
     savePreset: (page, name, modules) => request('POST', `/api/agenda/presets/${page}`, { name, modules }),
     deletePreset: (page, name) => request('DELETE', `/api/agenda/presets/${page}/${encodeURIComponent(name)}`),
   },
+  briefing: {
+    get: (day) => request('GET', `/api/briefing${day ? `?day=${day}` : ''}`),
+    read: (day) => request('POST', '/api/briefing/read', { day }),
+    run: () => request('POST', '/api/briefing/run'),
+  },
   system: {
     overview: () => request('GET', '/api/system'),
     metrics: (span) => request('GET', `/api/system/metrics?span=${span}`),

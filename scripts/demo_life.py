@@ -471,6 +471,22 @@ def seed_system(folder: Path, now: datetime):
     return Monitor(store, config, sampler=DemoSampler(), agents=agents_mod.registry)
 
 
+DEMO_BRIEFING = """# Briefing de démonstration
+Exemple fictif : le vrai est écrit chaque matin par Argos avec des sources vérifiées.
+## 🔥 À la une
+- 🌍 **Sommet fictif sur le climat** : les pays présents s'accordent sur un texte commun, sans calendrier chiffré. [Exemple](https://example.org)
+- 🇫🇷 **Budget** : le texte revient en deuxième lecture à l'Assemblée cette semaine. [Exemple](https://example.org)
+## 🌍 Autres actus notables
+- ⚽ **Sport** : un club de Ligue 1 change d'entraîneur à la trêve. [Exemple](https://example.org)
+- 🔬 **Science** : une mission spatiale renvoie ses premières images. [Exemple](https://example.org)
+## 🎯 Pour toi
+- 🔐 **Cyber** : une faille critique corrigée dans un serveur web courant ; mets à jour. [Exemple](https://example.org)
+- 🤖 **IA** : un nouveau modèle ouvert sort, plus léger à faire tourner chez soi. [Exemple](https://example.org)
+## 💡 À retenir
+Une journée calme côté monde, mais une mise à jour de sécurité à ne pas laisser traîner.
+"""
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--at", help="HH:MM: freeze the clock at that time today")
@@ -480,6 +496,7 @@ def main() -> None:
 
     import uvicorn
     os.environ["AGENDA_SYNC_LOOP"] = "off"          # the demo accounts are fake: never call iCloud or Google
+    os.environ["BRIEFING_LOOP"] = "off"             # the demo briefing is seeded, never written
     os.environ["SYSTEM_LOOP"] = "off"               # Système shows seeded measures, not this machine's
     from server.app import create_app
     from server.auth import PasswordFile
@@ -505,6 +522,8 @@ def main() -> None:
     else:
         seed_gym(db, review.current_day(now))
     seed_nutrition(db, review.current_day(now), now, folder / "photos" / "meals")
+    from core import briefing
+    briefing.save(db, review.current_day(now), DEMO_BRIEFING, "claude", now.replace(hour=5, minute=34))
     passwords = PasswordFile(folder / "web_auth.json")
     passwords.set("demo")
     monitor = seed_system(folder, now)

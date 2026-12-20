@@ -22,6 +22,7 @@ def no_real_env(monkeypatch):
     for name in SECRETS:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ETERLAND_HOME", str(EXAMPLE_HOME))
+    monkeypatch.setenv("BRIEFING_LOOP", "off")      # never run claude -p from a test
 
 
 @pytest.fixture(autouse=True)
