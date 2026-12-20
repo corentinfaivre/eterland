@@ -17,6 +17,7 @@
   import Mini from './Mini.svelte';
   import Live from './Live.svelte';
   import Plans from './Plans.svelte';
+  import Feats from './Feats.svelte';
   import CoachSheet from './CoachSheet.svelte';
   import WorkoutSheet from './WorkoutSheet.svelte';
   import ExerciseSheet from './ExerciseSheet.svelte';
@@ -353,6 +354,9 @@
           {/each}
         </ul>
       </section>
+
+      <!-- bodyweight records -->
+      <div class="featcell"><Feats {onunauthorized} /></div>
     </div>
   {:else if tab === 'planning'}
     <Plans {labels} oncoach={() => (coach = true)} nextSession={data.next?.name} onstart={start} onexercise={(r) => (exerciseRef = r)} onchanged={load} {onunauthorized} />
@@ -449,10 +453,11 @@
     .calendar { grid-column: 1 / 3; }
     .lifts { grid-column: 3 / 5; }
     .recent { grid-column: 5 / 7; }
+    .featcell { grid-column: 1 / -1; }
   }
   @container salle (min-width: 700px) and (max-width: 999px) {
     .grid { grid-template-columns: 1fr 1fr; }
-    .next, .muscles, .weeks { grid-column: 1 / -1; }
+    .next, .muscles, .weeks, .featcell { grid-column: 1 / -1; }
   }
   .card { background: var(--surface-strong); border: 1px solid var(--line); border-radius: 22px; padding: 1.05rem 1.1rem 1.15rem; min-width: 0;
     animation: enter 0.8s var(--ease-out) both; animation-delay: calc(0.08s + var(--i) * 70ms); }

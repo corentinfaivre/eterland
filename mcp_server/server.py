@@ -21,7 +21,7 @@ from core.main import load_env
 from core import home
 from core.planner import build_day_plan, calendar_known, plan_day
 from core.program import load_program, topup
-from core import agenda, briefing, consistency, nutrition, overrides, review, shopping, stats
+from core import agenda, briefing, consistency, feats, nutrition, overrides, review, shopping, stats
 from core.rich import send_rich_sync
 from core.views import review_view, week_review_view
 from core.wake import set_wake as apply_wake_change
@@ -261,6 +261,23 @@ def get_start_loads() -> dict:
     21 décembre 2026). Sers-t'en comme point de départ quand un exercice n'a pas encore de séance depuis."""
     raw = DB.get_state("start_loads")
     return {"tracking_start": DB.get_state("tracking_start"), "exercises": json.loads(raw) if raw else {}}
+
+
+@server.tool()
+def log_feat(exercise: str, kind: str, value: float, day: str = "", note: str = "") -> dict:
+    """Note un record au poids du corps (test ponctuel, hors séance) : kind = reps (max d'affilée),
+    reps_1min (max en 1 minute) ou hold (secondes tenues). Ex. « 63 pompes en 1 min » →
+    log_feat("Pompes", "reps_1min", 63). Renvoie record=true si c'est son meilleur."""
+    try:
+        return feats.add(DB, exercise, kind, value, day or None, datetime.now(), note)
+    except feats.FeatError as exc:
+        return {"error": str(exc)}
+
+
+@server.tool()
+def get_feats() -> dict:
+    """Ses records au poids du corps (pompes, tractions, gainage...) : meilleur, dernier essai, historique."""
+    return feats.overview(DB)
 
 
 @server.tool()
