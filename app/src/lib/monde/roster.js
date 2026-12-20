@@ -24,6 +24,9 @@ const STUDIO = [['sheherazade', 'Shéhérazade', '#c0508a'], ['dedale', 'Dédale
 // Server state → what the map shows: run = at their desk, error = waits for you (red dot), on = strolls, off = greyed.
 const ST = { run: 'travail', error: 'attente', ok: 'repos', idle: 'repos', off: 'bientot' };
 
+// The pixel character of an agent (its folder id), for the heads shown outside the map (Accueil).
+export const spriteOf = (id) => SPRITE[id] ?? (CHARACTERS.includes(id) ? id : null);
+
 export function activity(a) {
   const l = a.last;
   if (a.state === 'off') return 'Pas encore activé';

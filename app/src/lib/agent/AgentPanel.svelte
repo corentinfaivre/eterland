@@ -12,7 +12,7 @@
   import { renderMarkdown } from '../markdown.js';
 
   let { open = $bindable(false), agent = 'coach', name = 'Milon', context = '', send: sender = null, suggestions = [],
-    empty = '', tools = {}, page = `#${agent}`, onunauthorized, ondone = null, draft = '' } = $props();
+    empty = '', tools = {}, page = `#${agent}`, onunauthorized, ondone = null, draft = '', autosend = false } = $props();
 
   let messages = $state([]);
   let text = $state('');
@@ -76,7 +76,8 @@
     root.style.setProperty('--agent-left', docked && side === 'left' ? 'calc(min(26rem, 100vw - 2rem) + 1rem)' : '0px');
     return () => { root.style.setProperty('--agent-right', '0px'); root.style.setProperty('--agent-left', '0px'); };
   });
-  $effect(() => { if (open) untrack(() => { load(); if (pos) requestAnimationFrame(() => (pos = clamp(pos.x, pos.y))); }); });
+  // autosend: the page already took the message (the Athéna bar of the QG): it is sent as soon as the panel opens
+  $effect(() => { if (open) untrack(() => { load().then(() => { if (autosend && draft) submit(draft); }); if (pos) requestAnimationFrame(() => (pos = clamp(pos.x, pos.y))); }); });
 
   const clean = (content) => content.replace(/^\[Page [^\]]+\][^\n]*\n?/, '');
   async function load() {
@@ -144,9 +145,11 @@
           {:else}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" /></svg>{/if}
         </button>
       {/if}
-      <button class="icon" onclick={expand} aria-label="Agrandir : ouvrir la page {name}" title="Agrandir">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></svg>
-      </button>
+      {#if page}
+        <button class="icon" onclick={expand} aria-label="Agrandir : ouvrir la page {name}" title="Agrandir">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></svg>
+        </button>
+      {/if}
       <button class="icon" onclick={close} aria-label="Fermer" title="Fermer">
         {#if wide}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
         {:else}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>{/if}

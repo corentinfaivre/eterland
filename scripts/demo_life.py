@@ -362,6 +362,10 @@ def fake_milon():
             await asyncio.sleep(5)
             answer = "```json\n" + json.dumps(estimate, ensure_ascii=False) + "\n```"
             tool = 'event: hermes.tool.progress\ndata: {"tool": "search_foods"}\n\n'
+        elif text.startswith("[Athéna"):
+            answer = ("C'est noté : to-do **Appeler la banque** demain, priorité normale, avec une notif. "
+                      "Pour ta séance de ce soir, c'est Milon qui s'en occupe (page Salle).")
+            tool = 'event: hermes.tool.progress\ndata: {"tool": "todo_add"}\n\n'
         else:
             answer, tool = "Démo : Milon n'est pas branché ici, sur ton serveur il répond pour de vrai.", ""
         chunk = json.dumps({"choices": [{"delta": {"content": answer}}]})

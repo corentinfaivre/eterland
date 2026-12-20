@@ -16,6 +16,8 @@
   import NutriWeek from './modules/NutriWeek.svelte';
   import Upcoming from './life/Upcoming.svelte';
   import AgentPanel from './agent/AgentPanel.svelte';
+  import sprites from './monde/sprites.json';
+  import { spriteOf } from './monde/roster.js';
   import AgendaModule from './agenda/AgendaModule.svelte';
   import BriefingSheet from './briefing/BriefingSheet.svelte';
   import Gauge from './system/Gauge.svelte';
@@ -29,6 +31,7 @@
   let layout = $state(undefined);
   let editing = $state(false);
   let coach = $state(false);
+  let athena = $state(false);
   let agendaData = $state(null);
   let sys = $state(null);   // page Système: health, alerts, agents (registry of agent.yaml), Hermes spend
   let brief = $state(null);
@@ -105,8 +108,10 @@
   // Coach is "at work" for two minutes after its last answer (it streams its replies).
   const coachBusy = $derived(recent.length > 0 && recent[0].role !== 'user' && Date.now() - new Date(recent[0].created_at) < 120000);
   // The registry (agent.yaml files) when the server gave it, else the plan's list.
+  const head = (id) => { const s = sprites.agents[spriteOf(id)]?.south?.src; return s ? `/qg/${s}` : ''; };
   const agents = $derived(sys?.agents?.length ? sys.agents.map((a) => ({
-    id: a.chat === 'coach' ? 'coach' : a.page || null, name: a.name, letter: a.letter, color: a.color,
+    id: a.chat === 'coach' || a.chat === 'athena' ? a.chat : a.id === 'argos' ? 'argos' : a.page || null,
+    name: a.name, letter: a.letter, color: a.color, head: head(a.id),
     status: !a.active ? 'soon' : a.state === 'run' || (a.chat === 'coach' && coachBusy) ? 'work' : 'on',
   })) : [
     { id: 'coach', name: 'Milon', letter: 'M', color: '#6d7cf2', status: coachBusy ? 'work' : 'on' },
@@ -133,6 +138,8 @@
 
   function openAgent(a) {
     if (a.id === 'coach') coach = true;
+    else if (a.id === 'athena') athena = true;
+    else if (a.id === 'argos') briefOpen = true;
     else if (a.id) go(a.id);
   }
 </script>
@@ -145,7 +152,10 @@
       <p class="summary">{summary}</p>
       <div class="actions">
         <button class="chip" class:on={editing} aria-pressed={editing} onclick={() => (editing = !editing)}><Icon name="grid" size={15} />Personnaliser</button>
-        <button class="chip" onclick={() => (coach = true)}><Icon name="chat" size={15} />Milon</button>
+        {#if sys?.agents?.some((a) => a.id === 'athena' && a.active)}
+          <button class="chip agent" onclick={() => (athena = true)}><img src={head('athena')} alt="" />Athéna</button>
+        {/if}
+        <button class="chip agent" onclick={() => (coach = true)}><img src={head('coach')} alt="" />Milon</button>
         <button class="chip round" onclick={(e) => setMode(look.dark ? 'light' : 'dark', e)}
           aria-label={look.dark ? 'Passer en clair' : 'Passer en sombre'}><Icon name={look.dark ? 'sun' : 'moon'} size={16} /></button>
       </div>
@@ -293,6 +303,9 @@
 </div>
 
 <BriefingSheet bind:open={briefOpen} item={brief?.briefing} onread={() => { if (brief?.briefing) brief.briefing.read = true; }} />
+<AgentPanel bind:open={athena} agent="athena" name="Athéna" context="Accueil" page="" {onunauthorized}
+  suggestions={['Ajoute une to-do : appeler la banque demain', 'Résume-moi le briefing', 'Qu’est-ce que j’ai oublié cette semaine ?']}
+  empty="Écris n'importe quoi à Athéna : une to-do, un rappel, une question. Elle le fait ou le passe au bon agent." />
 <AgentPanel bind:open={coach} agent="coach" name="Milon" context="Accueil" {onunauthorized}
   suggestions={['Comment se passe ma journée ?', 'Aide-moi à choisir mes jours de salle', 'Qu’est-ce qui m’attend demain ?']}
   empty="Ta journée, un repas, une séance, une question : écris à Milon." />
@@ -312,6 +325,9 @@
     padding: 0.35rem 0.85rem; font-size: 0.8rem; color: var(--text); transition: background 0.2s, transform 0.25s var(--spring); }
   .chip:active { transform: scale(0.95); }
   .chip.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .chip.agent { padding-left: 0.2rem; }
+  .chip.agent img { width: 1.55rem; height: 1.55rem; border-radius: 50%; object-fit: cover; object-position: 50% 22%; image-rendering: pixelated;
+    background: var(--hover); transform: scale(1); }
   .chip.round { padding: 0; width: 2.05rem; height: 2.05rem; justify-content: center; }
   .art { margin: -2.5rem -1.5rem -2.5rem 0; opacity: 0.95; }
   @media (max-width: 700px) {

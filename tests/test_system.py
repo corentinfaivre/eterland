@@ -187,3 +187,12 @@ def test_api_overview_and_journal(data, monkeypatch):
     assert client.get("/api/system/services/eterland").json()["bars"]
     assert client.post("/api/system/backup").json()["ok"]
     assert client.get("/api/system").json()["backups"]["count"] == 1
+
+
+def test_every_example_agent_yaml_loads():
+    # a ":" left unquoted in a value (modele: sonnet (secours : Hermes)) made an agent vanish silently
+    from pathlib import Path
+    from core import agents as agents_mod
+    root = Path(__file__).resolve().parent.parent / "examples" / "home" / "agents"
+    folders = sorted(p.name for p in root.iterdir() if (p / "agent.yaml").is_file())
+    assert sorted(a.id for a in agents_mod.registry(root)) == folders
