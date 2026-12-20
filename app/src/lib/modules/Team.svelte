@@ -1,5 +1,5 @@
 <script>
-  // The agents: one coloured tile each (initial + status dot), how many are working right now, how many
+  // The agents: one coloured tile each (pixel head from the QG, else the initial, + status dot), how many are working right now, how many
   // are active. A tile of an agent in service opens its chat; the others are still to come.
   let { agents = [], onopen } = $props();
   const active = $derived(agents.filter((a) => a.status !== 'soon').length);
@@ -12,7 +12,8 @@
       <li style="--c:{a.color};--i:{i}">
         <button class="tile {a.status}" disabled={a.status === 'soon'} onclick={() => onopen?.(a)}
           title="{a.name} · {label[a.status]}" aria-label="{a.name}, {label[a.status]}">
-          <span class="letter">{a.letter}</span><span class="st" aria-hidden="true"></span>
+          {#if a.head}<span class="face"><img src={a.head} alt="" loading="lazy" /></span>{:else}<span class="letter">{a.letter}</span>{/if}
+          <span class="st" aria-hidden="true"></span>
         </button>
         <span class="name">{a.name}</span>
       </li>
@@ -33,6 +34,9 @@
   .tile:not(:disabled):active { transform: scale(0.92); }
   .tile:disabled { opacity: 1; cursor: default; filter: saturate(0.35); background: color-mix(in srgb, var(--c) 30%, var(--surface)); box-shadow: none;
     color: color-mix(in srgb, var(--c) 60%, var(--text)); }
+  .face { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
+  .face img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; transform: scale(1.7); transform-origin: 50% 12%; }
+  .tile:disabled .face img { filter: grayscale(0.7); opacity: 0.75; }
   .letter { font: 600 1.05rem/1 var(--font-ui); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.15); }
   .tile:disabled .letter { text-shadow: none; }
   .st { position: absolute; right: -0.18rem; bottom: -0.18rem; width: 0.7rem; height: 0.7rem; border-radius: 50%; border: 2px solid var(--surface-strong);

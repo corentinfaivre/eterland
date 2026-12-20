@@ -12,6 +12,7 @@
   import Logo from '../look/Logo.svelte';
   import Icon from '../look/Icon.svelte';
   import AgentCard from './AgentCard.svelte';
+  import AgentPanel from '../agent/AgentPanel.svelte';
   import { createQG } from './engine.js';
   import { POLES, roster } from './roster.js';
   import { LOGOS } from './logos.js';
@@ -33,6 +34,8 @@
   let card = $state(null); // agent id whose card is open
   let tab = $state('bureau');
   let mission = $state('');
+  let athenaOpen = $state(false);
+  let athenaDraft = $state('');
   let toast = $state('');
   let qg = null;
 
@@ -104,14 +107,20 @@
   function closeCard() { card = null; qg?.highlight(null); }
   function talk(a) {
     if (a.chat === 'coach') go('coach');
+    else if (a.chat === 'athena') { athenaDraft = ''; athenaOpen = true; }
     else if (a.page) go(a.page);
   }
   function send(e) {
     e.preventDefault();
     if (!mission.trim()) return;
-    toast = athena?.active ? 'Mission notée.' : 'Athéna arrive bientôt : elle répartira tes missions entre les pôles. En attendant, parle à Milon ou à Thémis.';
+    if (athena?.active) {
+      athenaDraft = mission.trim();
+      athenaOpen = true;
+    } else {
+      toast = 'Athéna arrive bientôt : elle répartira tes missions entre les pôles. En attendant, parle à Milon ou à Thémis.';
+      setTimeout(() => (toast = ''), 5200);
+    }
     mission = '';
-    setTimeout(() => (toast = ''), 5200);
   }
 
   onMount(() => {
@@ -294,6 +303,10 @@
     </aside>
   {/if}
 </div>
+
+<AgentPanel bind:open={athenaOpen} agent="athena" name="Athéna" context="le QG" page="" draft={athenaDraft} autosend {onunauthorized}
+  suggestions={['Ajoute une to-do : appeler la banque demain', 'Résume-moi le briefing', 'Qu’est-ce que j’ai oublié cette semaine ?']}
+  empty="Écris n'importe quoi à Athéna : elle le fait ou le passe au bon agent." />
 
 <style>
   .monde { position: relative; flex: 1; min-height: 0; overflow: hidden; isolation: isolate; background: #8a7ee0; }

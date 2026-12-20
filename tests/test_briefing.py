@@ -46,3 +46,21 @@ def test_falls_back_to_hermes_without_claude():
             yield {"type": "delta", "text": MD}
     md, engine = asyncio.run(ArgosClient(binary="", coach=FakeCoach()).write(date(2026, 12, 21)))
     assert engine == "hermes" and "# Briefing" in md
+
+
+def test_mcp_get_briefing_for_athena(tmp_path, monkeypatch):
+    import importlib
+    from datetime import date, datetime
+
+    monkeypatch.setenv("ETERLAND_DB", str(tmp_path / "mcp.db"))
+    import mcp_server.server as server
+    server = importlib.reload(server)
+    assert server.get_briefing()["briefing"] is None
+    assert "error" in server.get_briefing("hier")
+    from core import briefing
+    briefing.ensure(server.DB)
+    briefing.save(server.DB, date(2026, 12, 21), "# Briefing\n\n## 💡 À retenir\n\nUne idée.", "claude",
+                  datetime(2026, 12, 21, 5, 40))
+    got = server.get_briefing("2026-12-21")["briefing"]
+    assert got["takeaway"] == "Une idée." and got["read"] is False
+    assert server.get_briefing()["briefing"]["date"] == "2026-12-21"   # latest when today has none

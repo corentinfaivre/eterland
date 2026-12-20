@@ -21,7 +21,7 @@ from core.main import load_env
 from core import home
 from core.planner import build_day_plan, calendar_known, plan_day
 from core.program import load_program, topup
-from core import agenda, consistency, nutrition, overrides, review, shopping, stats
+from core import agenda, briefing, consistency, nutrition, overrides, review, shopping, stats
 from core.rich import send_rich_sync
 from core.views import review_view, week_review_view
 from core.wake import set_wake as apply_wake_change
@@ -261,6 +261,19 @@ def get_start_loads() -> dict:
     21 décembre 2026). Sers-t'en comme point de départ quand un exercice n'a pas encore de séance depuis."""
     raw = DB.get_state("start_loads")
     return {"tracking_start": DB.get_state("tracking_start"), "exercises": json.loads(raw) if raw else {}}
+
+
+@server.tool()
+def get_briefing(day: str = "") -> dict:
+    """Le briefing du matin écrit par Argos (markdown), du jour par défaut ou d'une date AAAA-MM-JJ.
+    Pour le résumer ou répondre à « qu'y a-t-il dans le briefing ? ». Renvoie aussi s'il l'a déjà lu."""
+    briefing.ensure(DB)
+    try:
+        wanted = date.fromisoformat(day) if day else date.today()
+    except ValueError:
+        return {"error": "date au format AAAA-MM-JJ"}
+    item = briefing.get(DB, wanted) or (None if day else briefing.latest(DB))
+    return {"briefing": item} if item else {"briefing": None, "note": "pas de briefing pour ce jour"}
 
 
 @server.tool()

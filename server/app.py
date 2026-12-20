@@ -22,6 +22,7 @@ from .briefing import ArgosClient, BriefingService
 from .briefing import router as briefing_router
 from .settings import StateSessions, settings_router
 from .themis import ThemisClient
+from . import athena
 from .gym import GymService, gym_router
 from .life import LifeService, life_router
 from .nutrition import nutrition_router
@@ -142,13 +143,18 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     # ------------------------------------------------------------------ chat
     @app.get("/api/chat/{agent}", dependencies=[Depends(user)])
     def history(agent: str, before: int | None = None):
-        if agent not in ("coach", "themis"):
+        if agent not in ("coach", "themis", "athena"):
             raise HTTPException(404)
         return {"messages": store.messages(agent, before=before)}
 
     @app.post("/api/chat/coach", dependencies=[Depends(user)])
     async def send_coach(body: ChatBody):
         return await stream_coach(body.text, body.text, [])
+
+    @app.post("/api/chat/athena", dependencies=[Depends(user)])
+    async def send_athena(body: ChatBody):
+        sid = session_id().replace("eterland-web-", "athena-")
+        return await stream_agent("athena", lambda: coach.stream(athena.wrap(body.text), sid), body.text, sid)
 
     async def stream_coach(prompt: str, shown: str, images: list[str], finish=None,
                            temporary: bool = False) -> StreamingResponse:

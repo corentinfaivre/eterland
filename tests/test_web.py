@@ -146,3 +146,18 @@ def test_sessions_expire_and_are_hashed(tmp_path):
     assert store.conn.execute("SELECT count(*) FROM web_sessions WHERE token_hash = ?", (token,)).fetchone()[0] == 0
     store.conn.execute("UPDATE web_sessions SET expires_at = '2000-01-01T00:00:00+00:00'")
     assert not store.session_valid(token)
+
+
+def test_athena_chat_has_its_own_session_and_hidden_role(env):
+    client, store, seen = env
+    login(client)
+    with client.stream("POST", "/api/chat/athena", json={"text": "rappelle-moi d'appeler la banque"}) as response:
+        events = [json.loads(line[5:]) for line in response.iter_lines() if line.startswith("data:")]
+    assert events[-1]["type"] == "done"
+    request = seen[0]
+    assert request.headers["x-hermes-session-id"].startswith("athena-")
+    sent = json.loads(request.content)["messages"][0]["content"]
+    assert sent.startswith("[Athéna") and sent.endswith("rappelle-moi d'appeler la banque")
+    history = client.get("/api/chat/athena").json()["messages"]
+    assert [(m["role"], m["content"]) for m in history][0] == ("user", "rappelle-moi d'appeler la banque")
+    assert client.get("/api/chat/coach").json()["messages"] == []      # Milon's chat stays apart
