@@ -76,6 +76,11 @@ def seed(db: Database, today: date, now: datetime) -> None:
         db.log_meal(d.isoformat(), "dinner", "Pâtes bolognaise, 2 œufs", 850, 1000, 48, "text", stamp,
                     fat_g=30, carbs_g=115)
         db.log_weight(d.isoformat(), round(70.1 + (7 - back) * 0.06, 2), at(d, "07:25"))
+    from core import feats
+    for back, ex, kind, v in ((40, "Pompes", "reps_1min", 52), (26, "Pompes", "reps_1min", 58), (3, "Pompes", "reps_1min", 63),
+                              (30, "Pompes", "reps", 38), (5, "Pompes", "reps", 44), (21, "Tractions", "reps", 9),
+                              (4, "Tractions", "reps", 11), (12, "Gainage", "hold", 95)):
+        feats.add(db, ex, kind, v, (today - timedelta(days=back)).isoformat(), at(today, "18:00"))
         db.set_habit(d.isoformat(), "posture", back % 3 != 0, stamp)
         if back % 2:
             db.set_life_mark(d.isoformat(), "check:screens_off", "0", stamp)

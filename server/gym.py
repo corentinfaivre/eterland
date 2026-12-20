@@ -15,7 +15,7 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from core import gym, life, overrides
+from core import feats, gym, life, overrides
 from core.review import current_day
 from core.training import load_training
 from server.life import LOCK, LifeService
@@ -76,6 +76,14 @@ class WorkoutEdit(BaseModel):
     note: str | None = Field(default=None, max_length=4000)
     rating: int | None = Field(default=None, ge=1, le=5)
     energy: int | None = Field(default=None, ge=1, le=5)
+
+
+class FeatBody(BaseModel):
+    exercise: str = Field(min_length=1, max_length=40)
+    kind: str = Field(max_length=12)
+    value: float
+    date: str | None = Field(default=None, max_length=10)
+    note: str = Field(default="", max_length=200)
 
 
 class MarkBody(BaseModel):
@@ -225,6 +233,26 @@ def gym_router(service: GymService, user, stream_coach) -> APIRouter:
     @locked
     def delete_mark(mark_id: int):
         gym.delete_mark(service.db, mark_id)
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- records (poids du corps)
+    @router.get("/feats")
+    @locked
+    def feats_page():
+        return feats.overview(service.db)
+
+    @router.post("/feats")
+    @locked
+    def add_feat(body: FeatBody):
+        try:
+            return feats.add(service.db, body.exercise, body.kind, body.value, body.date, service.now(), body.note)
+        except feats.FeatError as exc:
+            fail(exc)
+
+    @router.delete("/feats/{feat_id}")
+    @locked
+    def delete_feat(feat_id: int):
+        feats.delete(service.db, feat_id)
         return {"ok": True}
 
     # ---------------------------------------------------------------- live session
