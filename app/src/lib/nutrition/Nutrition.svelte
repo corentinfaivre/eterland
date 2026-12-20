@@ -156,9 +156,9 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r=".6" /></svg>
         <span class="wide">Objectifs</span>
       </button>
-      <button class="pill" class:on={coach} aria-expanded={coach} onclick={() => (coach = !coach)}>
+      <button class="pill" class:on={coach} aria-expanded={coach} aria-label="Milon" onclick={() => (coach = !coach)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V15h.5A2.5 2.5 0 0 1 5 12.5z" /></svg>
-        Milon
+        <span class="name">Milon</span>
       </button>
       <button class="pill add" onclick={() => add('photo')} disabled={!data}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
@@ -541,10 +541,10 @@
 
 <style>
   .nut { container: nut / inline-size; width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.2rem 1rem 6rem; display: flex; flex-direction: column; gap: 1rem; }
-  .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; animation: enter 0.7s var(--ease-out) both; }
+  .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0.6rem 1rem; animation: enter 0.7s var(--ease-out) both; }
   .eyebrow { margin: 0; font-size: 0.76rem; color: var(--muted); letter-spacing: 0.02em; }
   h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
-  .actions { display: flex; gap: 0.4rem; }
+  .actions { display: flex; gap: 0.4rem; flex-shrink: 0; }
   .pill { display: inline-flex; align-items: center; gap: 0.45rem; border: 1px solid var(--line); background: var(--surface-strong); color: var(--text); border-radius: 999px;
     padding: 0.55rem 1rem; font-size: 0.9rem; transition: transform 0.25s var(--spring), background 0.2s; }
   .pill.on, .pill.add { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
@@ -552,6 +552,7 @@
   .pill:active { transform: scale(0.96); }
   .pill svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   @media (max-width: 560px) { .wide { display: none; } .pill { padding: 0.55rem 0.75rem; } }
+  @media (max-width: 430px) { .name { display: none; } }
   .tabs { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
   .tabs button { border: none; background: none; padding: 0.6rem 0.2rem 0.7rem; font-size: 0.9rem; color: var(--muted); transition: color 0.25s; }
   .tabs button.on { color: var(--text); }
