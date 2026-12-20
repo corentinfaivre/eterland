@@ -18,6 +18,8 @@ from contextlib import asynccontextmanager
 from .auth import COOKIE, PasswordFile, Throttle
 from .checkins import Checkins
 from .agenda import AgendaService, agenda_router, alerts_loop, sync_loop
+from .briefing import ArgosClient, BriefingService
+from .briefing import router as briefing_router
 from .settings import StateSessions, settings_router
 from .themis import ThemisClient
 from .gym import GymService, gym_router
@@ -74,6 +76,8 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
             loops.append(asyncio.create_task(alerts_loop(agenda_service, push)))
         if agenda_service is not None and os.environ.get("AGENDA_SYNC_LOOP", "on") != "off":
             loops.append(asyncio.create_task(sync_loop(agenda_service)))
+        if briefing_service is not None and os.environ.get("BRIEFING_LOOP", "on") != "off":
+            loops.append(asyncio.create_task(briefing_service.loop()))
         if monitor is not None and os.environ.get("SYSTEM_LOOP", "on") != "off":
             loops += [asyncio.create_task(monitor.loop()), asyncio.create_task(monitor.backup_loop())]
         yield
@@ -84,6 +88,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     throttle = Throttle()
     journal = RunJournal(monitor.store) if monitor is not None else None
+    briefing_service = BriefingService(life, ArgosClient(coach=coach), push, journal) if life is not None else None
     tasks: set[asyncio.Task] = set()
 
     @app.middleware("http")
@@ -229,6 +234,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         app.include_router(gym_router(GymService(life), user, stream_coach))
         app.include_router(nutrition_router(life, user, stream_coach))
         app.include_router(agenda_router(agenda_service, user, stream_coach))
+        app.include_router(briefing_router(briefing_service, user))
         app.include_router(settings_router(agenda_service, user, stream_agent, stream_coach,
                                            themis or ThemisClient(sessions=StateSessions(life.db))))
     if monitor is not None:

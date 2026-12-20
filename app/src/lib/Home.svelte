@@ -17,6 +17,7 @@
   import Upcoming from './life/Upcoming.svelte';
   import AgentPanel from './agent/AgentPanel.svelte';
   import AgendaModule from './agenda/AgendaModule.svelte';
+  import BriefingSheet from './briefing/BriefingSheet.svelte';
   import Gauge from './system/Gauge.svelte';
   import { pct, euro, ago as agoTs } from './system/format.js';
 
@@ -30,9 +31,16 @@
   let coach = $state(false);
   let agendaData = $state(null);
   let sys = $state(null);   // page Système: health, alerts, agents (registry of agent.yaml), Hermes spend
+  let brief = $state(null);
+  let briefOpen = $state(false);
+  const loadBrief = () => api.briefing.get().then((d) => {
+    brief = d;
+    if (location.hash.includes('briefing=1') && d.briefing) { briefOpen = true; history.replaceState(null, '', '#home'); }
+  }).catch(() => {});
   const loadAgenda = () => api.agenda.overview().then((d) => (agendaData = d)).catch(() => {});
 
   const MODULES = [
+    { id: 'briefing', label: 'Briefing', w: 2 },
     { id: 'equipe', label: 'Équipe', w: 2 },
     { id: 'journee', label: "Aujourd'hui", w: 2 },
     { id: 'salle', label: 'Salle', w: 2 },
@@ -89,6 +97,7 @@
     else fail(life.reason);
     try { layout = (await api.life.layout('home')).modules; } catch { layout = null; }
     loadAgenda();
+    loadBrief();
     api.system.overview().then((d) => (sys = d)).catch(() => {});
     loaded = true;
   });
@@ -147,7 +156,22 @@
   {#if loaded}
     <Board page="home" modules={MODULES} bind:editing saved={layout}>
       {#snippet cell(id)}
-        {#if id === 'equipe'}
+        {#if id === 'briefing'}
+          {@const b = brief?.briefing}
+          {@const fresh = b && b.date === brief.today}
+          <Module title="Briefing" icon="world" count={b ? (fresh ? (b.read ? 'lu' : 'nouveau') : `du ${new Date(`${b.date}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}`) : ''}>
+            {#snippet action()}{#if b}<button class="mini" onclick={() => (briefOpen = true)}>Lire</button>{/if}{/snippet}
+            {#if b}
+              <button class="brief" class:unread={!b.read} onclick={() => (briefOpen = true)}>
+                <span class="argos" aria-hidden="true">A</span>
+                <span class="btxt"><strong>{b.takeaway || 'Ton briefing du jour est prêt.'}</strong>
+                  <small>{b.items} points · à la une, autres actus, cyber et IA pour toi</small></span>
+              </button>
+            {:else}
+              <p class="sub">Argos écrit ton briefing chaque matin vers 5:30 : grosses actus, cyber, tech et IA. Le premier arrive demain matin.</p>
+            {/if}
+          </Module>
+        {:else if id === 'equipe'}
           <Module title="Équipe" icon="team">
             {#snippet action()}<span class="busy" class:live={working}><i></i>{working} au travail</span>{/snippet}
             <Team {agents} onopen={openAgent} />
@@ -268,6 +292,7 @@
   {/if}
 </div>
 
+<BriefingSheet bind:open={briefOpen} item={brief?.briefing} onread={() => { if (brief?.briefing) brief.briefing.read = true; }} />
 <AgentPanel bind:open={coach} agent="coach" name="Milon" context="Accueil" {onunauthorized}
   suggestions={['Comment se passe ma journée ?', 'Aide-moi à choisir mes jours de salle', 'Qu’est-ce qui m’attend demain ?']}
   empty="Ta journée, un repas, une séance, une question : écris à Milon." />
@@ -370,4 +395,13 @@
   .world .desc { font-size: 0.78rem; color: var(--muted); max-width: 70%; position: relative; }
   .world.soon { opacity: 0.75; }
   @media (max-width: 560px) { .worlds { grid-template-columns: 1fr; } .portal { min-height: 12rem; } }
+  .brief { display: flex; gap: 0.8rem; align-items: center; width: 100%; text-align: left; border: none; background: var(--surface); border-radius: 16px;
+    padding: 0.75rem 0.85rem; color: var(--text); font: inherit; cursor: pointer; transition: background 0.2s; }
+  .brief:hover { background: var(--hover); }
+  .brief.unread { box-shadow: inset 3px 0 0 #38a8d6; }
+  .argos { flex: none; width: 2.2rem; height: 2.2rem; border-radius: 50%; display: grid; place-items: center; font-weight: 600;
+    color: #fff; background: radial-gradient(circle at 30% 30%, #6cc6ea, #2384b0); }
+  .btxt { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+  .btxt strong { font-weight: 500; line-height: 1.35; }
+  .btxt small { color: var(--muted); font-size: 0.78rem; }
 </style>
