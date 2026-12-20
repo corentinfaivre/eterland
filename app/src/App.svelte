@@ -7,6 +7,7 @@
   import Icon from './lib/look/Icon.svelte';
   import CommandPalette from './lib/look/CommandPalette.svelte';
   import PhoneMenu from './lib/look/PhoneMenu.svelte';
+  import SleepSheet from './lib/health/SleepSheet.svelte';
   import { modes, look, setMode, setGlass, setGlassLevel } from './lib/theme.svelte.js';
   import { tabs, upcoming, aliases } from './tabs.js';
 
@@ -36,12 +37,29 @@
       const me = await api.me();
       configured = me.configured;
       state = me.logged_in ? 'app' : 'login';
-      if (me.logged_in) api.settings.look().then((l) => { setGlassLevel(l.glass_level); setGlass(l.glass); }).catch(() => {});
+      if (me.logged_in) {
+        api.settings.look().then((l) => { setGlassLevel(l.glass_level); setGlass(l.glass); }).catch(() => {});
+        askSleep();
+      }
     } catch {
       state = 'offline';
     }
   }
 
+  // First opening of the day: "Comment as-tu dormi ?" once (Plus tard = not again today on this device).
+  let sleepOpen = $state(false);
+  let sleepSuggest = $state(null);
+  const SNOOZE = 'eterland-sleep-later';
+  async function askSleep() {
+    try {
+      const { sleep } = await api.health.page();
+      if (!sleep.ask || localStorage.getItem(SNOOZE) === sleep.today) return;
+      sleepSuggest = sleep.last;
+      setTimeout(() => (sleepOpen = true), 700);
+      sleepDay = sleep.today;
+    } catch { /* not important */ }
+  }
+  let sleepDay = '';
   function select(id) {
     current = id;
     history.replaceState(null, '', `#${id}`);
@@ -76,7 +94,7 @@
     <button onclick={check}>Réessayer</button>
   </div>
 {:else if state === 'login'}
-  <Login {configured} onlogin={() => (state = 'app')} />
+  <Login {configured} onlogin={() => { state = 'app'; askSleep(); }} />
 {:else if active.full}
   <!-- Monde: the whole screen, its own way back to the menu (the Eterland logo) -->
   <div class="fullpage">
@@ -149,5 +167,7 @@
     <PhoneMenu bind:open={menu} {current} lifePages={byGroup('life')} lifeSoon={upcoming.life} system={byGroup('system')}
       systemSoon={upcoming.system} go={select} oncommand={() => (palette = true)} onlogout={logout} />
     <CommandPalette bind:open={palette} go={select} />
+    <SleepSheet bind:open={sleepOpen} suggest={sleepSuggest} onlater={() => sleepDay && localStorage.setItem(SNOOZE, sleepDay)}
+      onsaved={() => window.dispatchEvent(new CustomEvent('eterland:sleep'))} />
   </div>
 {/if}

@@ -24,6 +24,7 @@ from .settings import StateSessions, settings_router
 from .themis import ThemisClient
 from . import athena
 from .gym import GymService, gym_router
+from .health import health_router
 from .life import LifeService, life_router
 from .nutrition import nutrition_router
 from .push import Push
@@ -239,6 +240,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         app.include_router(life_router(life, user, stream_coach))
         app.include_router(gym_router(GymService(life), user, stream_coach))
         app.include_router(nutrition_router(life, user, stream_coach))
+        app.include_router(health_router(life, user))
         app.include_router(agenda_router(agenda_service, user, stream_coach))
         app.include_router(briefing_router(briefing_service, user))
         app.include_router(settings_router(agenda_service, user, stream_agent, stream_coach,

@@ -11,6 +11,7 @@ import Nutrition from './lib/nutrition/Nutrition.svelte';
 import Reglages from './lib/settings/Reglages.svelte';
 import Systeme from './lib/system/Systeme.svelte';
 import Monde from './lib/monde/Monde.svelte';
+import Sante from './lib/health/Sante.svelte';
 
 export const tabs = [
   { id: 'home', label: 'Accueil', icon: 'home', group: 'main', component: Home, props: {} },
@@ -19,6 +20,7 @@ export const tabs = [
   { id: 'salle', label: 'Salle', icon: 'gym', group: 'life', component: Salle, props: {} },
   { id: 'nutrition', label: 'Nutrition', icon: 'food', group: 'life', component: Nutrition, props: {} },
   { id: 'calendrier', label: 'Calendrier', icon: 'calendar', group: 'life', component: Agenda, props: {} },
+  { id: 'sante', label: 'Santé', icon: 'heart', group: 'life', component: Sante, props: {} },
   { id: 'coach', label: 'Milon', icon: 'chat', group: 'hidden', component: Chat, props: { agent: 'coach', title: 'Milon',
     placeholder: 'Repas, poids, séance…', empty: 'Écris à Milon : un repas, ton poids, une séance, une question.' } },
   { id: 'reglages', label: 'Réglages', icon: 'sliders', group: 'system', component: Reglages, props: {} },
@@ -26,7 +28,7 @@ export const tabs = [
 ];
 // Old addresses still open the right page.
 export const aliases = { rappels: 'calendrier', todo: 'calendrier', journal: 'calendrier', agenda: 'calendrier',
-  qg: 'monde', settings: 'reglages', system: 'systeme', monitoring: 'systeme' };
+  qg: 'monde', health: 'sante', sommeil: 'sante', settings: 'reglages', system: 'systeme', monitoring: 'systeme' };
 
 // Pages of the plan not built yet, greyed in the menu so the map of the app is visible (plan v2: Notes under
 // Life, Finance, Monde and Business as spaces). Research, Learn, the agent workshop and

@@ -21,7 +21,7 @@ from core.main import load_env
 from core import home
 from core.planner import build_day_plan, calendar_known, plan_day
 from core.program import load_program, topup
-from core import agenda, briefing, consistency, feats, nutrition, overrides, review, shopping, stats
+from core import agenda, briefing, consistency, feats, settings as app_settings, sleep, nutrition, overrides, review, shopping, stats
 from core.rich import send_rich_sync
 from core.views import review_view, week_review_view
 from core.wake import set_wake as apply_wake_change
@@ -261,6 +261,27 @@ def get_start_loads() -> dict:
     21 décembre 2026). Sers-t'en comme point de départ quand un exercice n'a pas encore de séance depuis."""
     raw = DB.get_state("start_loads")
     return {"tracking_start": DB.get_state("tracking_start"), "exercises": json.loads(raw) if raw else {}}
+
+
+@server.tool()
+def log_sleep(bed: str, wake: str, day: str = "", quality: int = 0, note: str = "") -> dict:
+    """Note sa nuit : heure de coucher et de lever (HH:MM), rangée au jour du réveil (aujourd'hui par
+    défaut). quality de 1 (très mauvaise) à 5 (excellente), 0 = non dite. Ex. « couché 23h40, levé 7h15 »."""
+    from core.review import current_day
+    try:
+        return sleep.save(DB, day or current_day(datetime.now()).isoformat(), bed, wake, datetime.now(),
+                          quality or None, note)
+    except sleep.SleepError as exc:
+        return {"error": str(exc)}
+
+
+@server.tool()
+def get_sleep(days: int = 14) -> dict:
+    """Ses dernières nuits (coucher, lever, durée, qualité, note) et les moyennes : durée sur 7 et 30 jours,
+    heure moyenne de coucher et de lever, régularité (bed_spread en minutes), objectif."""
+    from core.review import current_day
+    goal = float(app_settings.get(DB, "health.sleep_goal"))
+    return sleep.overview(DB, current_day(datetime.now()), goal, max(1, min(days, 90)))
 
 
 @server.tool()
