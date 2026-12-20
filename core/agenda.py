@@ -508,11 +508,25 @@ def delete_list(db: Database, lid: int, now: datetime) -> None:
     db.audit(now, "web", "agenda_delete_list", target["name"])
 
 
+PRIORITIES = ("high", "normal", "low")
+
+
+def _priority(value: str | None, urgent: bool = False) -> str:
+    if value is None:
+        return "high" if urgent else "normal"
+    if value not in PRIORITIES:
+        raise AgendaError("priorité : high, normal ou low")
+    return value
+
+
 def _task(r, inbox: int | None, today: date, colors: dict[int, str]) -> dict:
     due = r["due_date"]
+    keys = r.keys()
+    priority = r["priority"] if "priority" in keys else ("high" if r["urgent"] else "normal")
     lid = r["list_id"] or inbox
     return {"id": r["id"], "title": r["text"], "notes": r["notes"] or "", "list_id": lid, "color": colors.get(lid, "#5b6ee1"),
-            "due_date": due, "due_time": r["due_time"], "urgent": bool(r["urgent"]), "repeat": r["repeat"] or "never",
+            "due_date": due, "due_time": r["due_time"], "urgent": priority == "high", "priority": priority,
+            "notify": bool(r["notify"]) if "notify" in keys else True, "repeat": r["repeat"] or "never",
             "done": r["done_at"] is not None, "done_at": r["done_at"], "created_at": r["created_at"],
             "overdue": bool(due and r["done_at"] is None and date.fromisoformat(due) < today)}
 
@@ -539,7 +553,7 @@ def tasks(db: Database, now: datetime, done_days: int = 2, first: date | None = 
 
 def add_task(db: Database, now: datetime, *, title: str, notes: str = "", list_id: int | None = None,
              due_date: str | None = None, due_time: str | None = None, urgent: bool = False,
-             repeat: str = "never", actor: str = "web") -> dict:
+             repeat: str = "never", actor: str = "web", priority: str | None = None, notify: bool = True) -> dict:
     title = _clean(title, 300, "titre", required=True)
     due = _date(due_date, "échéance")
     if due_time and not due:
@@ -547,10 +561,11 @@ def add_task(db: Database, now: datetime, *, title: str, notes: str = "", list_i
     if list_id is not None and db.conn.execute("SELECT 1 FROM agenda_lists WHERE id = ?", (list_id,)).fetchone() is None:
         raise AgendaError("liste inconnue")
     tid = db.conn.execute(
-        "INSERT INTO life_reminders (text, created_at, list_id, notes, due_date, due_time, urgent, repeat) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO life_reminders (text, created_at, list_id, notes, due_date, due_time, urgent, repeat, priority, notify) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (title, now.isoformat(), list_id, _clean(notes, 4000, "notes"), due.isoformat() if due else None,
-         _time(due_time), int(urgent), _repeat(repeat))).lastrowid
+         _time(due_time), int(_priority(priority, urgent) == "high"), _repeat(repeat), _priority(priority, urgent),
+         int(bool(notify)))).lastrowid
     db.audit(now, actor, "agenda_add_task", title)
     return {"id": tid}
 
@@ -570,8 +585,14 @@ def update_task(db: Database, now: datetime, task_id: int, **fields) -> None:
     if "due_time" in fields:
         values["due_time"] = _time(fields["due_time"])
         values["notified_at"] = None
-    if fields.get("urgent") is not None:
+    if fields.get("priority") is not None:
+        values["priority"] = _priority(fields["priority"])
+        values["urgent"] = int(values["priority"] == "high")
+    elif fields.get("urgent") is not None:
         values["urgent"] = int(bool(fields["urgent"]))
+        values["priority"] = "high" if fields["urgent"] else "normal"
+    if fields.get("notify") is not None:
+        values["notify"] = int(bool(fields["notify"]))
     if fields.get("repeat") is not None:
         values["repeat"] = _repeat(fields["repeat"])
     if fields.get("list_id") is not None:
@@ -595,10 +616,10 @@ def set_task_done(db: Database, now: datetime, task_id: int, done: bool, actor: 
         base = date.fromisoformat(row["due_date"]) if row["due_date"] else current_day(now)
         nxt = _next_after(base, repeat, current_day(now))
         spawned = db.conn.execute(
-            "INSERT INTO life_reminders (text, created_at, list_id, notes, due_date, due_time, urgent, repeat) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO life_reminders (text, created_at, list_id, notes, due_date, due_time, urgent, repeat, "
+            "priority, notify) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (row["text"], now.isoformat(), row["list_id"], row["notes"] or "", nxt.isoformat(), row["due_time"],
-             row["urgent"], repeat)).lastrowid
+             row["urgent"], repeat, row["priority"], row["notify"])).lastrowid
     if done:
         db.audit(now, actor, "agenda_task_done", row["text"])
     return {"ok": True, "next_id": spawned}
@@ -695,7 +716,7 @@ def _change(db: Database, yaml_docs: dict, summary: str, ops: list[dict], now: d
 
 
 def _habit_value(label: str, detail: str, weekdays: list[str] | None, per_week: int | None, color: str | None,
-                 since: str | None) -> dict:
+                 since: str | None, priority: str | None = None, notify_at: str | None = None) -> dict:
     label = _clean(label, 60, "nom", required=True)
     days = [d for d in DAY_ABBR if d in (weekdays or DAY_ABBR)]
     if not days:
@@ -709,15 +730,20 @@ def _habit_value(label: str, detail: str, weekdays: list[str] | None, per_week: 
         value["color"] = color
     if since:
         value["since"] = since
+    if priority and priority != "normal":
+        value["priority"] = _priority(priority)
+    if notify_at:
+        value["notify_at"] = _time(notify_at)
     return value
 
 
 def add_habit(db: Database, yaml_docs: dict, program: Program, now: datetime, *, label: str, detail: str = "",
-              weekdays: list[str] | None = None, per_week: int | None = None, color: str | None = None) -> dict:
+              weekdays: list[str] | None = None, per_week: int | None = None, color: str | None = None,
+              priority: str | None = None, notify_at: str | None = None) -> dict:
     key = _slug(label, set(review.habits_config(program)))
     taken = {h.get("color") for h in review.habits_config(program).values()}
     value = _habit_value(label, detail, weekdays, per_week, color or _color_for(label, taken),
-                         current_day(now).isoformat())
+                         current_day(now).isoformat(), priority, notify_at)
     _change(db, yaml_docs, f"Habitude ajoutée : {value['label']}", _habit_ops(key, value), now)
     return {"id": key}
 
@@ -730,7 +756,9 @@ def update_habit(db: Database, yaml_docs: dict, program: Program, now: datetime,
                          fields["detail"] if fields.get("detail") is not None else current.get("detail", ""),
                          fields.get("weekdays") or current.get("weekdays"),
                          fields.get("per_week") or (None if fields.get("weekdays") else current.get("per_week")),
-                         fields.get("color") or current.get("color"), current.get("since"))
+                         fields.get("color") or current.get("color"), current.get("since"),
+                         fields["priority"] if fields.get("priority") is not None else current.get("priority"),
+                         (fields["notify_at"] or None) if "notify_at" in fields else current.get("notify_at"))
     _change(db, yaml_docs, f"Habitude modifiée : {value['label']}", _habit_ops(key, value), now)
 
 
@@ -794,7 +822,8 @@ def habits(db: Database, program: Program, now: datetime, day: date | None = Non
                     "per_week": h.get("per_week", len(h.get("weekdays", DAY_ABBR))),
                     "planned": _planned(h, day), "done": log_.get(day.isoformat()),
                     "week": week, "week_done": sum(1 for w in week if w["done"]),
-                    "streak": current, "best": best, "rate30": rate, "since": since.isoformat()})
+                    "streak": current, "best": best, "rate30": rate, "since": since.isoformat(),
+                    "priority": h.get("priority", "normal"), "notify_at": h.get("notify_at")})
     return out
 
 
@@ -834,6 +863,7 @@ def habit_stats(db: Database, program: Program, now: datetime, key: str) -> dict
     return {"id": key, "label": h["label"], "detail": h.get("detail", ""), "color": h.get("color"),
             "since": since.isoformat(), "streak": current, "best": best, "rates": rates,
             "weekdays": h.get("weekdays", list(DAY_ABBR)),
+            "priority": h.get("priority", "normal"), "notify_at": h.get("notify_at"),
             "total": sum(1 for v in log_.values() if v), "weeks": weeks, "per_week": h.get("per_week", 7),
             "by_weekday": by_weekday, "log": log_,
             "months": sorted({f"{(today.replace(day=1) - timedelta(days=31 * k)).strftime('%Y-%m')}" for k in range(4)})}
@@ -1025,7 +1055,7 @@ def due_alerts(db: Database, now: datetime) -> list[dict]:
     today = now.date()
     for r in db.conn.execute(
             "SELECT * FROM life_reminders WHERE done_at IS NULL AND due_date IS NOT NULL AND due_time IS NOT NULL "
-            "AND notified_at IS NULL AND due_date <= ?", (today.isoformat(),)):
+            "AND notified_at IS NULL AND notify = 1 AND due_date <= ?", (today.isoformat(),)):
         at = datetime.combine(date.fromisoformat(r["due_date"]), time.fromisoformat(r["due_time"]), tzinfo=now.tzinfo)
         if at <= now <= at + timedelta(hours=6):
             out.append({"kind": "task", "id": r["id"], "title": "Rappel" + (" urgent" if r["urgent"] else ""),

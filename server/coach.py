@@ -38,9 +38,12 @@ class CoachClient:
                                  headers={"Authorization": f"Bearer {self.key}"},
                                  timeout=httpx.Timeout(10.0, read=300.0))
 
-    async def stream(self, text: str, sid: str, images: list[str] | None = None) -> AsyncIterator[dict]:
+    async def stream(self, text: str, sid: str, images: list[str] | None = None,
+                     model: tuple[str, str] | None = None) -> AsyncIterator[dict]:
         """Yields {"type": "delta", "text"} and {"type": "tool", "name"} events. Raises CoachError.
-        images: data: URLs (photo of a meal), sent as OpenAI image_url parts (Hermes API server)."""
+        images: data: URLs (photo of a meal), sent as OpenAI image_url parts (Hermes API server).
+        model: (provider, model) for this request only (Hermes honours it when the provider is given),
+        e.g. the stronger model of the reviews; None = Hermes' own default (Haiku)."""
         if not self.key:
             raise CoachError("HERMES_API_KEY manquant dans .env")
         content: str | list = text
@@ -49,6 +52,8 @@ class CoachClient:
                        *({"type": "image_url", "image_url": {"url": url, "detail": "high"}} for url in images)]
         body = {"model": "hermes-agent", "stream": True,
                 "messages": [{"role": "user", "content": content}]}
+        if model:
+            body["provider"], body["model"] = model
         async with self._client() as client:
             try:
                 async with client.stream("POST", "/v1/chat/completions", json=body,

@@ -241,7 +241,7 @@
           {#if !isToday}<button class="link" onclick={() => pickDay(data.today)}>Revenir à aujourd'hui</button>{/if}
         </div>
         <ol class="slots">
-          {#each day.slots.filter((s) => s.slot !== 'extra' || s.meals.length) as s, i (s.slot)}
+          {#each day.slots as s, i (s.slot)}
             {@const k = slotKcal(s)}
             <li style="--i:{i}" class:has={s.meals.length || s.assumed}>
               <div class="s-head">
@@ -261,6 +261,15 @@
                   <span class="e-t">Comme d'habitude<small>{s.standard}</small></span>
                   <span class="e-k">{nf(s.assumed.kcal)}</span>
                   <button class="tiny" onclick={() => fixed(s.slot, false)}>Pas mangé</button>
+                </div>
+              {:else if s.fixed && (s.fixed_state === 'open' || s.fixed_state === 'later') && !s.meals.length}
+                <div class="entry assumed todo">
+                  <span class="thumb std">○</span>
+                  <span class="e-t">Pas encore noté<small>{s.standard}</small></span>
+                  <span class="acts">
+                    <button class="tiny" onclick={() => fixed(s.slot, true)}>Pris comme d'habitude</button>
+                    <button class="tiny" onclick={() => fixed(s.slot, false)}>Pas mangé</button>
+                  </span>
                 </div>
               {:else if s.fixed_state === 'skipped'}
                 <div class="entry assumed off">
@@ -682,6 +691,10 @@
     background: var(--surface); color: var(--text); text-align: left; transition: background 0.2s; }
   button.entry:hover { background: var(--hover); }
   .entry.off { opacity: 0.6; }
+  .entry.todo { flex-wrap: wrap; }
+  .entry.todo .e-t { flex: 1 1 10rem; min-width: 0; }
+  .entry.todo .acts { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-left: auto; }
+  @media (max-width: 560px) { .entry.todo .acts { width: 100%; padding-left: 0.2rem; } .entry.todo .acts .tiny { flex: 1; } }
   .thumb { width: 2.6rem; height: 2.6rem; border-radius: 12px; object-fit: cover; flex: none; display: grid; place-items: center; background: var(--surface-strong); color: var(--muted); }
   .thumb.std { color: var(--good); font-weight: 700; }
   .e-t { flex: 1; min-width: 0; font-size: 0.88rem; display: flex; flex-direction: column; }

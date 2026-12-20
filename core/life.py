@@ -219,7 +219,8 @@ def schedule(db: Database, config: Config, program: Program, day: date, now: dat
         e = _entry(f"meal:{slot}", a[slot], meal.label, "meal", slot=slot, sub=sub,
                    fixed=slot in FIXED_SLOTS, where=where)
         if slot in fixed:
-            e["state"] = {"logged": "done", "assumed": "assumed", "skipped": "off", "later": "later"}[fixed[slot]]
+            e["state"] = {"logged": "done", "eaten": "done", "assumed": "assumed", "skipped": "off", "later": "later",
+                          "open": "open"}[fixed[slot]]
         else:
             e["state"] = "done" if rows else "open" if _when(day, a[slot], now) == "past" else "later"
         entries.append(e)

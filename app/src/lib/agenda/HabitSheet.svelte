@@ -7,6 +7,7 @@
   import MonthGrid from '../charts/MonthGrid.svelte';
   import Ring from '../charts/Ring.svelte';
   import { api, ApiError } from '../api.js';
+  import Switch from '../settings/Switch.svelte';
   import { DAY_KEYS, WD_SHORT, add, parse } from './cal.js';
 
   let { id = $bindable(null), today, onchanged, onunauthorized } = $props();
@@ -17,6 +18,7 @@
   let form = $state({});
   let confirm = $state(false);
   let span = $state('30');
+  const PRIOS = [['high', 'Haute'], ['normal', 'Normale'], ['low', 'Basse']];
   const COLORS = ['#e8590c', '#5b6ee1', '#15846e', '#9b5de5', '#d6336c', '#0b7285', '#b08900', '#2b8a3e'];
 
   async function guard(promise) {
@@ -48,11 +50,14 @@
   });
 
   function edit() {
-    form = { label: s.label, detail: s.detail, weekdays: [...(s.weekdays ?? DAY_KEYS)], per_week: s.per_week, color: s.color ?? COLORS[0] };
+    form = { label: s.label, detail: s.detail, weekdays: [...(s.weekdays ?? DAY_KEYS)], per_week: s.per_week, color: s.color ?? COLORS[0],
+      priority: s.priority ?? 'normal', notify: !!s.notify_at, notify_at: s.notify_at ?? '08:00' };
     editing = true;
   }
   async function save() {
-    const r = await guard(api.agenda.editHabit(id, form));
+    const { notify, ...body } = form;
+    body.notify_at = notify ? form.notify_at : '';
+    const r = await guard(api.agenda.editHabit(id, body));
     if (r) { editing = false; s = await guard(api.agenda.habitStats(id)); onchanged?.(); }
   }
   async function remove() {
@@ -68,7 +73,9 @@
 <Sheet bind:open label="Habitude" wide onclose={closed}>
   {#snippet head()}
     <p class="eyebrow">Habitude{s ? ` · depuis le ${parse(s.since).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : ''}</p>
-    <h3 style="--c:{s?.color ?? 'var(--good)'}"><i></i>{s?.label ?? '…'}</h3>
+    <h3 style="--c:{s?.color ?? 'var(--good)'}"><i></i>{s?.label ?? '…'}
+      {#if s?.priority === 'high'}<em class="prio">priorité haute</em>{:else if s?.priority === 'low'}<em class="prio low">priorité basse</em>{/if}
+      {#if s?.notify_at}<em class="prio bell">🔔 {s.notify_at}</em>{/if}</h3>
   {/snippet}
   {#if error}<p class="err">{error}</p>{/if}
   {#if s && !editing}
@@ -117,6 +124,15 @@
       </div>
       <p class="lbl">Objectif : {form.per_week} fois par semaine</p>
       <input type="range" min="1" max="7" bind:value={form.per_week} aria-label="Objectif par semaine" />
+      <p class="lbl">Priorité <small>(la revue du dimanche suit de près les priorités hautes)</small></p>
+      <div class="days prio3">
+        {#each PRIOS as [k, l] (k)}<button type="button" class:on={form.priority === k} aria-pressed={form.priority === k} onclick={() => (form.priority = k)}>{l}</button>{/each}
+      </div>
+      <div class="notif">
+        <span>Me notifier les jours prévus si pas encore fait</span>
+        {#if form.notify}<input type="time" bind:value={form.notify_at} aria-label="Heure de la notification" />{/if}
+        <Switch checked={form.notify} label="Me notifier" onchange={(v) => (form.notify = v)} />
+      </div>
       <p class="lbl">Couleur</p>
       <div class="colors">{#each COLORS as c (c)}<button type="button" style="background:{c}" class:on={form.color === c} onclick={() => (form.color = c)} aria-label="Couleur"></button>{/each}</div>
       <div class="foot">
@@ -159,6 +175,14 @@
   .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.3rem; }
   .days button { border: 1px solid var(--line); background: none; border-radius: 10px; padding: 0.5rem 0; font-size: 0.8rem; color: var(--muted); }
   .days button.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .prio3 { grid-template-columns: repeat(3, 1fr); }
+  .prio { font: 500 0.7rem var(--font-ui); font-style: normal; padding: 0.15rem 0.5rem; border-radius: 999px;
+    background: color-mix(in srgb, #e8590c 16%, transparent); color: #c2410c; }
+  .prio.low { background: var(--surface); color: var(--muted); }
+  .prio.bell { background: var(--surface); color: var(--text); }
+  .notif { display: flex; align-items: center; gap: 0.6rem; font-size: 0.86rem; margin-top: 0.5rem; }
+  .notif span { flex: 1; }
+  .notif input[type='time'] { padding: 0.35rem 0.6rem !important; }
   .colors { display: flex; gap: 0.4rem; }
   .colors button { width: 1.7rem; height: 1.7rem; border-radius: 50%; border: none; }
   .colors button.on { outline: 2px solid var(--text); outline-offset: 2px; }

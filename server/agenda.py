@@ -17,7 +17,7 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core import agenda, overrides, settings
+from core import agenda, notify, overrides, settings
 from core.review import current_day
 from server.gym import LOCK
 from server.life import LifeService
@@ -154,6 +154,8 @@ class TaskBody(BaseModel):
     due_time: str | None = None
     urgent: bool = False
     repeat: str = "never"
+    priority: str | None = None
+    notify: bool = True
 
 
 class TaskPatch(BaseModel):
@@ -165,6 +167,8 @@ class TaskPatch(BaseModel):
     urgent: bool | None = None
     repeat: str | None = None
     done: bool | None = None
+    priority: str | None = None
+    notify: bool | None = None
 
 
 class ListBody(BaseModel):
@@ -183,6 +187,8 @@ class HabitBody(BaseModel):
     weekdays: list[str] | None = None
     per_week: int | None = Field(default=None, ge=1, le=7)
     color: str | None = None
+    priority: str | None = None
+    notify_at: str | None = None
 
 
 class HabitPatch(BaseModel):
@@ -191,6 +197,8 @@ class HabitPatch(BaseModel):
     weekdays: list[str] | None = None
     per_week: int | None = Field(default=None, ge=1, le=7)
     color: str | None = None
+    priority: str | None = None
+    notify_at: str | None = None       # "" = no notification
 
 
 class HabitLog(BaseModel):
@@ -474,8 +482,11 @@ async def alerts_loop(service: AgendaService, push, every: float = 30.0) -> None
         try:
             with LOCK:
                 due = agenda.due_alerts(service.db, service.now())
+                life = service.life
+                due += [a for a in notify.day_alerts(service.db, life.config, life.program, service.now())]
             for alert in due:
-                await asyncio.to_thread(push.notify, alert["title"], alert["body"], "/#calendrier", alert["tag"])
+                await asyncio.to_thread(push.notify, alert["title"], alert["body"], alert.get("url", "/#calendrier"),
+                                        alert["tag"])
         except Exception:  # noqa: BLE001 - never stop the loop
             log.exception("agenda alerts failed")
         await asyncio.sleep(every)

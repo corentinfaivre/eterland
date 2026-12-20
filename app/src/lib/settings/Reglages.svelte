@@ -10,6 +10,7 @@
   import AgentPanel from '../agent/AgentPanel.svelte';
   import Icon from '../look/Icon.svelte';
   import Switch from './Switch.svelte';
+  import { enablePush, pushState, testPush } from '../notifications.js';
   import { modes, look, setMode, setGlass, setGlassLevel, qgStyles, setQgStyle } from '../theme.svelte.js';
 
   let { onunauthorized } = $props();
@@ -19,7 +20,8 @@
     { id: 'agendas', label: 'Agendas', hint: 'Synchro, sens, écriture', icon: 'calendar' },
     { id: 'mail', label: 'Mail et fichiers', hint: 'Pour Iris', icon: 'mail' },
     { id: 'apparence', label: 'Apparence', hint: 'Thème, liquid glass', icon: 'sun' },
-    { id: 'objectifs', label: 'Objectifs', hint: 'Eau', icon: 'target' },
+    { id: 'notifs', label: 'Notifications', hint: 'Téléphone, habits, salle, journal', icon: 'bell' },
+    { id: 'objectifs', label: 'Objectifs', hint: 'Eau, repas', icon: 'target' },
     { id: 'agents', label: 'Agents', hint: 'Thémis', icon: 'chat' },
   ];
   const MODES = [['off', 'Masqué'], ['read', 'Lecture'], ['two_way', 'Deux sens']];
@@ -72,6 +74,16 @@
   }
 
   const opt = (key) => data?.options[key]?.value;
+  let push = $state('…');
+  let pushMsg = $state('');
+  onMount(() => { pushState().then((v) => (push = v)).catch(() => (push = 'unsupported')); });
+  const PUSH_TEXT = { on: 'Activées sur cet appareil', off: 'Pas encore activées sur cet appareil', denied: 'Refusées : autorise Eterland dans les réglages du téléphone ou du navigateur',
+    install: 'Sur iPhone : ajoute Eterland à l’écran d’accueil, puis ouvre-le depuis l’icône', unsupported: 'Ce navigateur ne gère pas les notifications', '…': '…' };
+  async function pushOn() {
+    pushMsg = '';
+    try { if (push !== 'on') await enablePush(); push = await pushState(); const { sent } = await testPush(); pushMsg = sent ? 'Notification de test envoyée.' : 'Aucun appareil abonné.'; }
+    catch (e) { pushMsg = e.message; }
+  }
   async function setOption(key, value, what = key) { take(await guard(api.settings.option(key, value), what)); }
 
   // ------------------------------------------------------------------ accounts
@@ -382,6 +394,47 @@
                 <div class="pv glassy"><span class="b1"></span><span class="b2"></span><span class="pvcard"></span><span class="pvcard short"></span><em>Liquid glass</em></div>
               </div>
 
+            {:else if section === 'notifs'}
+              <h2>Notifications</h2>
+              <p class="lead">Sur ton téléphone et ton ordinateur. Chaque to-do et chaque habitude a aussi son propre interrupteur, dans sa fiche.</p>
+              <div class="group glass">
+                <div class="row">
+                  <div class="main"><strong>Cet appareil</strong><small>{PUSH_TEXT[push] ?? push}{pushMsg ? ` · ${pushMsg}` : ''}</small></div>
+                  <button class="ghost" disabled={push === 'unsupported' || push === 'install'} onclick={pushOn}>{push === 'on' ? 'Envoyer un test' : 'Activer'}</button>
+                </div>
+              </div>
+              <div class="group glass">
+                {#each ['notify.habits', 'notify.gym', 'notify.journal'] as k (k)}
+                  <div class="row">
+                    <div class="main"><strong>{data.options[k].label}</strong><small>{data.options[k].help}</small></div>
+                    <Switch checked={opt(k)} label={data.options[k].label} onchange={(v) => setOption(k, v)} />
+                  </div>
+                  {#if k === 'notify.gym' && opt('notify.gym')}
+                    <div class="row">
+                      <div class="main"><strong>Prévenir avant la séance</strong><small>Les jours et heures de salle viennent de ton agenda (choisis à la revue du dimanche)</small></div>
+                      <div class="seg">
+                        {#each data.options['notify.gym_before'].choices as n (n)}
+                          <button class:on={opt('notify.gym_before') === n} aria-pressed={opt('notify.gym_before') === n} onclick={() => setOption('notify.gym_before', n)}>{n < 60 ? `${n} min` : n % 60 ? `${Math.floor(n / 60)} h 30` : `${n / 60} h`}</button>
+                        {/each}
+                      </div>
+                    </div>
+                  {/if}
+                  {#if k === 'notify.journal' && opt('notify.journal')}
+                    <div class="row">
+                      <div class="main"><strong>Heure du journal</strong><small>Avant le bilan de 21:30, pour que Milon puisse en parler</small></div>
+                      <div class="seg">
+                        {#each data.options['notify.journal_at'].choices as t (t)}
+                          <button class:on={opt('notify.journal_at') === t} aria-pressed={opt('notify.journal_at') === t} onclick={() => setOption('notify.journal_at', t)}>{t}</button>
+                        {/each}
+                      </div>
+                    </div>
+                  {/if}
+                {/each}
+                <div class="row">
+                  <div class="main"><strong>Bilans de Milon</strong><small>Bilan du soir à 21:30 et revue du dimanche à 19:00, toujours notifiés</small></div>
+                </div>
+              </div>
+
             {:else if section === 'objectifs'}
               <h2>Objectifs</h2>
               <p class="lead">Ce que les modules de Life comptent chaque jour. D’autres objectifs arriveront avec Nutrition.</p>
@@ -400,6 +453,12 @@
                   <select bind:value={water.glass_ml}>
                     {#each [150, 200, 250, 300, 330, 500] as ml (ml)}<option value={ml}>{ml} ml</option>{/each}
                   </select>
+                </div>
+              </div>
+              <div class="group glass">
+                <div class="row">
+                  <div class="main"><strong>{data.options['nutrition.assume_fixed'].label}</strong><small>{data.options['nutrition.assume_fixed'].help} Coupé : tu les coches toi-même, et Milon te demande au bilan ceux qui manquent.</small></div>
+                  <Switch checked={opt('nutrition.assume_fixed')} label="Repas fixes comptés d’office" onchange={(v) => setOption('nutrition.assume_fixed', v)} />
                 </div>
               </div>
               {#if waterChanged}

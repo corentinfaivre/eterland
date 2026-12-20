@@ -22,3 +22,13 @@ def no_real_env(monkeypatch):
     for name in SECRETS:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ETERLAND_HOME", str(EXAMPLE_HOME))
+
+
+@pytest.fixture(autouse=True)
+def fixed_meals_assumed(request, monkeypatch):
+    """Most tests were written when breakfast, snack and goûter counted by default. That is now an
+    option (off by default); tests marked `ticked_meals` run with the new default."""
+    if request.node.get_closest_marker("ticked_meals"):
+        return
+    import core.review
+    monkeypatch.setattr(core.review, "assume_fixed", lambda db: True)

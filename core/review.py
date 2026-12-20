@@ -7,6 +7,7 @@ from datetime import date, datetime, time, timedelta
 from statistics import mean
 
 from . import stats
+from . import settings
 from .config import Config
 from .day_context import LUNCH_LABEL, TRANSPORT_LABEL, DayPlan, departure_text
 from .db import Database
@@ -28,19 +29,27 @@ def fixed_slots(plan: DayPlan) -> list[tuple[str, time]]:
     return [(slot, plan.anchors[slot]) for slot in FIXED_SLOTS if slot in plan.anchors]
 
 
+def assume_fixed(db: Database) -> bool:
+    """Off by default (Dec 2026): a fixed meal counts only once he ticks it ("eaten" override)."""
+    return bool(settings.get(db, "nutrition.assume_fixed"))
+
+
 def assumed_meals(db: Database, config: Config, program: Program, day: date, now: datetime) -> list[dict]:
+    """Fixed meals counted at their usual value: the ones he ticked, plus (option on) the ones not said."""
     since = db.get_state(SINCE_KEY)
     if not since or day.isoformat() < since or day > now.date():
         return []
     plan = build_day_plan(db, config, day)
     overrides = db.day_overrides(day)
     logged = {m["slot"] for m in db.meals_for_date(day.isoformat())}
+    assume = assume_fixed(db)
     out = []
     for slot, at in fixed_slots(plan):
-        if slot in logged or overrides.get(f"meal:{slot}") == "skipped" or slot not in program.meals:
+        said = overrides.get(f"meal:{slot}")
+        if slot in logged or said == "skipped" or slot not in program.meals:
             continue
-        if day == now.date() and at > now.time():
-            continue  # not eaten yet
+        if said != "eaten" and (not assume or (day == now.date() and at > now.time())):
+            continue  # not ticked (or not eaten yet)
         meal = program.meals[slot]
         content = plan.context.get("snack_food") if slot == "snack" else meal.content
         out.append({"id": None, "slot": slot, "description": content or meal.label, "kcal_low": meal.kcal,
@@ -105,7 +114,12 @@ def slot_for_time(plan: DayPlan, at: time) -> str | None:
 def meals_summary(db: Database, config: Config, program: Program, day: date, now: datetime) -> dict:
     summary = stats.meals_summary(db, program, day.isoformat(), assumed_meals(db, config, program, day, now))
     # Only the free meals can be "missing": fixed ones are assumed, skipped, or not part of that day
-    summary["missing_slots"] = [s for s in summary["missing_slots"] if s not in FIXED_SLOTS]
+    if assume_fixed(db):
+        summary["missing_slots"] = [s for s in summary["missing_slots"] if s not in FIXED_SLOTS]
+    else:   # fixed meals not ticked yet are asked at the review, like the free ones
+        status = fixed_meals_status(db, config, program, day, now)
+        summary["missing_slots"] = [s for s in summary["missing_slots"]
+                                    if s not in FIXED_SLOTS or status.get(s) == "open"]
     summary["day_is"] = relative_day(day, now)
     summary["clock"] = clock(now)
     return summary
@@ -114,30 +128,32 @@ def meals_summary(db: Database, config: Config, program: Program, day: date, now
 def set_fixed_meal(db: Database, day: date, slot: str, eaten: bool) -> None:
     """eaten=False: not eaten that day (removed from the totals). A meal logged in that slot also
     replaces the standard version."""
-    if eaten:
-        db.delete_day_override(day, f"meal:{slot}")
-    else:
-        db.set_day_override(day, f"meal:{slot}", "skipped")
+    db.set_day_override(day, f"meal:{slot}", "eaten" if eaten else "skipped")
 
 
 def fixed_meals_status(db: Database, config: Config, program: Program, day: date, now: datetime) -> dict:
     """Each fixed meal of that day: "logged" (said what he ate), "skipped" (said he didn't eat it),
-    "assumed" (counted by default, nothing said) or "later" (not eaten yet today)."""
+    "eaten" (ticked: usual version), "assumed" (counted by default, option on), "open" (not
+    said yet, option off) or "later" (not eaten yet today)."""
     plan = build_day_plan(db, config, day)
     overrides = db.day_overrides(day)
     logged = {m["slot"] for m in db.meals_for_date(day.isoformat())}
+    assume = assume_fixed(db)
     out = {}
     for slot, at in fixed_slots(plan):
         if slot not in program.meals:
             continue
-        if overrides.get(f"meal:{slot}") == "skipped":
+        said = overrides.get(f"meal:{slot}")
+        if said == "skipped":
             out[slot] = "skipped"
         elif slot in logged:
             out[slot] = "logged"
+        elif said == "eaten":
+            out[slot] = "eaten"
         elif day == now.date() and at > now.time():
             out[slot] = "later"
         else:
-            out[slot] = "assumed"
+            out[slot] = "assumed" if assume else "open"
     return out
 
 
@@ -170,6 +186,9 @@ def open_questions(meals: dict, fixed: dict, planned_gym: str | None, habits: li
     assumed = [labels.get(s, s) for s, st in fixed.items() if st == "assumed"]
     if assumed:
         out.append("Pris comme d'habitude (sinon dis l'exception) : " + ", ".join(assumed))
+    unsaid = [labels.get(s, s) for s, st in fixed.items() if st == "open"]
+    if unsaid:
+        out.append(", ".join(unsaid) + " : pris (comme d'habitude ou autre chose) ou pas ?")
     if planned_gym:
         out.append(f"Séance {planned_gym} faite ?")
     todo = [h for h in habits if h["planned"] and h["done"] is None]
@@ -205,9 +224,28 @@ def habits_for_day(db: Database, program: Program, day: date) -> list[dict]:
 def habits_week(db: Database, program: Program, first: date, last: date) -> list[dict]:
     """Times done in the period against the weekly target (a neck session on another evening counts too)."""
     rows = db.habits_between(first.isoformat(), last.isoformat())
+    before = db.habits_between((first - timedelta(days=7)).isoformat(), (first - timedelta(days=1)).isoformat())
     return [{"id": key, "label": h["label"], "done": sum(1 for r in rows if r["habit"] == key and r["done"]),
-             "target": h.get("per_week", len(h.get("weekdays", DAY_ABBR)))}
+             "target": h.get("per_week", len(h.get("weekdays", DAY_ABBR))),
+             "priority": h.get("priority", "normal"),
+             "done_week_before": sum(1 for r in before if r["habit"] == key and r["done"]),
+             "since": h.get("since")}
             for key, h in habits_config(program).items()]
+
+
+REVIEW_NOTE = "review_note:"
+
+
+def save_review_note(db: Database, monday: date, text: str, now: datetime) -> None:
+    """The written trace of a Sunday review (kept here until the Notes page takes them in)."""
+    db.set_state(REVIEW_NOTE + monday.isoformat(), text.strip()[:8000])
+    db.audit(now, "coach", "review_note", monday.isoformat())
+
+
+def review_notes(db: Database, limit: int = 8) -> list[dict]:
+    rows = db.conn.execute("SELECT key, value FROM state WHERE key LIKE ? ORDER BY key DESC LIMIT ?",
+                           (REVIEW_NOTE + "%", limit)).fetchall()
+    return [{"week_of": r["key"][len(REVIEW_NOTE):], "text": r["value"]} for r in rows]
 
 
 def log_habit(db: Database, program: Program, day: date, habit: str, done: bool, now: datetime) -> dict:
@@ -334,7 +372,17 @@ def day_review(db: Database, config: Config, program: Program, training: Trainin
         "tomorrow_wake_changed": db.day_overrides(tomorrow).get("wake"),
         "previous_day_review": previous_day_review(db, day, now),
         "life": _life_block(db, config, program, day, now),
+        "journal": _journal(db, day),
     }
+
+
+def _journal(db: Database, day: date) -> dict:
+    """What he wrote in the journal that day (21:00 notification), for the review to talk about it."""
+    marks = db.life_marks(day.isoformat())
+    get = lambda k: marks.get((day.isoformat(), k))  # noqa: E731
+    return {"written": any(get(k) for k in ("note", "highlight", "gratitude")),
+            "text": (get("note") or "")[:3000], "highlight": get("highlight"), "gratitude": get("gratitude"),
+            "mood": get("mood"), "energy": get("energy")}
 
 
 def _life_block(db: Database, config: Config, program: Program, day: date, now: datetime) -> dict:

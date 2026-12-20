@@ -1,0 +1,101 @@
+"""Start the tracking over on a given day (Dec 2026: Monday 21, "pour un test clean").
+
+Backs the database up first, then empties what is tracked day by day: meals (and their foods), weights,
+workouts and sets, how sessions felt, habit ticks, Life marks and the journal, day overrides, the
+review state. Kept: program and config overrides, foods and custom foods, agendas and to-dos, settings,
+accounts, chats, system history. Before emptying, the last load of each exercise is kept in the state
+(`start_loads`) so Milon does not start blind; `get_start_loads` gives it back.
+
+    .venv/bin/python scripts/reset_tracking.py --start 2026-12-21            # dry run: counts only
+    .venv/bin/python scripts/reset_tracking.py --start 2026-12-21 --yes      # do it
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sqlite3
+import sys
+from datetime import date, datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core import home  # noqa: E402
+
+WIPE = ("meal_items", "meals", "weights", "workout_sets", "workouts", "gym_feel", "gym_marks", "habits",
+        "life_marks", "day_overrides", "day_items")
+STATE_PREFIXES = ("review_card:", "review_note:", "notified:", "web_checkin:")
+STATE_KEYS = ("gym_next_index", "gym_rotation_day")
+
+
+def start_loads(conn: sqlite3.Connection) -> dict:
+    """Last session of each exercise: date, sets (kg × reps)."""
+    out = {}
+    rows = conn.execute(
+        "SELECT s.exercise_key AS k, s.exercise AS name, w.date, w.start, s.set_idx, s.set_type, s.weight_kg, s.reps, "
+        "s.duration_s FROM workout_sets s JOIN workouts w ON w.id = s.workout_id "
+        "ORDER BY w.start DESC, s.set_idx").fetchall()
+    for r in rows:
+        key = r["k"] or r["name"]
+        entry = out.setdefault(key, {"name": r["name"], "date": r["date"], "start": r["start"], "sets": []})
+        if entry["start"] != r["start"] or r["set_type"] == "warmup":
+            continue
+        entry["sets"].append({"kg": r["weight_kg"], "reps": r["reps"], "s": r["duration_s"]})
+    for e in out.values():
+        e.pop("start")
+    return out
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--start", required=True, help="first tracked day, YYYY-MM-DD")
+    parser.add_argument("--db", help="database path (default: the Eterland data dir)")
+    parser.add_argument("--yes", action="store_true", help="really empty the tables")
+    args = parser.parse_args()
+    start = date.fromisoformat(args.start)
+    path = Path(args.db) if args.db else home.db_path()
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    for t in WIPE:
+        if t in tables:
+            print(f"{t:16} {conn.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0]:6} lignes")
+    loads = start_loads(conn) if "workout_sets" in tables else {}
+    print(f"charges de départ gardées : {len(loads)} exercices")
+    if not args.yes:
+        print("(simulation : rien n'est vidé ; ajoute --yes)")
+        return
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    backup = path.parent / "backups" / f"eterland-avant-reset-{stamp}.db"
+    n = 1
+    while backup.exists():
+        n += 1
+        backup = backup.with_name(f"eterland-avant-reset-{stamp}-{n}.db")
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    conn.execute("VACUUM INTO ?", (str(backup),))
+    print(f"sauvegarde : {backup}")
+    with conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        for t in WIPE:
+            if t in tables:
+                conn.execute(f"DELETE FROM {t}")
+        for p in STATE_PREFIXES:
+            conn.execute("DELETE FROM state WHERE key LIKE ?", (p + "%",))
+        for k in STATE_KEYS:
+            conn.execute("DELETE FROM state WHERE key = ?", (k,))
+        put = lambda k, v: conn.execute(  # noqa: E731
+            "INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (k, v))
+        put("review_mode_since", start.isoformat())
+        put("tracking_start", start.isoformat())
+        put("hevy_synced_at", datetime.combine(start, datetime.min.time()).isoformat())
+        if loads or not conn.execute("SELECT 1 FROM state WHERE key = 'start_loads'").fetchone():
+            put("start_loads", json.dumps(loads, ensure_ascii=False))   # a second run keeps the first loads
+        if "gym_marks" in tables:
+            conn.execute("INSERT INTO gym_marks (date, kind, label, created_at) VALUES (?, 'start', ?, ?)",
+                         (start.isoformat(), "Début du suivi", datetime.now().isoformat(timespec="minutes")))
+    print(f"fait : le suivi commence le {start.isoformat()}")
+
+
+if __name__ == "__main__":
+    main()
