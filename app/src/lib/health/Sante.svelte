@@ -1,11 +1,12 @@
 <script>
-  // Page Santé: the sleep for now (the night is asked at the first opening of the day). Two charts over
+  // Page Santé: the body as a hologram on top, then the sleep (the night is asked at the first opening of the day). Two charts over
   // 30 days: how long (bars, goal line) and when (each night drawn from bedtime to wake-up on a clock axis).
   // The body, the watches (Garmin, Apple Watch) and the rest come next on this page.
   import { onMount } from 'svelte';
   import { api, ApiError } from '../api.js';
   import Icon from '../look/Icon.svelte';
   import SleepSheet from './SleepSheet.svelte';
+  import Hologram from './Hologram.svelte';
 
   let { onunauthorized } = $props();
 
@@ -14,7 +15,9 @@
   let sheet = $state(false);
   let editing = $state(null);
 
+  let day = $state(null);
   async function load() {
+    api.life.day().then((d) => (day = d)).catch(() => {});
     try { data = (await api.health.page()).sleep; error = ''; }
     catch (e) { if (e instanceof ApiError && e.status === 401) onunauthorized?.(); else error = e.message; }
   }
@@ -46,6 +49,14 @@
   const toAxis = (t, bed) => { const [h, m] = t.split(':').map(Number); let v = h * 60 + m; if (bed && v >= 720) v -= 1440; return v + 240; };
   const AX = 16 * 60;
   const ticks = [['20h', 0], ['22h', 120], ['0h', 240], ['2h', 360], ['4h', 480], ['6h', 600], ['8h', 720], ['10h', 840], ['12h', 960]];
+  // what each part of the hologram shows
+  const organs = $derived({
+    brain: data?.last ? { value: hm(data.last.minutes), sub: `sommeil · moy. 7 j ${hm(data.week.avg_minutes)}` } : { value: '—', sub: 'note ta nuit' },
+    heart: { value: '—', sub: 'pouls : avec ta montre' },
+    lungs: { value: '—', sub: 'cardio : avec ta montre' },
+    stomach: day ? { value: `${Math.round((day.nutrition.kcal[0] + day.nutrition.kcal[1]) / 2).toLocaleString('fr-FR')} kcal`, sub: `objectif ${day.nutrition.kcal_target[0].toLocaleString('fr-FR')}` } : { value: '—', sub: 'nutrition' },
+    muscles: day?.gym ? { value: `${day.gym.done}/${day.gym.goal} séances`, sub: 'cette semaine' } : { value: '—', sub: 'salle' },
+  });
   const goalOk = (n) => n.minutes >= data.goal_minutes - 15;
 </script>
 
@@ -61,6 +72,7 @@
   {#if error}<p class="err">{error}</p>{/if}
 
   {#if data}
+    <Hologram {organs} />
     <section class="tiles">
       <div class="tile big" style="--i:0">
         <span class="lbl"><Icon name="moon" size={15} />Dernière nuit</span>
@@ -135,7 +147,7 @@
       </section>
     {/if}
 
-    <p class="next">Bientôt sur cette page : le corps en hologramme, puis tes montres (Garmin, Apple Watch).</p>
+    <p class="next">Bientôt sur cette page : tes montres (Garmin, Apple Watch) pour le cœur, le cardio et le sommeil mesuré.</p>
   {/if}
 </div>
 
