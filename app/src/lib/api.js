@@ -111,6 +111,11 @@ export const api = {
     fixed: (day, slot, eaten) => request('POST', '/api/nutrition/fixed', { day, slot, eaten }),
     targets: (t) => request('PUT', '/api/nutrition/targets', t),
   },
+  health: {
+    page: () => request('GET', '/api/health'),
+    saveSleep: (body) => request('POST', '/api/health/sleep', body),
+    deleteSleep: (day) => request('DELETE', `/api/health/sleep/${day}`),
+  },
   gym: {
     page: (month) => request('GET', `/api/gym${month ? `?month=${month}` : ''}`),
     catalog: () => request('GET', '/api/gym/catalog'),

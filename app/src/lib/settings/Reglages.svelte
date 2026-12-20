@@ -470,6 +470,18 @@
                   <div class="main"><strong>{data.options['nutrition.assume_fixed'].label}</strong><small>{data.options['nutrition.assume_fixed'].help} Coupé : tu les coches toi-même, et Milon te demande au bilan ceux qui manquent.</small></div>
                   <Switch checked={opt('nutrition.assume_fixed')} label="Repas fixes comptés d’office" onchange={(v) => setOption('nutrition.assume_fixed', v)} />
                 </div>
+                <div class="row">
+                  <div class="main"><strong>{data.options['health.sleep_goal'].label}</strong><small>Page Santé : une nuit compte comme tenue à 15 min près.</small></div>
+                  <div class="seg">
+                    {#each data.options['health.sleep_goal'].choices as h (h)}
+                      <button class:on={opt('health.sleep_goal') === h} aria-pressed={opt('health.sleep_goal') === h} onclick={() => setOption('health.sleep_goal', h)}>{h.replace('.5', ' h 30').replace(/^(\d)$/, '$1 h')}</button>
+                    {/each}
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="main"><strong>{data.options['health.ask_sleep'].label}</strong><small>{data.options['health.ask_sleep'].help}</small></div>
+                  <Switch checked={opt('health.ask_sleep')} label={data.options['health.ask_sleep'].label} onchange={(v) => setOption('health.ask_sleep', v)} />
+                </div>
               </div>
               {#if waterChanged}
                 <div class="buttons end" transition:fly={{ y: 6, duration: 200 }}>

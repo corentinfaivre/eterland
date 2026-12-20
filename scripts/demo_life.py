@@ -76,6 +76,17 @@ def seed(db: Database, today: date, now: datetime) -> None:
         db.log_meal(d.isoformat(), "dinner", "Pâtes bolognaise, 2 œufs", 850, 1000, 48, "text", stamp,
                     fat_g=30, carbs_g=115)
         db.log_weight(d.isoformat(), round(70.1 + (7 - back) * 0.06, 2), at(d, "07:25"))
+    from core import sleep
+    import random
+    rnd = random.Random(7)
+    for back in range(1, 26):
+        if back in (9, 16):
+            continue
+        d = today - timedelta(days=back)
+        bed = 23 * 60 + rnd.randint(-50, 80)
+        wake = 7 * 60 + rnd.randint(-20, 50)
+        sleep.save(db, d.isoformat(), f"{bed // 60 % 24:02d}:{bed % 60:02d}", f"{wake // 60:02d}:{wake % 60:02d}",
+                   at(d, "08:00"), rnd.choice([3, 4, 4, 5, None]), "Réveillé vers 3 h" if back == 4 else "")
     from core import feats
     for back, ex, kind, v in ((40, "Pompes", "reps_1min", 52), (26, "Pompes", "reps_1min", 58), (3, "Pompes", "reps_1min", 63),
                               (30, "Pompes", "reps", 38), (5, "Pompes", "reps", 44), (21, "Tractions", "reps", 9),

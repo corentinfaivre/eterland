@@ -36,6 +36,10 @@
   let sys = $state(null);   // page Système: health, alerts, agents (registry of agent.yaml), Hermes spend
   let brief = $state(null);
   let briefOpen = $state(false);
+  let sleepData = $state(null);
+  const loadSleep = () => api.health.page().then((d) => (sleepData = d.sleep)).catch(() => {});
+  onMount(() => { window.addEventListener('eterland:sleep', loadSleep); return () => window.removeEventListener('eterland:sleep', loadSleep); });
+  const hm = (m) => (m == null ? '—' : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`);
   const loadBrief = () => api.briefing.get().then((d) => {
     brief = d;
     if (location.hash.includes('briefing=1') && d.briefing) { briefOpen = true; history.replaceState(null, '', '#home'); }
@@ -49,6 +53,7 @@
     { id: 'salle', label: 'Salle', w: 2 },
     { id: 'nutrition', label: 'Nutrition', w: 1 },
     { id: 'bilan', label: 'Bilan du soir', w: 1 },
+    { id: 'sommeil', label: 'Sommeil', w: 1 },
     { id: 'avenir', label: 'À venir', w: 1 },
     { id: 'activite', label: 'Activité récente', w: 2 },
     { id: 'mondes', label: 'Mondes', w: 2 },
@@ -101,6 +106,7 @@
     try { layout = (await api.life.layout('home')).modules; } catch { layout = null; }
     loadAgenda();
     loadBrief();
+    loadSleep();
     api.system.overview().then((d) => (sys = d)).catch(() => {});
     loaded = true;
   });
@@ -291,6 +297,16 @@
           </Module>
         {:else if id.startsWith('agenda-')}
           {#if agendaData}<AgendaModule kind={id.slice(7)} data={agendaData} onchanged={loadAgenda} />{/if}
+        {:else if id === 'sommeil'}
+          <Module title="Sommeil" icon="moon" to="sante" {go} linkLabel="ouvrir Santé">
+            {#if sleepData?.last}
+              <p class="big small">{hm(sleepData.last.minutes)}</p>
+              <p class="sub">{sleepData.last.bed} → {sleepData.last.wake} · moyenne 7 j {hm(sleepData.week.avg_minutes)}</p>
+            {:else}
+              <p class="big small">—</p>
+              <p class="sub">Ta nuit est demandée à la première ouverture du jour.</p>
+            {/if}
+          </Module>
         {:else if id === 'notifications'}
           <Module title="Notifications" icon="bell">
             <p class="big small">{push === 'on' ? 'Actives' : push === 'unsupported' ? '—' : 'Coupées'}</p>
