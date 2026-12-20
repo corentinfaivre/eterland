@@ -68,18 +68,50 @@
       gl_FragColor = vec4(c, clamp(a, 0.0, 1.0));
     }`;
 
+  // the 'points' look: every mesh becomes a cloud of soft dots spread over its surface (one dot per ~area), lit by
+  // depth, twinkling a little, and growing out of the spine when the page opens
+  const PVERT = `
+    uniform vec3 pivot; uniform float pulse; uniform float size; uniform float grow; uniform float time; uniform float near;
+    attribute float seed;
+    varying float vA;
+    void main() {
+      vec3 p = pivot + (position - pivot) * pulse;
+      vec4 w = modelMatrix * vec4(p, 1.0);
+      vec4 mv = viewMatrix * w;
+      // distance to the spine (a segment from the pelvis to the brainstem): what is near it shows first
+      vec3 s = vec3(0.0, clamp(w.y, 0.95, 1.55), -0.04);
+      float d = length(w.xyz - s);
+      float appear = smoothstep(grow, grow - 0.12, d);
+      float tw = 0.72 + 0.28 * sin(time * (0.6 + seed * 1.6) + seed * 40.0);
+      float depth = smoothstep(near + 0.9, near - 0.5, -mv.z);   // nearer dots brighter
+      vA = appear * tw * (0.35 + 0.65 * depth);
+      gl_PointSize = size * (0.6 + 0.8 * fract(seed * 7.13)) * (3.0 / -mv.z) * (0.6 + 0.4 * appear + 0.8 * (1.0 - appear) * step(0.01, appear));
+      gl_Position = projectionMatrix * mv;
+    }`;
+  const PFRAG = `
+    uniform vec3 color; uniform float opacity; uniform float gain;
+    varying float vA;
+    void main() {
+      float r = length(gl_PointCoord - 0.5);
+      if (r > 0.5) discard;
+      float a = smoothstep(0.5, 0.0, r);
+      a = a * a * 0.85 + smoothstep(0.14, 0.0, r) * 0.6;
+      gl_FragColor = vec4(color * (0.8 + 0.6 * a), a * vA * opacity * gain);
+    }`;
+
   onMount(() => {
     const L0 = LOOKS[look] ?? LOOKS.couleurs;   // read once: the page remounts the hologram when the look changes
     let disposed = false;
     let cleanup = () => {};
     (async () => {
-      let THREE, OrbitControls, GLTFLoader, MeshoptDecoder;
+      let THREE, OrbitControls, GLTFLoader, MeshoptDecoder, MeshSurfaceSampler;
       try {
-        [THREE, { OrbitControls }, { GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
+        [THREE, { OrbitControls }, { GLTFLoader }, { MeshoptDecoder }, { MeshSurfaceSampler }] = await Promise.all([
           import('three'),
           import('three/examples/jsm/controls/OrbitControls.js'),
           import('three/examples/jsm/loaders/GLTFLoader.js'),
           import('three/examples/jsm/libs/meshopt_decoder.module.js'),
+          import('three/examples/jsm/math/MeshSurfaceSampler.js'),
         ]);
       } catch { status = 'error'; return; }
       if (disposed) return;
@@ -124,7 +156,32 @@
 
       // ---- the body
       const meshes = [];      // { mesh, kind, group, u }
-      const shared = { time: { value: 0 }, scanY: { value: -1 }, reveal: { value: still ? 9 : -0.05 } };
+      const shared = { time: { value: 0 }, scanY: { value: -1 }, reveal: { value: still ? 9 : -0.05 }, grow: { value: still ? 9 : 0 }, near: { value: 3.6 } };
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // dots per unit of surface, so the whole body is about 70k dots on a computer and 40k on a phone
+      const density = (window.innerWidth < 640 ? 40000 : 70000) / 3.2;
+      const cloud = (mesh, color, size, share = 1, gain = 1) => {
+        const sampler = new MeshSurfaceSampler(mesh).build();
+        // the area in metres: some meshes are stored quantized, with their scale on the node
+        const k = mesh.getWorldScale(new THREE.Vector3());
+        const area = (sampler.distribution[sampler.distribution.length - 1] ?? 0) * Math.abs(k.x * k.y);
+        const n = Math.max(12, Math.min(26000, Math.round(area * density * share)));
+        const pos = new Float32Array(n * 3), seed = new Float32Array(n), q = new THREE.Vector3();
+        for (let i = 0; i < n; i++) { sampler.sample(q); q.toArray(pos, i * 3); seed[i] = Math.random(); }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+        const mat = new THREE.ShaderMaterial({
+          vertexShader: PVERT, fragmentShader: PFRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+          uniforms: { color: { value: new THREE.Color(color) }, opacity: { value: 0 }, gain: { value: gain }, size: { value: size * dpr }, pivot: { value: new THREE.Vector3() }, pulse: { value: 1 },
+            time: shared.time, grow: shared.grow, near: shared.near },
+        });
+        const pts = new THREE.Points(g, mat);
+        pts.frustumCulled = false;
+        mesh.add(pts);
+        return mat;
+      };
+      const hidden = new THREE.MeshBasicMaterial({ visible: false });   // the mesh stays only to be touched
       const make = (color, b, r, lines, double = false, scanAmt = 0.15) => new THREE.ShaderMaterial({
         vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
         side: double ? THREE.DoubleSide : THREE.FrontSide,
@@ -138,6 +195,7 @@
       } catch { status = 'error'; renderer.dispose(); renderer.domElement.remove(); return; }
       if (disposed) { renderer.dispose(); return; }
       const body = gltf.scene;
+      body.updateMatrixWorld(true);
       body.traverse((o) => {
         if (!o.isMesh) return;
         const name = o.name.replace(/_\d+$/, '');   // GLTFLoader renames a node that repeats its parent's name (skin → skin_1)
@@ -152,8 +210,18 @@
         else if (ORGAN_OF[name]) { kind = 'organ'; group = ORGAN_OF[name]; mat = make(L0.organ ?? ORGANS.find((g) => g.id === group).color, 0.07 * soft, 0.95 * soft, 0.4 * lines); }
         else if (BONE.has(name)) { kind = 'bone'; mat = make(L0.bone, L0.scan ? 0.03 : 0.05, L0.scan ? 0.8 : 1.2, 0.3 * lines); }
         else { kind = 'muscle'; group = `m:${muscleBase(name)}`; mat = make(L0.muscle, 0.04, 0.8, 0.5 * lines); }
+        if (L0.points) {
+          // the mesh itself is hidden; its dots take its colour and its uniforms (opacity, beat...)
+          const col = mat.uniforms.color.value.getHexString();
+          // dots add up where they overlap: dense parts (organs, bones) get fewer, dimmer dots so they keep their colour
+          const size = { skin: 2.7, organ: 3.1, bone: 2.2, muscle: 2.0 }[kind];
+          const share = { skin: 2.4, organ: 1.5 * soft, bone: 0.5, muscle: 0.3 }[kind];
+          const gain = { skin: 1.1, organ: 0.95, bone: 0.8, muscle: 0.7 }[kind];
+          mat.dispose();
+          mat = cloud(o, '#' + col, size, share, gain);
+          o.material = hidden;
+        } else o.material = mat;
         o.geometry.boundingBox.getCenter(mat.uniforms.pivot.value);
-        o.material = mat;
         o.renderOrder = kind === 'skin' ? 3 : kind === 'organ' ? 2 : 1;
         meshes.push({ mesh: o, kind, group, u: mat.uniforms, name });
       });
@@ -265,6 +333,7 @@
         shared.time.value = t;
         if (!still) {
           shared.reveal.value = Math.min(9, shared.reveal.value + dt * (shared.reveal.value < 1.85 ? 1.25 : 50));
+          shared.grow.value = shared.reveal.value * 0.62;
           shared.scanY.value = shared.reveal.value < 2 ? -1 : -0.2 + ((t * 0.32) % 2.3);
         }
         if (fly) {
@@ -275,6 +344,7 @@
         }
         if (!controls.autoRotate && !selected && !still && now - idleAt > 7000 && !fly) controls.autoRotate = true;
         controls.update();
+        shared.near.value = camera.position.distanceTo(controls.target);
 
         // with the panel open on a wide screen, the body moves left of it
         // (on a phone the sheet is at the bottom: the body moves up)
@@ -321,7 +391,7 @@
             for (let i = 1; i < col.length; i++) col[i].ly = Math.max(col[i].ly, col[i - 1].ly + 44);
             const over = col.length ? col[col.length - 1].ly - (h - 56) : 0;
             if (over > 0) for (const p of col) p.ly -= over;
-            for (const p of col) p.ly = Math.max(70, p.ly);
+            for (const p of col) p.ly = Math.max(w < 520 ? 70 : 104, p.ly);   // below the buttons and the hint
           }
           pins = list;
         } else if (pins.length) pins = [];

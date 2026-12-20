@@ -52,5 +52,7 @@ export const muscleBase = (name) => name.replace(/_(l|r)$/, '');
 export const LOOKS = {
   couleurs: { name: 'Blanc et couleurs', skin: '#eef4ff', bone: '#ffffff', muscle: '#c3cfdd', organ: null, accent: '#ffffff', glow: [1, 1, 1], scan: false },
   blanc: { name: 'Tout blanc', skin: '#f4f7ff', bone: '#ffffff', muscle: '#c9d3e0', organ: '#ffffff', accent: '#ffffff', glow: [1, 1, 1], scan: false },
+  // same colours as 'couleurs', drawn as a cloud of glowing points that grows out of the spine
+  points: { name: 'Nuage de points', skin: '#e8f0ff', bone: '#ffffff', muscle: '#b9c6d6', organ: null, accent: '#ffffff', glow: [1, 1, 1], scan: false, points: true },
   cyan: { name: 'Cyan', skin: '#4fc3ff', bone: '#cfe8ff', muscle: '#3fa9e0', organ: null, accent: '#5ad2ff', glow: [0.6, 0.85, 1], scan: true },
 };
