@@ -46,6 +46,8 @@ OPTIONS = {
                        "help": "Si rien n'est encore écrit, pour que Milon le lise au bilan."},
     "notify.journal_at": {"type": "choice", "default": "21:00", "choices": ["20:00", "20:30", "21:00", "21:15"],
                           "label": "Heure du journal"},
+    "notify.meditation": {"type": "bool", "default": True, "label": "Méditation",
+                          "help": "À l'heure de la séance du jour (ton programme), si elle n'est pas encore faite."},
     "health.sleep_goal": {"type": "choice", "default": "8", "choices": ["7", "7.5", "8", "8.5", "9"],
                           "label": "Objectif de sommeil (h)"},
     "health.ask_sleep": {"type": "bool", "default": True, "label": "Demander ma nuit à la première ouverture",

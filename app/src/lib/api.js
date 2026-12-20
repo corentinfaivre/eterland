@@ -92,6 +92,13 @@ export const api = {
     mode: (id, mode) => request('PUT', `/api/settings/calendars/${id}/mode`, { mode }),
     sync: () => request('POST', '/api/settings/sync'),
   },
+  watches: {
+    status: () => request('GET', '/api/watches'),
+    garminLogin: (email, password) => request('POST', '/api/watches/garmin/login', { email, password }),
+    garminCode: (ticket, code) => request('POST', '/api/watches/garmin/code', { ticket, code }),
+    sync: (provider) => request('POST', `/api/watches/${provider}/sync`),
+    unlink: (provider) => request('DELETE', `/api/watches/${provider}`),
+  },
   nutrition: {
     page: (day, month) => request('GET', `/api/nutrition?${new URLSearchParams({ ...(day ? { day } : {}), ...(month ? { month } : {}) })}`),
     day: (day) => request('GET', `/api/nutrition/day${day ? `?day=${day}` : ''}`),
@@ -115,6 +122,14 @@ export const api = {
     page: () => request('GET', '/api/health'),
     saveSleep: (body) => request('POST', '/api/health/sleep', body),
     deleteSleep: (day) => request('DELETE', `/api/health/sleep/${day}`),
+    corps: () => request('GET', '/api/health/corps'),
+    saveCorps: (body) => request('POST', '/api/health/corps', body),
+    addPhoto: (body) => request('POST', '/api/health/photos', body),
+    deletePhoto: (id) => request('DELETE', `/api/health/photos/${id}`),
+    meditation: () => request('GET', '/api/health/meditation'),
+    saveMeditation: (body) => request('POST', '/api/health/meditation', body),
+    deleteMeditation: (id) => request('DELETE', `/api/health/meditation/${id}`),
+    saveMeditationPlan: (days) => request('POST', '/api/health/meditation/plan', { days }),
   },
   gym: {
     page: (month) => request('GET', `/api/gym${month ? `?month=${month}` : ''}`),

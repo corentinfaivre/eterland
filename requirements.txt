@@ -14,3 +14,5 @@ argon2-cffi==25.1.0
 pywebpush==2.5.0
 # Système page: CPU, memory, disk, network (BSD-3), checked on 2026-12-16
 psutil==7.2.2
+# Montres (Garmin, unofficial Garmin Connect login, MIT; needs Python >= 3.12), checked on 2026-12-20
+garminconnect==0.3.22

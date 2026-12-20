@@ -25,6 +25,7 @@ from .themis import ThemisClient
 from . import athena
 from .gym import GymService, gym_router
 from .health import health_router
+from .watches import WatchService, watch_loop, watches_router
 from .life import LifeService, life_router
 from .nutrition import nutrition_router
 from .push import Push
@@ -40,7 +41,7 @@ DIST = ROOT / "app" / "dist"
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
-                                "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+                                "script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
                                 "form-action 'self'"),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -80,6 +81,8 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
             loops.append(asyncio.create_task(sync_loop(agenda_service)))
         if briefing_service is not None and os.environ.get("BRIEFING_LOOP", "on") != "off":
             loops.append(asyncio.create_task(briefing_service.loop()))
+        if watch_service is not None and os.environ.get("WATCH_LOOP", "on") != "off":
+            loops.append(asyncio.create_task(watch_loop(watch_service)))
         if monitor is not None and os.environ.get("SYSTEM_LOOP", "on") != "off":
             loops += [asyncio.create_task(monitor.loop()), asyncio.create_task(monitor.backup_loop())]
         yield
@@ -87,6 +90,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
             loop.cancel()
 
     agenda_service = AgendaService(life) if life is not None else None
+    watch_service = WatchService(life) if life is not None else None
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     throttle = Throttle()
     journal = RunJournal(monitor.store) if monitor is not None else None
@@ -238,9 +242,11 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     # ------------------------------------------------------------------ Life page
     if life is not None:
         app.include_router(life_router(life, user, stream_coach))
-        app.include_router(gym_router(GymService(life), user, stream_coach))
+        gym_service = GymService(life)
+        app.include_router(gym_router(gym_service, user, stream_coach))
         app.include_router(nutrition_router(life, user, stream_coach))
-        app.include_router(health_router(life, user))
+        app.include_router(health_router(life, user, gym_service))
+        app.include_router(watches_router(watch_service, user))
         app.include_router(agenda_router(agenda_service, user, stream_coach))
         app.include_router(briefing_router(briefing_service, user))
         app.include_router(settings_router(agenda_service, user, stream_agent, stream_coach,
