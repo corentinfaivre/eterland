@@ -145,7 +145,6 @@
   .notes li { display: grid; grid-template-columns: 7rem 1fr; gap: 0.6rem; font-size: 0.88rem; }
   .notes .d { color: var(--muted); font-size: 0.8rem; }
   .next { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.82rem; text-align: center; }
-  .err { color: var(--bad, #c0392b); }
 
   @media (max-width: 900px) { .tiles { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 520px) {

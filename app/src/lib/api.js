@@ -115,6 +115,13 @@ export const api = {
     page: () => request('GET', '/api/health'),
     saveSleep: (body) => request('POST', '/api/health/sleep', body),
     deleteSleep: (day) => request('DELETE', `/api/health/sleep/${day}`),
+    corps: () => request('GET', '/api/health/corps'),
+    saveCorps: (body) => request('POST', '/api/health/corps', body),
+    addPhoto: (body) => request('POST', '/api/health/photos', body),
+    deletePhoto: (id) => request('DELETE', `/api/health/photos/${id}`),
+    meditation: () => request('GET', '/api/health/meditation'),
+    saveMeditation: (body) => request('POST', '/api/health/meditation', body),
+    deleteMeditation: (id) => request('DELETE', `/api/health/meditation/${id}`),
   },
   gym: {
     page: (month) => request('GET', `/api/gym${month ? `?month=${month}` : ''}`),

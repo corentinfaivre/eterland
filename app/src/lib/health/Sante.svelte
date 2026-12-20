@@ -9,6 +9,9 @@
   import SleepTab from './SleepTab.svelte';
   import Body3D from './Body3D.svelte';
   import OrganPanel from './OrganPanel.svelte';
+  import HoloBackdrop from './HoloBackdrop.svelte';
+  import CorpsTab from './CorpsTab.svelte';
+  import MeditationTab from './MeditationTab.svelte';
   import { ORGANS, ATTRIBUTION } from './organs.js';
 
   let { onunauthorized } = $props();
@@ -27,6 +30,8 @@
   let editing = $state(null);
   let selected = $state(null);
   let layer = $state('organes');
+  // background of the hologram, to compare (Réglages > Apparence once chosen)
+  const bg = new URLSearchParams(location.search).get('bg') ?? localStorage.getItem('health-bg') ?? 'classique';
 
   async function load() {
     api.life.day().then((d) => (day = d)).catch(() => {});
@@ -85,6 +90,7 @@
   {#if tab === 'apercu'}
     <div class="overview">
       <section class="holo" style="--i:0" aria-label="Ton corps en hologramme">
+        <HoloBackdrop variant={bg} />
         <Body3D organs={organs} {muscles} bind:selected bind:layer />
         {#if selected}
           <OrganPanel id={selected} {sleep} {day} {muscles} onclose={() => (selected = null)} ongo={(t) => (t.startsWith('#') ? (location.hash = t) : select(t))} />
@@ -132,16 +138,10 @@
     {#if sleep}<SleepTab data={sleep} onedit={(n) => { editing = n; sheet = true; }} />{/if}
 
   {:else if tab === 'corps'}
-    <section class="card soon" style="--i:0">
-      <h3>Cœur et corps</h3>
-      <p class="muted">Pouls au repos, VFC, VO2max (avec ta Garmin), poids, mensurations et photos d'évolution. En préparation : je te montre l'aperçu dès qu'il est prêt.</p>
-    </section>
+    <CorpsTab />
 
   {:else if tab === 'meditation'}
-    <section class="card soon" style="--i:0">
-      <h3>Méditation</h3>
-      <p class="muted">Cohérence cardiaque, respiration carrée, 4-7-8, body scan, minuteur avec sons, humeur avant et après. En préparation.</p>
-    </section>
+    <MeditationTab />
   {/if}
 </div>
 
@@ -166,15 +166,9 @@
 
   .overview { display: grid; gap: 0.9rem; }
   @container sante (min-width: 900px) { .overview { grid-template-columns: minmax(0, 1fr) 21rem; } }
-  .holo { position: relative; height: clamp(30rem, 72vh, 44rem); border-radius: 26px; overflow: hidden; isolation: isolate;
-    background:
-      radial-gradient(ellipse 60% 45% at 50% 88%, rgba(40, 150, 255, 0.22), transparent 70%),
-      radial-gradient(ellipse at 50% 40%, #0f2445 0%, #0a1830 45%, #050b18 100%);
+  .holo { position: relative; height: clamp(30rem, 72vh, 44rem); border-radius: 26px; overflow: hidden; isolation: isolate; background: #050b18;
     border: 1px solid rgba(90, 210, 255, 0.18); box-shadow: inset 0 0 90px rgba(60, 160, 255, 0.1);
     animation: enter 0.7s var(--ease-out, ease-out) both; }
-  .holo::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.5;
-    background-image: linear-gradient(rgba(90, 210, 255, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(90, 210, 255, 0.06) 1px, transparent 1px);
-    background-size: 36px 36px; mask-image: radial-gradient(ellipse at 50% 60%, #000 20%, transparent 75%); }
   .holo::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
     background: repeating-linear-gradient(0deg, rgba(120, 200, 255, 0.03) 0 1px, transparent 1px 3px); }
 
@@ -211,7 +205,6 @@
   .organ strong { font: 400 1.35rem/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
   .organ small { font-size: 0.7rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .credit { margin: -0.3rem 0 0; font-size: 0.66rem; color: var(--muted); opacity: 0.7; }
-  .soon p { margin-top: 0.3rem; }
   .err { color: var(--bad, #c0392b); }
 
   @container sante (max-width: 899px) {

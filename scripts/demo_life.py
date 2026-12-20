@@ -87,6 +87,20 @@ def seed(db: Database, today: date, now: datetime) -> None:
         wake = 7 * 60 + rnd.randint(-20, 50)
         sleep.save(db, d.isoformat(), f"{bed // 60 % 24:02d}:{bed % 60:02d}", f"{wake // 60:02d}:{wake % 60:02d}",
                    at(d, "08:00"), rnd.choice([3, 4, 4, 5, None]), "Réveillé vers 3 h" if back == 4 else "")
+    # Santé: 5 months of weight, measures every 4 weeks, meditation sessions
+    from core import bodylog, meditation
+    for back in range(150, 72, -3):
+        wd = today - timedelta(days=back)
+        db.log_weight(wd.isoformat(), round(66.4 + (150 - back) * 0.048 + rnd.uniform(-0.25, 0.25), 1), at(wd, "07:25"))
+    bodylog.set_height(db, 178)
+    for i, back in enumerate((140, 112, 84, 56, 28, 2)):
+        bodylog.save_measures(db, (today - timedelta(days=back)).isoformat(), {"waist": 78.5 + i * 0.2, "chest": 92 + i * 0.9, "arm": 30.5 + i * 0.45,
+                                      "thigh": 53 + i * 0.5, "neck": 36 + i * 0.2, "calf": 35 + i * 0.15}, at(today, "07:30"))
+    for back, kind, secs, before, after in ((12, "coherence", 300, 2, 4), (10, "box", 240, 3, 4), (8, "478", 180, 3, 5),
+                                            (5, "coherence", 300, 2, 4), (3, "scan", 600, 3, 4), (2, "coherence", 300, 3, 4),
+                                            (1, "free", 600, 3, 5)):
+        meditation.save(db, (today - timedelta(days=back)).isoformat(), kind, secs, at(today, "07:00"), before, after,
+                        "Plus calme après" if back == 1 else "")
     from core import feats
     for back, ex, kind, v in ((40, "Pompes", "reps_1min", 52), (26, "Pompes", "reps_1min", 58), (3, "Pompes", "reps_1min", 63),
                               (30, "Pompes", "reps", 38), (5, "Pompes", "reps", 44), (21, "Tractions", "reps", 9),
