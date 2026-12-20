@@ -30,6 +30,8 @@
   let editing = $state(null);
   let selected = $state(null);
   let layer = $state('organes');
+  // look of the hologram, to compare (?look= or saved), then one will stay
+  const look = new URLSearchParams(location.search).get('look') ?? localStorage.getItem('health-look') ?? 'couleurs';
 
   async function load() {
     api.life.day().then((d) => (day = d)).catch(() => {});
@@ -90,8 +92,8 @@
   {#if tab === 'apercu'}
     <div class="overview">
       <section class="holo" style="--i:0" aria-label="Ton corps en hologramme">
-        <HoloBackdrop />
-        <Body3D organs={organs} {muscles} bind:selected bind:layer heartRate={W('rhr') ?? 62} />
+        <HoloBackdrop {look} />
+        <Body3D organs={organs} {muscles} {look} bind:selected bind:layer heartRate={W('rhr') ?? 62} />
         {#if selected}
           <OrganPanel id={selected} {sleep} {day} {muscles} {watch} onclose={() => (selected = null)} ongo={(t) => (t.startsWith('#') ? (location.hash = t) : select(t))} />
         {/if}
@@ -166,11 +168,8 @@
 
   .overview { display: grid; gap: 0.9rem; }
   @container sante (min-width: 900px) { .overview { grid-template-columns: minmax(0, 1fr) 21rem; } }
-  .holo { position: relative; height: clamp(30rem, 72vh, 44rem); border-radius: 26px; overflow: hidden; isolation: isolate; background: #050b18;
-    border: 1px solid rgba(90, 210, 255, 0.18); box-shadow: inset 0 0 90px rgba(60, 160, 255, 0.1);
-    animation: enter 0.7s var(--ease-out, ease-out) both; }
-  .holo::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
-    background: repeating-linear-gradient(0deg, rgba(120, 200, 255, 0.03) 0 1px, transparent 1px 3px); }
+  .holo { position: relative; height: clamp(30rem, 72vh, 44rem); border-radius: 26px; overflow: hidden; isolation: isolate; background: #000;
+    border: 1px solid rgba(255, 255, 255, 0.1); animation: enter 0.7s var(--ease-out, ease-out) both; }
 
   .side { display: flex; flex-direction: column; gap: 0.8rem; min-width: 0; }
   .card { background: var(--surface-strong); border: 1px solid var(--line); border-radius: 22px; padding: 1rem 1.1rem;
