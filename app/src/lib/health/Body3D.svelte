@@ -1,11 +1,11 @@
 <script>
   // The body as a 3D hologram (three.js, loaded only on this page): a real anatomy model (public/health/body.glb) drawn
-  // with a glowing rim shader on a still projector base, in one of three looks (LOOKS: white with coloured organs,
-  // all white, cyan with scan lines). Drag to turn it, pinch or scroll to zoom; touch an organ
+  // with a soft glowing rim shader under a fine cloud of points (LOOK: white, organs in their colours), on a still
+  // projector base. Drag to turn it, pinch or scroll to zoom; touch an organ
   // (or a pin) and the camera flies to it while the rest fades. Three layers: organs, muscles (lit by the week's sets
   // in the Salle) and bones. The heart beats at `heartRate`, the lungs breathe at `breathRate`.
   import { onMount } from 'svelte';
-  import { ORGANS, MUSCLE_MESHES, MUSCLE_NAMES, BONES, LEVEL_COLORS, LOOKS, muscleBase } from './organs.js';
+  import { ORGANS, MUSCLE_MESHES, MUSCLE_NAMES, BONES, LEVEL_COLORS, LOOK, muscleBase } from './organs.js';
 
   let {
     organs = {},            // id → { value } for the pins
@@ -14,7 +14,6 @@
     layer = $bindable('organes'), // 'organes' | 'muscles' | 'os'
     heartRate = 62,
     breathRate = 12,
-    look = 'couleurs',      // a key of LOOKS
   } = $props();
 
   let host = $state(null);
@@ -68,7 +67,7 @@
       gl_FragColor = vec4(c, clamp(a, 0.0, 1.0));
     }`;
 
-  // the 'points' look: every mesh becomes a cloud of soft dots spread over its surface (one dot per ~area), lit by
+  // the points: every mesh also gets a cloud of soft dots spread over its surface (one dot per ~area), lit by
   // depth, twinkling a little, and growing out of the spine when the page opens
   const PVERT = `
     uniform vec3 pivot; uniform float pulse; uniform float size; uniform float grow; uniform float time; uniform float near;
@@ -100,7 +99,7 @@
     }`;
 
   onMount(() => {
-    const L0 = LOOKS[look] ?? LOOKS.couleurs;   // read once: the page remounts the hologram when the look changes
+    const L0 = LOOK;
     let disposed = false;
     let cleanup = () => {};
     (async () => {
@@ -159,8 +158,8 @@
       const shared = { time: { value: 0 }, scanY: { value: -1 }, reveal: { value: still ? 9 : -0.05 }, grow: { value: still ? 9 : 0 }, near: { value: 3.6 } };
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       // dots per unit of surface, so the whole body is about 70k dots on a computer and 40k on a phone
-      // L0.dots scales it: 'points' is about 240k dots on a computer, 140k on a phone
-      const density = ((window.innerWidth < 640 ? 40000 : 70000) / 3.2) * (L0.dots ?? 1);
+      // L0.dots scales it: about 150k dots on a computer, 90k on a phone
+      const density = ((window.innerWidth < 640 ? 40000 : 70000) / 3.2) * L0.dots;
       const cloud = (mesh, color, size, share = 1, gain = 1) => {
         const sampler = new MeshSurfaceSampler(mesh).build();
         // the area in metres: some meshes are stored quantized, with their scale on the node
@@ -182,12 +181,11 @@
         mesh.add(pts);
         return mat;
       };
-      const hidden = new THREE.MeshBasicMaterial({ visible: false });   // the mesh stays only to be touched
       const make = (color, b, r, lines, double = false, scanAmt = 0.15) => new THREE.ShaderMaterial({
         vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
         side: double ? THREE.DoubleSide : THREE.FrontSide,
         uniforms: { color: { value: new THREE.Color(color) }, opacity: { value: 0 }, base: { value: b }, rim: { value: r }, lines: { value: lines },
-          scanAmt: { value: L0.scan ? scanAmt : 0 }, glow: { value: new THREE.Vector3(...L0.glow) },
+          scanAmt: { value: 0 }, glow: { value: new THREE.Vector3(...L0.glow) },
           pivot: { value: new THREE.Vector3() }, pulse: { value: 1 }, time: shared.time, scanY: shared.scanY, reveal: shared.reveal },
       });
       let gltf;
@@ -205,32 +203,23 @@
         let kind, group = null, mat;
         // dense meshes (the brain folds) glow less so they don't burn white
         const soft = { brain: 0.35, cerebellum: 0.5, liver: 0.6, coronary_arteries: 0.7 }[name] ?? 1;
-        // scan stripes only in the cyan look; the white looks stay clean and a bit stronger
-        const lines = L0.scan ? 1 : 0;
-        if (name === 'skin') { kind = 'skin'; mat = make(L0.skin, L0.scan ? 0.03 : 0.035, L0.scan ? 1.1 : 1.2, lines * 0.6, true, 1); }
-        else if (ORGAN_OF[name]) { kind = 'organ'; group = ORGAN_OF[name]; mat = make(L0.organ ?? ORGANS.find((g) => g.id === group).color, 0.07 * soft, 0.95 * soft, 0.4 * lines); }
-        else if (BONE.has(name)) { kind = 'bone'; mat = make(L0.bone, L0.scan ? 0.03 : 0.05, L0.scan ? 0.8 : 1.2, 0.3 * lines); }
+        const lines = 0;   // no scan stripes
+        if (name === 'skin') { kind = 'skin'; mat = make(L0.skin, 0.035, 1.2, lines, true, 1); }
+        else if (ORGAN_OF[name]) { kind = 'organ'; group = ORGAN_OF[name]; mat = make(ORGANS.find((g) => g.id === group).color, 0.07 * soft, 0.95 * soft, 0.4 * lines); }
+        else if (BONE.has(name)) { kind = 'bone'; mat = make(L0.bone, 0.05, 1.2, lines); }
         else { kind = 'muscle'; group = `m:${muscleBase(name)}`; mat = make(L0.muscle, 0.04, 0.8, 0.5 * lines); }
-        let u2 = null;   // the dots' uniforms when they come on top of the surface ('mixte')
-        if (L0.points) {
-          const col = mat.uniforms.color.value.getHexString();
-          // more dots means smaller and dimmer ones; dense parts (organs, bones) get fewer, dimmer dots so they keep
-          // their colour where they pile up
-          const fine = 1 / Math.sqrt(L0.dots ?? 1);
-          const size = { skin: 2.7, organ: 3.1, bone: 2.2, muscle: 2.0 }[kind] * (0.45 + 0.55 * fine) * (L0.surfaces ? 0.9 : 1);
-          const share = { skin: 2.4, organ: 1.5 * soft, bone: 0.5, muscle: 0.3 }[kind];
-          const gain = { skin: 1.1, organ: 0.95, bone: 0.8, muscle: 0.7 }[kind] * (0.4 + 0.6 * fine) * (L0.surfaces ? 0.85 : 1.15);
-          const dots = cloud(o, '#' + col, size, share, gain);
-          if (L0.surfaces) {
-            // keep the glowing surface, softer, and the dots ride along with it
-            mat.uniforms.base.value *= L0.surfaces; mat.uniforms.rim.value *= L0.surfaces;
-            o.material = mat; u2 = dots.uniforms;
-          } else {
-            // the mesh itself is hidden (still there to be touched); its dots take its uniforms (opacity, beat...)
-            mat.dispose(); mat = dots; o.material = hidden;
-          }
-        } else o.material = mat;
-        if (u2) o.geometry.boundingBox.getCenter(u2.pivot.value);
+        // the glowing surface (softer) and, on top, a cloud of points spread over it that rides along (u2)
+        const col = mat.uniforms.color.value.getHexString();
+        // more dots means smaller and dimmer ones; dense parts (organs, bones) get fewer, dimmer dots so they keep
+        // their colour where they pile up
+        const fine = 1 / Math.sqrt(L0.dots);
+        const size = { skin: 2.7, organ: 3.1, bone: 2.2, muscle: 2.0 }[kind] * (0.45 + 0.55 * fine) * 0.9;
+        const share = { skin: 2.4, organ: 1.5 * soft, bone: 0.5, muscle: 0.3 }[kind];
+        const gain = { skin: 1.1, organ: 0.95, bone: 0.8, muscle: 0.7 }[kind] * (0.4 + 0.6 * fine) * 0.85;
+        const u2 = cloud(o, '#' + col, size, share, gain).uniforms;
+        mat.uniforms.base.value *= L0.surfaces; mat.uniforms.rim.value *= L0.surfaces;
+        o.material = mat;
+        o.geometry.boundingBox.getCenter(u2.pivot.value);
         o.geometry.boundingBox.getCenter(mat.uniforms.pivot.value);
         o.renderOrder = kind === 'skin' ? 3 : kind === 'organ' ? 2 : 1;
         meshes.push({ mesh: o, kind, group, u: mat.uniforms, u2, name });
@@ -398,7 +387,7 @@
             const a = anchors[o.id]; if (!a) return null;
             const p = px(a);
             const left = p.x < mid.x || (Math.abs(p.x - mid.x) < 4 && o.id === 'lungs');
-            return { id: o.id, name: o.name, color: L0.organ ? L0.accent : o.color, x: p.x, y: p.y, side: left ? 'left' : 'right',
+            return { id: o.id, name: o.name, color: o.color, x: p.x, y: p.y, side: left ? 'left' : 'right',
               lx: left ? mid.x - half - gap : mid.x + half + gap, ly: p.y, show: p.z < 1 };
           }).filter(Boolean);
           for (const sd of ['left', 'right']) {

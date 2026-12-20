@@ -47,14 +47,6 @@ export const LEVEL_COLORS = ['#3d6f99', '#4fb3ff', '#5cf0c8', '#a6ff5c', '#ffb05
 
 export const muscleBase = (name) => name.replace(/_(l|r)$/, '');
 
-// Looks of the hologram (Santé > the ⋯ of the hologram): colours of each kind of mesh, of the projector base and
-// whether the scan band runs. `organ: null` keeps each organ's own colour.
-export const LOOKS = {
-  couleurs: { name: 'Blanc et couleurs', skin: '#eef4ff', bone: '#ffffff', muscle: '#c3cfdd', organ: null, accent: '#ffffff', glow: [1, 1, 1], scan: false },
-  blanc: { name: 'Tout blanc', skin: '#f4f7ff', bone: '#ffffff', muscle: '#c9d3e0', organ: '#ffffff', accent: '#ffffff', glow: [1, 1, 1], scan: false },
-  // same colours as 'couleurs', drawn as a cloud of glowing points that grows out of the spine
-  points: { name: 'Nuage de points', skin: '#e8f0ff', bone: '#ffffff', muscle: '#b9c6d6', organ: null, accent: '#ffffff', glow: [1, 1, 1], scan: false, points: true, dots: 3.4 },
-  // 'couleurs' and 'points' together: the glowing surfaces, softer, under a fine dust of points
-  mixte: { name: 'Mixte', skin: '#e8f0ff', bone: '#ffffff', muscle: '#b9c6d6', organ: null, accent: '#ffffff', glow: [1, 1, 1], scan: false, points: true, surfaces: 0.55, dots: 2.2 },
-  cyan: { name: 'Cyan', skin: '#4fc3ff', bone: '#cfe8ff', muscle: '#3fa9e0', organ: null, accent: '#5ad2ff', glow: [0.6, 0.85, 1], scan: true },
-};
+// colours of the hologram: glowing white surfaces with coloured organs, under a fine dust of points
+// (surfaces: strength of the surfaces, dots: how many points)
+export const LOOK = { skin: '#e8f0ff', bone: '#ffffff', muscle: '#b9c6d6', accent: '#ffffff', glow: [1, 1, 1], surfaces: 0.55, dots: 2.2 };

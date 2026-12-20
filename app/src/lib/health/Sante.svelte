@@ -30,8 +30,6 @@
   let editing = $state(null);
   let selected = $state(null);
   let layer = $state('organes');
-  // look of the hologram, to compare (?look= or saved), then one will stay
-  const look = new URLSearchParams(location.search).get('look') ?? localStorage.getItem('health-look') ?? 'couleurs';
 
   async function load() {
     api.life.day().then((d) => (day = d)).catch(() => {});
@@ -92,8 +90,8 @@
   {#if tab === 'apercu'}
     <div class="overview">
       <section class="holo" style="--i:0" aria-label="Ton corps en hologramme">
-        <HoloBackdrop {look} />
-        <Body3D organs={organs} {muscles} {look} bind:selected bind:layer heartRate={W('rhr') ?? 62} />
+        <HoloBackdrop />
+        <Body3D organs={organs} {muscles} bind:selected bind:layer heartRate={W('rhr') ?? 62} />
         {#if selected}
           <OrganPanel id={selected} {sleep} {day} {muscles} {watch} onclose={() => (selected = null)} ongo={(t) => (t.startsWith('#') ? (location.hash = t) : select(t))} />
         {/if}
