@@ -72,7 +72,7 @@
   .sub { margin: 0.2rem 0 0; font-size: 0.78rem; color: var(--muted); }
   form { display: flex; flex-direction: column; gap: 0.9rem; }
   .days { display: flex; flex-direction: column; gap: 0.4rem; }
-  .day { display: grid; grid-template-columns: 8rem 6.5rem 1fr 5.5rem; gap: 0.5rem; align-items: center; padding: 0.45rem 0.6rem;
+  .day { display: grid; grid-template-columns: 8rem 7.5rem 1fr 5.5rem; gap: 0.5rem; align-items: center; padding: 0.45rem 0.6rem;
     border-radius: 14px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--c); }
   .day.off { border-left-color: var(--line); }
   .name { display: flex; align-items: center; gap: 0.45rem; font-size: 0.9rem; }

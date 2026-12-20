@@ -22,6 +22,7 @@
   const dayFr = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
   const WEEK = [['mon', 'Lun'], ['tue', 'Mar'], ['wed', 'Mer'], ['thu', 'Jeu'], ['fri', 'Ven'], ['sat', 'Sam'], ['sun', 'Dim']];
   const SHORT = { coherence: 'Cohérence', box: 'Carrée', '478': '4-7-8', scan: 'Body scan', free: 'Libre' };
+  const TINY = { coherence: 'Cohé.', box: 'Carrée', '478': '4-7-8', scan: 'Scan', free: 'Libre' };
   const practice = (kind) => PRACTICES.find((p) => p.kind === kind);
   const tip = $derived(data?.suggestion);
   const tipP = $derived(tip ? practice(tip.kind) : null);
@@ -34,7 +35,8 @@
   });
   function when(at) {
     const [h, m] = at.split(':').map(Number);
-    const now = new Date(), mins = h * 60 + m - (now.getHours() * 60 + now.getMinutes());
+    const [nh, nm] = (data?.now ?? new Date().toTimeString().slice(0, 5)).split(':').map(Number);
+    const mins = h * 60 + m - (nh * 60 + nm);
     if (mins > 60) return `dans ${Math.floor(mins / 60)} h${mins % 60 ? ` ${String(mins % 60).padStart(2, '0')}` : ''}`;
     if (mins > 0) return `dans ${mins} min`;
     if (mins > -90) return 'maintenant';
@@ -51,7 +53,7 @@
       <div class="tip">
         <div class="orb" class:done={tip.done} aria-hidden="true"><span></span><span></span></div>
         <div class="txt">
-          <span class="eyebrow">Séance du jour · {tip.at}{#if !tip.done} · {when(tip.at)}{/if}</span>
+          <span class="eyebrow">Séance du jour · {tip.at}{#if !tip.done}{` · ${when(tip.at)}`}{/if}</span>
           <h3>{tip.label} <small>{tip.minutes} min</small></h3>
           <p>{tip.done ? 'Fait aujourd\'hui, l\'habitude « Méditer » est cochée. Une autre séance reste possible.' : tip.reason}</p>
         </div>
@@ -69,7 +71,7 @@
             <li class:today={iso === data.today} class:past={iso < data.today} class:ok={data.week_done.includes(iso)} style="--c:{p ? practice(p.kind)?.color : 'var(--line)'}">
               <span class="wd">{name}</span>
               <span class="dot" aria-hidden="true">{#if data.week_done.includes(iso)}✓{/if}</span>
-              {#if p}<span class="k">{SHORT[p.kind]}</span><span class="t">{p.at} · {p.minutes}′</span>{:else}<span class="k off">Libre</span>{/if}
+              {#if p}<span class="k"><span class="long">{SHORT[p.kind]}</span><span class="short">{TINY[p.kind]}</span></span><span class="t">{p.at}<span class="long"> · {p.minutes}′</span></span>{:else}<span class="k off">Libre</span>{/if}
             </li>
           {/each}
         </ol>
@@ -148,7 +150,7 @@
   .muted { margin: 0; color: var(--muted); font-size: 0.76rem; }
   .today { display: grid; grid-template-columns: 1.15fr 1fr; gap: 0.7rem; }
   .tip, .prog { border-radius: 22px; border: 1px solid var(--line); padding: 1.1rem 1.2rem; min-width: 0; animation: enter 0.7s var(--ease-out, ease-out) both; }
-  .tip { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; gap: 0.8rem 1.1rem; align-items: center;
+  .tip { position: relative; overflow: hidden; display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; gap: 0.8rem 1.1rem; align-items: center;
     background: radial-gradient(ellipse 80% 140% at 0% 50%, color-mix(in srgb, var(--c) 20%, transparent), transparent 70%), var(--surface-strong); }
   .orb { position: relative; width: 4.6rem; aspect-ratio: 1; display: grid; place-items: center; grid-row: 1 / 3; }
   .orb span { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--c); opacity: 0; animation: ripple 6s ease-out infinite; }
@@ -179,6 +181,7 @@
   .week li.past:not(.ok) .dot { opacity: 0.45; }
   .week .k { font-size: 0.7rem; line-height: 1.15; overflow-wrap: anywhere; }
   .week .k.off { color: var(--muted); }
+  .week .short { display: none; }
   .week .t { font-size: 0.64rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
   .stats { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 0.7rem; }
@@ -234,7 +237,8 @@
     .tip { grid-template-columns: auto 1fr; }
     .go { grid-column: 1 / -1; justify-self: stretch; justify-content: center; }
     .orb { grid-row: 1; }
-    .week .t { white-space: normal; }
+    .week .long { display: none; }
+    .week .short { display: inline; }
     .recent li { grid-template-columns: 1fr auto; }
     .recent .d { grid-column: 1 / -1; }
     .recent .note { grid-column: 1 / -1; }

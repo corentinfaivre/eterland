@@ -135,7 +135,7 @@ def health_router(service: LifeService, user, gym=None) -> APIRouter:
             gym_at = next((d["planned"]["time"] for d in week["days"] if d["date"] == day.isoformat() and d["planned"]), None)
         except Exception:  # noqa: BLE001 - the suggestion works without the gym time
             gym_at = None
-        return meditation.overview(service.db, day, sleep_data, form, gym_at)
+        return {**meditation.overview(service.db, day, sleep_data, form, gym_at), "now": f"{service.now():%H:%M}"}
 
     @router.get("/meditation")
     @locked
