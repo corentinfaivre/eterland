@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -30,6 +31,15 @@ class Checkin:
     weekday: int | None      # 6 = Sunday, None = every day
     prompt: str
     title: str
+    strong: bool = True      # the reviews run on the stronger model (REVIEW_MODEL), the rest stays on Haiku
+
+
+def review_model() -> tuple[str, str] | None:
+    """(provider, model) of the reviews. REVIEW_MODEL=off keeps Hermes' default model."""
+    model = os.environ.get("REVIEW_MODEL", "claude-sonnet-5-5").strip()
+    if not model or model == "off":
+        return None
+    return os.environ.get("REVIEW_PROVIDER", "anthropic").strip() or "anthropic", model
 
 
 CHECKINS = (
@@ -83,7 +93,8 @@ class Checkins:
         run_id = self.journal.start("coach", "planifié", checkin.title, sid) if self.journal else None
         tools = 0
         try:
-            async for event in self.coach.stream(checkin.prompt, sid):
+            async for event in self.coach.stream(checkin.prompt, sid,
+                                                 model=review_model() if checkin.strong else None):
                 if event["type"] == "delta":
                     parts.append(event["text"])
                 elif event["type"] == "tool":

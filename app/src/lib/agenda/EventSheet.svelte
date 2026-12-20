@@ -40,12 +40,13 @@
         repeat: item.repeat ?? 'never', alert_min: item.alert_min ?? null };
     } else if (item) {
       f = { title: item.title, notes: item.notes ?? '', has_date: !!item.due_date, due_date: item.due_date ?? day ?? today,
-        has_time: !!item.due_time, due_time: item.due_time ?? '09:00', urgent: item.urgent, repeat: item.repeat ?? 'never', list_id: item.list_id };
+        has_time: !!item.due_time, due_time: item.due_time ?? '09:00', priority: item.priority ?? (item.urgent ? 'high' : 'normal'),
+        notify: item.notify ?? true, repeat: item.repeat ?? 'never', list_id: item.list_id };
     } else {
       const start = time ?? nextHour();
       f = { title: '', day: day ?? today, start, end: plusHour(start), end_day: day ?? today, all_day: false,
         calendar_id: editable[0]?.id ?? null, location: '', notes: '', url: '', repeat: 'never', alert_min: null,
-        has_date: !!day, due_date: day ?? today, has_time: false, due_time: time ?? '09:00', urgent: false, list_id: lists.find((l) => l.inbox)?.id ?? null };
+        has_date: !!day, due_date: day ?? today, has_time: false, due_time: time ?? '09:00', priority: 'normal', notify: true, list_id: lists.find((l) => l.inbox)?.id ?? null };
     }
   }
   // moving the start moves the end with it (same length), like on the iPhone
@@ -78,7 +79,7 @@
       return run(item ? api.agenda.editEvent(item.event_id, body) : api.agenda.addEvent(body));
     }
     const body = { title: f.title, notes: f.notes, due_date: f.has_date ? f.due_date : null, due_time: f.has_date && f.has_time ? f.due_time : null,
-      urgent: f.urgent, repeat: f.repeat, list_id: f.list_id };
+      priority: f.priority, notify: f.notify, repeat: f.repeat, list_id: f.list_id };
     return run(item ? api.agenda.editTask(item.id, body) : api.agenda.addTask(body));
   }
   function remove(only = null) {
@@ -174,12 +175,22 @@
           </label>
           {#if f.has_time}<div class="line"><span></span><input type="time" class="pill" bind:value={f.due_time} aria-label="Heure" /></div>{/if}
         {/if}
-        <label class="line">
-          <span>Urgent</span>
-          <input type="checkbox" class="toggle" bind:checked={f.urgent} />
-        </label>
+        {#if f.has_time}
+          <label class="line">
+            <span>Me notifier à l'heure</span>
+            <input type="checkbox" class="toggle" bind:checked={f.notify} />
+          </label>
+        {/if}
+        <div class="line">
+          <span>Priorité</span>
+          <span class="prio" role="radiogroup" aria-label="Priorité">
+            {#each [['high', 'Haute'], ['normal', 'Normale'], ['low', 'Basse']] as [k, l] (k)}
+              <button type="button" role="radio" aria-checked={f.priority === k} class:on={f.priority === k} onclick={() => (f.priority = k)}>{l}</button>
+            {/each}
+          </span>
+        </div>
       </div>
-      <p class="hint">Avec une heure, tu reçois une notification sur le téléphone.</p>
+      <p class="hint">Avec une heure, tu peux recevoir une notification sur le téléphone. Les priorités hautes sont suivies de près à la revue du dimanche.</p>
       <div class="group">
         <label class="line">
           <span>Répéter</span>
@@ -261,4 +272,7 @@
   .danger { background: #d6455d; color: #fff; }
   .danger-text { color: #d6455d; margin-right: auto; }
   button:disabled { opacity: 0.6; }
+  .prio { display: inline-flex; gap: 0.25rem; }
+  .prio button { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 0.3rem 0.7rem; font: inherit; font-size: 0.8rem; color: var(--muted); }
+  .prio button.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 </style>

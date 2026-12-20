@@ -68,7 +68,7 @@
   }
 
   // ------------------------------------------------------------------ to-dos
-  const FILTERS = [['today', "Aujourd'hui"], ['planned', 'Planifiés'], ['urgent', 'Urgents'], ['all', 'Tous'], ['done', 'Faits']];
+  const FILTERS = [['today', "Aujourd'hui"], ['planned', 'Planifiés'], ['urgent', 'Prioritaires'], ['all', 'Tous'], ['done', 'Faits']];
   function match(t, f) {
     if (f === 'done') return t.done;
     if (t.done) return false;

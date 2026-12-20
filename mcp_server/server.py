@@ -6,6 +6,7 @@ Reads .env itself, so no secret is written in Hermes' config.
 from __future__ import annotations
 
 import functools
+import json
 import os
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -244,9 +245,35 @@ def send_week_card(end_day: str | None = None) -> dict:
 
 
 @server.tool()
+def save_review_note(text: str, week_of: str | None = None) -> dict:
+    """Garde la trace écrite de la revue du dimanche (Markdown, 15 lignes max) : ce qui a tenu, ce qui
+    n'a pas tenu et pourquoi (ses mots), les décisions (priorités changées, planning, ajustements), le
+    point à surveiller. week_of = lundi de la semaine passée en revue (défaut : cette semaine)."""
+    day = parse_log_day(week_of) if week_of else review.current_day(now())
+    monday = day - timedelta(days=day.weekday())
+    review.save_review_note(DB, monday, text, now())
+    return {"ok": True, "week_of": monday.isoformat()}
+
+
+@server.tool()
+def get_start_loads() -> dict:
+    """Charges de départ : la dernière séance de chaque exercice avant la remise à zéro du suivi (lundi
+    21 décembre 2026). Sers-t'en comme point de départ quand un exercice n'a pas encore de séance depuis."""
+    raw = DB.get_state("start_loads")
+    return {"tracking_start": DB.get_state("tracking_start"), "exercises": json.loads(raw) if raw else {}}
+
+
+@server.tool()
+def get_review_notes(limit: int = 4) -> dict:
+    """Les dernières traces de revue du dimanche (pour comparer : « la semaine dernière tu disais… »)."""
+    return {"notes": review.review_notes(DB, limit)}
+
+
+@server.tool()
 def set_fixed_meal(day: str, slot: str, eaten: bool) -> dict:
-    """Repas fixe (breakfast, snack, home_snack) : eaten=false s'il ne l'a pas pris (retiré des totaux),
-    eaten=true pour annuler. S'il l'a pris autrement (« goûter : skyr + miel »), utilise plutôt log_meal
+    """Repas fixe (breakfast, snack, home_snack) : eaten=true s'il l'a pris comme d'habitude (compté à sa
+    valeur habituelle), eaten=false s'il ne l'a pas pris. Par défaut un repas fixe n'est PAS compté tant
+    qu'il n'est pas coché (état « open » : à lui demander au bilan). S'il l'a pris autrement (« goûter : skyr + miel »), utilise plutôt log_meal
     dans ce slot : l'entrée remplace la version standard."""
     if slot not in review.FIXED_SLOTS:
         return {"error": f"slot fixe : {', '.join(review.FIXED_SLOTS)}"}
@@ -895,9 +922,11 @@ def todo_list() -> dict:
 @server.tool()
 @_guard
 def todo_add(title: str, due_date: str | None = None, due_time: str | None = None, list_name: str | None = None,
-             urgent: bool = False, repeat: str = "never", notes: str = "") -> dict:
-    """Ajoute un to-do / rappel. due_time HH:MM = notification à l'heure. list_name : une liste existante
-    (todo_list), sinon la boîte de réception."""
+             urgent: bool = False, repeat: str = "never", notes: str = "", priority: str | None = None,
+             notify: bool = True) -> dict:
+    """Ajoute un to-do / rappel. due_time HH:MM = notification à l'heure (sauf notify=false). priority :
+    high, normal (défaut) ou low (urgent=true = high). list_name : une liste existante (todo_list), sinon la
+    boîte de réception."""
     _agenda_ready()
     list_id = None
     if list_name:
@@ -906,7 +935,8 @@ def todo_add(title: str, due_date: str | None = None, due_time: str | None = Non
             return {"error": f"liste inconnue : {list_name}", "lists": [l["name"] for l in agenda.lists(DB)]}
         list_id = match["id"]
     return {"ok": True, **agenda.add_task(DB, now(), title=title, notes=notes, list_id=list_id, due_date=due_date,
-                                          due_time=due_time, urgent=urgent, repeat=repeat, actor="coach")}
+                                          due_time=due_time, urgent=urgent, repeat=repeat, actor="coach",
+                                          priority=priority, notify=notify)}
 
 
 @server.tool()
@@ -926,13 +956,44 @@ def todo_delete(task_id: int) -> dict:
 
 @server.tool()
 @_guard
-def habit_add(label: str, weekdays: list[str] | None = None, per_week: int | None = None, detail: str = "") -> dict:
+def habit_add(label: str, weekdays: list[str] | None = None, per_week: int | None = None, detail: str = "",
+              priority: str | None = None, notify_at: str | None = None) -> dict:
     """Crée une habitude suivie (page To-do & Habits, bilan de 21:30). weekdays parmi mon..sun (défaut : tous),
-    per_week = objectif hebdo. Pour la cocher : log_habit avec l'id renvoyé."""
+    per_week = objectif hebdo, priority high/normal/low, notify_at HH:MM = notification ces jours-là si pas
+    encore faite. Pour la cocher : log_habit avec l'id renvoyé."""
     result = agenda.add_habit(DB, _yaml_docs(), PROGRAM, now(), label=label, detail=detail, weekdays=weekdays,
-                              per_week=per_week)
+                              per_week=per_week, priority=priority, notify_at=notify_at)
     reload_if_changed()
     return {"ok": True, **result}
+
+
+@server.tool()
+@_guard
+def habit_update(habit_id: str, priority: str | None = None, notify_at: str | None = None,
+                 weekdays: list[str] | None = None, per_week: int | None = None, detail: str | None = None) -> dict:
+    """Change une habitude : priority high/normal/low (ex. à la revue du dimanche, après accord), notify_at
+    HH:MM ou "" pour couper la notification, jours, objectif hebdo, détail. habit_id = id de todo_list/habits."""
+    fields = {k: v for k, v in {"priority": priority, "weekdays": weekdays, "per_week": per_week,
+                                "detail": detail}.items() if v is not None}
+    if notify_at is not None:
+        fields["notify_at"] = notify_at
+    agenda.update_habit(DB, _yaml_docs(), PROGRAM, now(), habit_id, **fields)
+    reload_if_changed()
+    return {"ok": True}
+
+
+@server.tool()
+@_guard
+def todo_update(task_id: int, priority: str | None = None, notify: bool | None = None, due_date: str | None = None,
+                due_time: str | None = None, title: str | None = None) -> dict:
+    """Change un to-do : priority high/normal/low, notify (notification à l'heure ou non), échéance, titre."""
+    fields = {k: v for k, v in {"priority": priority, "notify": notify, "title": title}.items() if v is not None}
+    if due_date is not None:
+        fields["due_date"] = due_date or None
+    if due_time is not None:
+        fields["due_time"] = due_time or None
+    agenda.update_task(DB, now(), task_id, **fields)
+    return {"ok": True}
 
 
 @server.tool()

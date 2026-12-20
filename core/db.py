@@ -299,7 +299,8 @@ class Database:
         for name, kind in (("list_id", "INTEGER"), ("notes", "TEXT NOT NULL DEFAULT ''"), ("due_date", "TEXT"),
                            ("due_time", "TEXT"), ("urgent", "INTEGER NOT NULL DEFAULT 0"),
                            ("repeat", "TEXT NOT NULL DEFAULT 'never'"), ("notified_at", "TEXT"),
-                           ("position", "INTEGER NOT NULL DEFAULT 0")):
+                           ("position", "INTEGER NOT NULL DEFAULT 0"),
+                           ("priority", "TEXT NOT NULL DEFAULT 'normal'"), ("notify", "INTEGER NOT NULL DEFAULT 1")):
             if name not in columns:
                 self.conn.execute(f"ALTER TABLE life_reminders ADD COLUMN {name} {kind}")
         # Réglages page: which account a calendar comes from, its id there, and how it syncs

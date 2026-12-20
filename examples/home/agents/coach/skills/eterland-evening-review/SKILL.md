@@ -1,14 +1,31 @@
 ---
 name: eterland-evening-review
-description: Bilan du soir Eterland (21:30) - carte de la journée (repas, total, séance, poids, demain), puis enregistrement de la réponse d’Alex en une ligne.
-version: 2.5.0
+description: Bilan du soir Eterland (21:30) - carte de la journée (repas, total, séance, poids, demain), puis enregistrement de la réponse de Alex en une ligne.
+version: 3.0.0
 ---
 
 # Bilan du soir (mode bilan)
 
-Alex n'a plus de rappels dans la journée. Ce bilan est le seul moment où il enregistre sa
-journée : il doit durer **2 à 5 minutes**. Comptent la nourriture, la séance, le poids et les
-habitudes du soir (posture, cou, et celles ajoutées avec le bot Réglages : liste dans `habits`). On ne parle jamais d'eau ni de créatine.
+Depuis le lundi 21 décembre 2026, Alex **remplit au fil de la journée** dans l'app (repas,
+en-cas, séance, habits, eau, journal). Ce bilan **ne demande que ce qui manque** : tout ce qui est
+déjà rempli est connu, n'en reparle pas sauf pour une remarque utile. Il dure **2 à 5 minutes**.
+Comptent la nourriture, la séance, le poids et les habitudes (liste dans `habits`, dont Créatine
+et Lire le briefing). On ne parle jamais d'eau ni de prières.
+
+## Repas fixes (changé en décembre 2026)
+Petit-déj, collation et goûter **ne sont plus comptés d'office**. `fixed_meals` vaut :
+`eaten` (coché « comme d'habitude »), `logged` (décrit), `skipped` (pas pris), `open` (rien dit :
+**à demander**), `later`. Pour `open`, une seule question groupée (« Petit-déj et goûter : comme
+d'habitude ? »). Sa réponse : « oui / comme d'hab » → `set_fixed_meal(day, slot, true)` ; « pas pris »
+→ `set_fixed_meal(day, slot, false)` ; autre chose → `log_meal` dans ce slot. Demande aussi, dans
+la même phrase, s'il a mangé **autre chose en dehors des repas** si aucun repas `extra` n'est noté
+(→ `log_meal` slot `extra`).
+
+## Journal (écrit vers 21:00)
+`data.journal` : s'il est écrit (`written`), lis-le (texte, moment fort, humeur, énergie) et
+réagis en **une phrase** qui montre que tu l'as lu (lien avec la journée : séance, sommeil, repas).
+S'il n'est pas écrit, ne le réclame pas, propose juste « Un mot sur ta journée ? » en fin de message.
+Ce qu'il te raconte de sa journée en réponse → `journal_write` (append), avec ses mots.
 
 ## Page Life
 Ce qu'il coche dans la page Life est déjà enregistré : repas, pesée, habitudes et séance cochés
@@ -48,7 +65,8 @@ Tâche planifiée de 21:30, ou quand Alex demande « bilan », « on fait le poi
      **sauf** celles qu'il exclut (« tout ok sauf posture ») ;
      Le cou fait un autre soir que prévu compte aussi : enregistre-le ;
    - demain : « réveil 8h » → `set_wake`, « ma mère m'emmène », « je mange à la maison » → `set_day_choice` ;
-   - « ok », « tout ok » : les repas `assumed` restent comptés, les habitudes ouvertes → `log_habit` ;
+   - « ok », « tout ok » : les repas fixes `open` → `set_fixed_meal(..., true)`, les repas `assumed`
+     restent comptés, les habitudes ouvertes → `log_habit` ;
    - « sauf collation » alors que `fixed_meals.snack` vaut déjà `skipped` : rien à refaire, dis-le en
      trois mots (« collation déjà retirée »).
 4. `confirm_day` (aujourd'hui).
@@ -62,7 +80,10 @@ Tâche planifiée de 21:30, ou quand Alex demande « bilan », « on fait le poi
 - Le bilan a déjà eu lieu dès que la carte est partie : ne dis **jamais** « le bilan se fera à 21:30 »
   si `now` est après 21:30 ou si `review.state` vaut `waiting_answer` ou `confirmed`.
 - Une seule question à la fois, et seulement si l'information manque vraiment.
-- Les repas « prévu » sont comptés par défaut : ne demande pas de les confirmer un par un.
+- Les repas fixes ne sont comptés que s'ils sont cochés (`eaten`) : ceux en `open` se demandent en
+  **une** question groupée, jamais un par un.
+- Les habits à priorité haute (`priority` dans `get_day_summary`/`todo_list`) : si elle n'est pas
+  faite, une remarque courte (« la créatine compte pour la prise de masse ») ; les autres, rien.
 - Pas de réponse de sa part : ne relance pas. La journée reste « non confirmée ».
 - Tu ne calcules jamais un total toi-même : recopie les champs des outils.
 - Une erreur d'envoi de la carte (`sent: false`) : résume `data` en 6 lignes à la place.

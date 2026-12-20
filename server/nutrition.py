@@ -131,10 +131,10 @@ def day_view(service: LifeService, day: date) -> dict:
         state = fixed.get(slot)
         slots.append({"slot": slot, "label": meal.label, "target_kcal": meal.kcal, "fixed": slot in FIXED_SLOTS,
                       "standard": meal.content if slot in FIXED_SLOTS else None, "fixed_state": state,
-                      "assumed": {"kcal": meal.kcal, "protein": meal.protein_g} if state == "assumed" else None,
+                      "assumed": {"kcal": meal.kcal, "protein": meal.protein_g} if state in ("assumed", "eaten") else None,
                       "meals": mine})
     extra = [nutrition.meal_view(db, r) for r in rows if r["slot"] not in program.meals]
-    slots.append({"slot": "extra", "label": "En plus", "target_kcal": 0, "fixed": False, "standard": None,
+    slots.append({"slot": "extra", "label": "En-cas et en plus", "target_kcal": 0, "fixed": False, "standard": None,
                   "fixed_state": None, "assumed": None, "meals": extra})
     eaten = sum(totals["kcal"]) / 2
     target = totals["kcal_target"]
