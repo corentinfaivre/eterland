@@ -1,14 +1,17 @@
 <script>
-  // Onglet Méditation: the streak and the minutes, the practices (guided breathing, body scan, free timer) each with
+  // Onglet Méditation: today's suggested session (from the weekly program, adjusted to the night and the form),
+  // the program of the week, the streak and the minutes, the practices (guided breathing, body scan, free timer) each with
   // its durations, the last 8 weeks and the last sessions with the mood before → after.
   import { onMount } from 'svelte';
   import { api } from '../api.js';
   import { PRACTICES } from './practices.js';
   import MeditationSession from './MeditationSession.svelte';
+  import PlanSheet from './PlanSheet.svelte';
 
   let data = $state(null);
   let error = $state('');
   let running = $state(null);   // { practice, minutes }
+  let planOpen = $state(false);
   let chosen = $state(Object.fromEntries(PRACTICES.map((p) => [p.kind, p.default])));
 
   onMount(async () => {
@@ -17,12 +20,63 @@
 
   const MOOD = { 1: 'tendu', 2: 'agité', 3: 'neutre', 4: 'calme', 5: 'serein' };
   const dayFr = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+  const WEEK = [['mon', 'Lun'], ['tue', 'Mar'], ['wed', 'Mer'], ['thu', 'Jeu'], ['fri', 'Ven'], ['sat', 'Sam'], ['sun', 'Dim']];
+  const SHORT = { coherence: 'Cohérence', box: 'Carrée', '478': '4-7-8', scan: 'Body scan', free: 'Libre' };
+  const practice = (kind) => PRACTICES.find((p) => p.kind === kind);
+  const tip = $derived(data?.suggestion);
+  const tipP = $derived(tip ? practice(tip.kind) : null);
+  // the dates of this week, Monday first, to tick the days already done
+  const weekDates = $derived.by(() => {
+    if (!data) return [];
+    const t = new Date(`${data.today}T12:00`);
+    const monday = new Date(t); monday.setDate(t.getDate() - ((t.getDay() + 6) % 7));
+    return WEEK.map((_, i) => { const d = new Date(monday); d.setDate(monday.getDate() + i); return d.toLocaleDateString('sv-SE'); });
+  });
+  function when(at) {
+    const [h, m] = at.split(':').map(Number);
+    const now = new Date(), mins = h * 60 + m - (now.getHours() * 60 + now.getMinutes());
+    if (mins > 60) return `dans ${Math.floor(mins / 60)} h${mins % 60 ? ` ${String(mins % 60).padStart(2, '0')}` : ''}`;
+    if (mins > 0) return `dans ${mins} min`;
+    if (mins > -90) return 'maintenant';
+    return 'quand tu veux';
+  }
   const maxW = $derived(Math.max(10, ...(data?.weeks.map((w) => w.minutes) ?? [0])));
 </script>
 
 {#if error}<p class="err">{error}</p>{/if}
 
 <div class="medit">
+  {#if tip && tipP}
+    <section class="today" style="--c:{tipP.color}">
+      <div class="tip">
+        <div class="orb" class:done={tip.done} aria-hidden="true"><span></span><span></span></div>
+        <div class="txt">
+          <span class="eyebrow">Séance du jour · {tip.at}{#if !tip.done} · {when(tip.at)}{/if}</span>
+          <h3>{tip.label} <small>{tip.minutes} min</small></h3>
+          <p>{tip.done ? 'Fait aujourd\'hui, l\'habitude « Méditer » est cochée. Une autre séance reste possible.' : tip.reason}</p>
+        </div>
+        <button class="go" onclick={() => (running = { practice: tipP, minutes: tip.minutes })} aria-label="Commencer : {tip.label}, {tip.minutes} minutes">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg>
+          <span>{tip.done ? 'Refaire' : 'Commencer'}</span>
+        </button>
+      </div>
+      <div class="prog">
+        <div class="head"><h3>Programme</h3><button class="link" onclick={() => (planOpen = true)}>Modifier</button></div>
+        <ol class="week">
+          {#each WEEK as [k, name], i (k)}
+            {@const p = data.plan[k]}
+            {@const iso = weekDates[i]}
+            <li class:today={iso === data.today} class:past={iso < data.today} class:ok={data.week_done.includes(iso)} style="--c:{p ? practice(p.kind)?.color : 'var(--line)'}">
+              <span class="wd">{name}</span>
+              <span class="dot" aria-hidden="true">{#if data.week_done.includes(iso)}✓{/if}</span>
+              {#if p}<span class="k">{SHORT[p.kind]}</span><span class="t">{p.at} · {p.minutes}′</span>{:else}<span class="k off">Libre</span>{/if}
+            </li>
+          {/each}
+        </ol>
+      </div>
+    </section>
+  {/if}
+
   <section class="stats">
     <div class="stat hero" style="--i:0">
       <span>Série</span>
@@ -82,6 +136,8 @@
   </section>
 </div>
 
+<PlanSheet bind:open={planOpen} plan={data?.plan} onsaved={(r) => (data = r)} />
+
 {#if running}
   <MeditationSession practice={running.practice} minutes={running.minutes} onclose={() => (running = null)} onsaved={(r) => (data = r)} />
 {/if}
@@ -90,6 +146,41 @@
   .medit { display: flex; flex-direction: column; gap: 0.8rem; }
   .err { color: var(--bad, #c0392b); }
   .muted { margin: 0; color: var(--muted); font-size: 0.76rem; }
+  .today { display: grid; grid-template-columns: 1.15fr 1fr; gap: 0.7rem; }
+  .tip, .prog { border-radius: 22px; border: 1px solid var(--line); padding: 1.1rem 1.2rem; min-width: 0; animation: enter 0.7s var(--ease-out, ease-out) both; }
+  .tip { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; gap: 0.8rem 1.1rem; align-items: center;
+    background: radial-gradient(ellipse 80% 140% at 0% 50%, color-mix(in srgb, var(--c) 20%, transparent), transparent 70%), var(--surface-strong); }
+  .orb { position: relative; width: 4.6rem; aspect-ratio: 1; display: grid; place-items: center; grid-row: 1 / 3; }
+  .orb span { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--c); opacity: 0; animation: ripple 6s ease-out infinite; }
+  .orb span + span { animation-delay: 3s; }
+  .orb::after { content: ''; width: 2.4rem; aspect-ratio: 1; border-radius: 50%; background: var(--c); box-shadow: 0 0 26px var(--c); animation: breathe 10s ease-in-out infinite; }
+  .orb.done::after { opacity: 0.45; }
+  .txt { min-width: 0; }
+  .eyebrow { font-size: 0.74rem; color: color-mix(in srgb, var(--c) 65%, var(--text)); letter-spacing: 0.02em; }
+  .tip h3 { margin: 0.15rem 0 0.3rem; font: 400 1.6rem/1.1 var(--font-display); }
+  .tip h3 small { font: 400 0.9rem var(--font-ui); color: var(--muted); }
+  .tip p { margin: 0; font-size: 0.84rem; line-height: 1.45; color: var(--muted); }
+  .go { grid-column: 2; justify-self: start; display: inline-flex; align-items: center; gap: 0.45rem; border: none; border-radius: 999px;
+    padding: 0.6rem 1.1rem 0.6rem 0.85rem; background: var(--c); color: #06101f; font: 500 0.9rem var(--font-ui);
+    box-shadow: 0 4px 18px color-mix(in srgb, var(--c) 45%, transparent); transition: transform 0.25s var(--spring); }
+  .go:hover { transform: scale(1.04); }
+  .go:active { transform: scale(0.95); }
+  .go svg { width: 1rem; height: 1rem; fill: currentColor; }
+  .prog { background: var(--surface-strong); animation-delay: 60ms; }
+  .prog .head { margin-bottom: 0.7rem; }
+  .prog h3 { margin: 0; font: 500 1rem var(--font-ui); }
+  .link { border: none; background: none; padding: 0.2rem 0; color: var(--text); font: 500 0.82rem var(--font-ui); text-decoration: underline; text-underline-offset: 3px; }
+  .week { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.3rem; }
+  .week li { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; padding: 0.5rem 0.15rem; border-radius: 14px; text-align: center; min-width: 0; }
+  .week li.today { background: color-mix(in srgb, var(--c) 14%, var(--surface)); outline: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
+  .week .wd { font-size: 0.72rem; color: var(--muted); }
+  .week .dot { width: 1.5rem; height: 1.5rem; border-radius: 50%; border: 1.5px solid var(--c); display: grid; place-items: center; font-size: 0.75rem; color: #06101f; }
+  .week li.ok .dot { background: var(--c); }
+  .week li.past:not(.ok) .dot { opacity: 0.45; }
+  .week .k { font-size: 0.7rem; line-height: 1.15; overflow-wrap: anywhere; }
+  .week .k.off { color: var(--muted); }
+  .week .t { font-size: 0.64rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
   .stats { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 0.7rem; }
   .stat, .card, .practice { background: var(--surface-strong); border: 1px solid var(--line); border-radius: 22px; padding: 1rem 1.1rem; min-width: 0;
     animation: enter 0.7s var(--ease-out, ease-out) both; animation-delay: calc(0.05s + var(--i) * 55ms); }
@@ -135,8 +226,15 @@
   .recent .mood { color: var(--muted); font-size: 0.8rem; }
   .recent .note { grid-column: 2 / -1; color: var(--muted); font-size: 0.78rem; }
 
+  @media (max-width: 900px) { .today { grid-template-columns: 1fr; } }
   @media (max-width: 720px) { .stats { grid-template-columns: 1fr 1fr; } .stat.hero { grid-column: 1 / -1; } }
   @media (max-width: 520px) {
+    .orb { width: 3.6rem; }
+    .orb::after { width: 1.9rem; }
+    .tip { grid-template-columns: auto 1fr; }
+    .go { grid-column: 1 / -1; justify-self: stretch; justify-content: center; }
+    .orb { grid-row: 1; }
+    .week .t { white-space: normal; }
     .recent li { grid-template-columns: 1fr auto; }
     .recent .d { grid-column: 1 / -1; }
     .recent .note { grid-column: 1 / -1; }
@@ -145,5 +243,5 @@
   @keyframes grow { from { transform: scaleY(0); } }
   @keyframes ripple { 0% { transform: scale(0.6); opacity: 0.8; } 100% { transform: scale(2.6); opacity: 0; } }
   @keyframes breathe { 0%, 100% { transform: scale(0.75); } 50% { transform: scale(1.2); } }
-  @media (prefers-reduced-motion: reduce) { .stat, .card, .practice, .bar span, .viz span, .viz::after { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .stat, .card, .practice, .bar span, .viz span, .viz::after, .tip, .prog, .orb span, .orb::after { animation: none; } }
 </style>

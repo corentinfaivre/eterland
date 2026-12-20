@@ -3,10 +3,12 @@ et le corps (score de forme du matin, muscles travaillés de la semaine pour l'h
 s'y ajouter."""
 from __future__ import annotations
 
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from core import body, bodylog, meditation, review, settings, sleep
+from core import body, bodylog, life, meditation, review, settings, sleep
 from core.review import current_day
 from server.life import LifeService, locked
 
@@ -30,6 +32,16 @@ class PhotoBody(BaseModel):
     date: str | None = Field(default=None, max_length=10)
     pose: str = Field(max_length=10)
     photo: str = Field(max_length=bodylog.MAX_PHOTO_BYTES * 4 // 3 + 100)
+
+
+class PlanDay(BaseModel):
+    at: str = Field(max_length=5)
+    kind: str = Field(max_length=20)
+    minutes: int = Field(ge=1, le=60)
+
+
+class PlanBody(BaseModel):
+    days: dict[str, PlanDay | None] | None = None   # None = back to the default program
 
 
 class MeditationBody(BaseModel):
@@ -107,10 +119,38 @@ def health_router(service: LifeService, user, gym=None) -> APIRouter:
         bodylog.delete_photo(service.db, photo_id)
         return corps()
 
+    def meditation_data():
+        """The meditation overview with today's context for the suggestion: the night, the morning form and
+        the gym session planned today."""
+        day = today()
+        sleep_data = overview()
+        form = None
+        if gym is not None:
+            gym.reload()
+            form = body.form_score(sleep_data, body.sets_by_day(service.db, gym.catalog, day - timedelta(days=2), day), day)
+        gym_at = None
+        try:
+            service.reload()
+            week = life.gym_week(service.db, service.config, service.program, day)
+            gym_at = next((d["planned"]["time"] for d in week["days"] if d["date"] == day.isoformat() and d["planned"]), None)
+        except Exception:  # noqa: BLE001 - the suggestion works without the gym time
+            gym_at = None
+        return meditation.overview(service.db, day, sleep_data, form, gym_at)
+
     @router.get("/meditation")
     @locked
     def meditation_page():
-        return meditation.overview(service.db, today())
+        return meditation_data()
+
+    @router.post("/meditation/plan")
+    @locked
+    def meditation_plan(body: PlanBody):
+        try:
+            meditation.set_plan(service.db, None if body.days is None else
+                                {k: (v.model_dump() if v else None) for k, v in body.days.items()})
+        except meditation.MeditationError as exc:
+            raise HTTPException(422, str(exc)) from None
+        return meditation_data()
 
     @router.post("/meditation")
     @locked
@@ -121,13 +161,13 @@ def health_router(service: LifeService, user, gym=None) -> APIRouter:
                             body.mood_after, body.note, habits=review.habits_config(service.program))
         except meditation.MeditationError as exc:
             raise HTTPException(422, str(exc)) from None
-        return meditation.overview(service.db, today())
+        return meditation_data()
 
     @router.delete("/meditation/{session_id}")
     @locked
     def meditation_delete(session_id: int):
         meditation.delete(service.db, session_id)
-        return meditation.overview(service.db, today())
+        return meditation_data()
 
     @router.post("/sleep")
     @locked

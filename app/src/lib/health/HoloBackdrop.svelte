@@ -1,13 +1,10 @@
 <script>
-  // Background behind the hologram. 'classique': the night-blue gradient with a faint grid. 'aurore': aurora light
-  // drifting slowly, a HUD dial turning behind the body and a perspective floor grid that scrolls, like a scan room.
+  // Background behind the hologram ("Aurore"): aurora light drifting slowly, a HUD dial turning behind the body and a perspective floor grid that scrolls, like a scan room.
   // CSS only (transforms and opacity), still under reduced motion.
-  let { variant = 'aurore' } = $props();
   const ticks = Array.from({ length: 72 }, (_, i) => i);
 </script>
 
-<div class="bd {variant}" aria-hidden="true">
-  {#if variant === 'aurore'}
+<div class="bd aurore" aria-hidden="true">
     <span class="blob a"></span><span class="blob b"></span><span class="blob c"></span>
     <svg class="dial" viewBox="0 0 400 400">
       <defs>
@@ -29,18 +26,10 @@
     </svg>
     <div class="floor"><span></span></div>
     <span class="dust"></span>
-  {/if}
 </div>
 
 <style>
   .bd { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-  .bd.classique { background:
-      radial-gradient(ellipse 60% 45% at 50% 88%, rgba(40, 150, 255, 0.22), transparent 70%),
-      radial-gradient(ellipse at 50% 40%, #0f2445 0%, #0a1830 45%, #050b18 100%); }
-  .bd.classique::before { content: ''; position: absolute; inset: 0; opacity: 0.5;
-    background-image: linear-gradient(rgba(90, 210, 255, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(90, 210, 255, 0.06) 1px, transparent 1px);
-    background-size: 36px 36px; mask-image: radial-gradient(ellipse at 50% 60%, #000 20%, transparent 75%); }
-
   .bd.aurore { background: radial-gradient(ellipse 120% 90% at 50% 0%, #121a46 0%, #0a0f2a 45%, #05060f 100%); }
   .bd.aurore::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse 75% 70% at 50% 48%, transparent 55%, rgba(2, 3, 10, 0.65)); }
   .blob { position: absolute; border-radius: 50%; filter: blur(60px); opacity: 0.55; will-change: transform; }

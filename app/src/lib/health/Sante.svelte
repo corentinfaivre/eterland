@@ -31,7 +31,6 @@
   let selected = $state(null);
   let layer = $state('organes');
   // background of the hologram, to compare (Réglages > Apparence once chosen)
-  const bg = new URLSearchParams(location.search).get('bg') ?? localStorage.getItem('health-bg') ?? 'classique';
 
   async function load() {
     api.life.day().then((d) => (day = d)).catch(() => {});
@@ -90,7 +89,7 @@
   {#if tab === 'apercu'}
     <div class="overview">
       <section class="holo" style="--i:0" aria-label="Ton corps en hologramme">
-        <HoloBackdrop variant={bg} />
+        <HoloBackdrop />
         <Body3D organs={organs} {muscles} bind:selected bind:layer />
         {#if selected}
           <OrganPanel id={selected} {sleep} {day} {muscles} onclose={() => (selected = null)} ongo={(t) => (t.startsWith('#') ? (location.hash = t) : select(t))} />

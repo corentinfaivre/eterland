@@ -21,7 +21,7 @@ from core.main import load_env
 from core import home
 from core.planner import build_day_plan, calendar_known, plan_day
 from core.program import load_program, topup
-from core import agenda, briefing, consistency, feats, settings as app_settings, sleep, nutrition, overrides, review, shopping, stats
+from core import agenda, briefing, consistency, feats, meditation, settings as app_settings, sleep, nutrition, overrides, review, shopping, stats
 from core.rich import send_rich_sync
 from core.views import review_view, week_review_view
 from core.wake import set_wake as apply_wake_change
@@ -282,6 +282,28 @@ def get_sleep(days: int = 14) -> dict:
     from core.review import current_day
     goal = float(app_settings.get(DB, "health.sleep_goal"))
     return sleep.overview(DB, current_day(datetime.now()), goal, max(1, min(days, 90)))
+
+
+@server.tool()
+def get_meditation() -> dict:
+    """Sa méditation : série de jours, minutes de la semaine, dernières séances (humeur avant → après),
+    son programme de la semaine (heure, pratique, minutes par jour) et la séance suggérée aujourd'hui
+    (adaptée à sa nuit). Pratiques : coherence, box (respiration carrée), 478, scan (body scan), free."""
+    from core.review import current_day
+    day = current_day(datetime.now())
+    goal = float(app_settings.get(DB, "health.sleep_goal"))
+    return meditation.overview(DB, day, sleep.overview(DB, day, goal, 30))
+
+
+@server.tool()
+def set_meditation_plan(days: dict) -> dict:
+    """Change son programme de méditation. days = {"mon": {"at": "07:15", "kind": "coherence", "minutes": 5},
+    "tue": null (jour libre), ...} : les jours absents deviennent libres, donne donc toute la semaine
+    (lis-la d'abord avec get_meditation). kind : coherence, box, 478, scan, free. Seulement à sa demande."""
+    try:
+        return {"plan": meditation.set_plan(DB, days)}
+    except (meditation.MeditationError, AttributeError, TypeError) as exc:
+        return {"error": str(exc)}
 
 
 @server.tool()

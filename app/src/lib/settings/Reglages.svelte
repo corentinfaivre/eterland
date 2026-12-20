@@ -404,7 +404,7 @@
                 </div>
               </div>
               <div class="group glass">
-                {#each ['notify.briefing', 'notify.habits', 'notify.gym', 'notify.journal'] as k (k)}
+                {#each ['notify.briefing', 'notify.habits', 'notify.gym', 'notify.meditation', 'notify.journal'] as k (k)}
                   <div class="row">
                     <div class="main"><strong>{data.options[k].label}</strong><small>{data.options[k].help}</small></div>
                     <Switch checked={opt(k)} label={data.options[k].label} onchange={(v) => setOption(k, v)} />

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 
-from . import review, settings
+from . import meditation, review, settings, sleep
 from .config import Config
 from .db import Database
 from .planner import build_day_plan
@@ -63,6 +63,12 @@ def day_alerts(db: Database, config: Config, program: Program, now: datetime) ->
                 out.append({"title": "Salle" + (f" · {name}" if name else ""),
                             "body": f"Séance à {start:%H:%M}. Sac, gourde, collation d'avant-séance.",
                             "url": "/#salle", "tag": f"gym-{day}"})
+    if settings.get(db, "notify.meditation"):
+        goal = float(settings.get(db, "health.sleep_goal") or 8)
+        tip = meditation.suggestion(db, day, sleep.overview(db, day, goal, 30))
+        if not tip["done"] and _due(db, f"notified:meditation:{day}", _at(day, tip["at"], now), now):
+            out.append({"title": f"🧘 {tip['label']} · {tip['minutes']} min", "body": tip["reason"],
+                        "url": "/#sante?t=meditation", "tag": f"meditation-{day}"})
     if settings.get(db, "notify.journal"):
         at = _at(day, settings.get(db, "notify.journal_at") or "21:00", now)
         if not _journal_written(db, day) and _due(db, f"notified:journal:{day}", at, now):

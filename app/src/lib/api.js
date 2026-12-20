@@ -122,6 +122,7 @@ export const api = {
     meditation: () => request('GET', '/api/health/meditation'),
     saveMeditation: (body) => request('POST', '/api/health/meditation', body),
     deleteMeditation: (id) => request('DELETE', `/api/health/meditation/${id}`),
+    saveMeditationPlan: (days) => request('POST', '/api/health/meditation/plan', { days }),
   },
   gym: {
     page: (month) => request('GET', `/api/gym${month ? `?month=${month}` : ''}`),

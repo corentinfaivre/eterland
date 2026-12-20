@@ -61,3 +61,65 @@ def test_health_tabs_api(tmp_path, monkeypatch):
     r = client.post("/api/health/meditation", json={"kind": "478", "seconds": 120, "mood_before": 3, "mood_after": 4})
     assert r.status_code == 200 and r.json()["count"] == 1
     assert client.post("/api/health/meditation", json={"kind": "478", "seconds": 5}).status_code == 422
+
+
+def _night(day, minutes, quality=None):
+    return {"last": {"date": day, "minutes": minutes, "quality": quality}, "goal_minutes": 480,
+            "month": {"avg_bed": "23:30"}}
+
+
+def test_meditation_plan_and_suggestion(tmp_path):
+    db = Database(tmp_path / "e.db")
+    monday = date(2026, 12, 21)
+    tip = meditation.suggestion(db, monday)
+    assert tip["kind"] == "coherence" and tip["at"] == "07:15" and tip["why"] == "plan" and not tip["done"]
+    # a short night: 4-7-8 before the usual bedtime
+    tip = meditation.suggestion(db, monday, _night("2026-12-21", 340))
+    assert tip["kind"] == "478" and tip["at"] == "23:15" and "5 h 40" in tip["reason"]
+    # a low morning form: body scan at the planned time
+    tip = meditation.suggestion(db, monday, _night("2026-12-21", 470), {"score": 42, "recent_sets": 0})
+    assert tip["kind"] == "scan" and tip["at"] == "07:15" and tip["minutes"] >= 8
+    tip = meditation.suggestion(db, monday, _night("2026-12-21", 470), {"score": 80, "recent_sets": 0}, gym_at="17:00")
+    assert tip["kind"] == "coherence" and "17:00" in tip["reason"]
+    # the program can be changed, a free day still gets a short session
+    meditation.set_plan(db, {**meditation.DEFAULT_PLAN, "mon": None, "tue": {"at": "21:05", "kind": "box", "minutes": 4}})
+    assert meditation.plan(db)["tue"] == {"at": "21:05", "kind": "box", "minutes": 4}
+    tip = meditation.suggestion(db, monday)
+    assert tip["why"] == "libre" and tip["planned"] is None
+    with pytest.raises(meditation.MeditationError):
+        meditation.set_plan(db, {"mon": {"at": "07:00", "kind": "yoga", "minutes": 5}})
+    meditation.set_plan(db, None)
+    assert meditation.plan(db) == meditation.DEFAULT_PLAN
+    # days without a session: back gently; a session today marks it done
+    meditation.save(db, "2026-12-16", "box", 240, NOW)
+    assert meditation.suggestion(db, monday)["minutes"] == 3
+    meditation.save(db, "2026-12-21", "coherence", 300, NOW)
+    data = meditation.overview(db, monday)
+    assert data["suggestion"]["done"] and data["week_done"] == ["2026-12-21"]
+
+
+def test_meditation_notification(tmp_path):
+    from core import notify
+    from core.config import load_config
+    from core.home import EXAMPLE_HOME
+    from core.program import load_program
+    from server.coach import PARIS
+    db = Database(tmp_path / "n.db")
+    cfg = EXAMPLE_HOME / "config"
+    config, program = load_config(cfg, db=db), load_program(cfg, db=db)
+    at = datetime(2026, 12, 21, 7, 20, tzinfo=PARIS)
+    mine = lambda: [a for a in notify.day_alerts(db, config, program, at) if a["tag"].startswith("meditation")]  # noqa: E731
+    first = mine()
+    assert len(first) == 1 and "Cohérence" in first[0]["title"] and first[0]["url"] == "/#sante?t=meditation"
+    assert not mine()      # once a day
+
+
+def test_meditation_api_plan(tmp_path, monkeypatch):
+    import tests.test_nutrition as tn
+    client, _ = tn.api.__wrapped__(tmp_path, monkeypatch)
+    data = client.get("/api/health/meditation").json()
+    assert data["suggestion"]["label"] and data["plan"]["mon"]["kind"] == "coherence"
+    r = client.post("/api/health/meditation/plan", json={"days": {**data["plan"], "sun": None}})
+    assert r.status_code == 200 and r.json()["plan"]["sun"] is None
+    assert client.post("/api/health/meditation/plan", json={"days": {"mon": {"at": "x", "kind": "box", "minutes": 3}}}).status_code == 422
+    assert client.post("/api/health/meditation/plan", json={"days": None}).json()["plan"]["sun"]["kind"] == "free"
