@@ -16,13 +16,14 @@ def _clamp(v: float, lo: float = 0.0, hi: float = 1.0) -> float:
     return max(lo, min(hi, v))
 
 
-def form_score(sleep: dict, sets_by_day: dict[str, float], today: date) -> dict:
+def form_score(sleep: dict, sets_by_day: dict[str, float], today: date, watch: dict | None = None) -> dict:
     """Score of the morning from the sleep overview (core.sleep.overview) and the hard sets of the last days.
 
     - duration: last night against the goal (full at the goal, 0 at 3 h under it);
     - regularity: how much the bedtime moves from night to night (full under 30 min, 0 past 2 h);
     - quality: the 1–5 grade of last night (neutral when not given);
-    - recovery: hard sets of yesterday and the day before (full under 10, 0 past 45).
+    - recovery: hard sets of yesterday and the day before (full under 10, 0 past 45); with a watch, averaged with
+      today's Body Battery peak and last night's HRV against its 2-week average (±20 % = 0 or full).
     Without a night noted today there is no score (None), only the parts that can be known."""
     last = sleep.get("last")
     fresh = bool(last and last["date"] == today.isoformat())
@@ -34,6 +35,13 @@ def form_score(sleep: dict, sets_by_day: dict[str, float], today: date) -> dict:
     parts["quality"] = ((last["quality"] - 1) / 4) if fresh and last.get("quality") else 0.6
     recent = sum(sets_by_day.get((today - timedelta(days=d)).isoformat(), 0) for d in (1, 2))
     parts["recovery"] = _clamp(1 - (recent - 10) / 35)
+    w = (watch or {}).get("today") or {}
+    signals = [parts["recovery"]]
+    if w.get("bb_high") is not None:
+        signals.append(_clamp(w["bb_high"] / 100))
+    if w.get("hrv") and (watch or {}).get("hrv_avg"):
+        signals.append(_clamp(0.5 + (w["hrv"] / watch["hrv_avg"] - 1) * 2.5))
+    parts["recovery"] = sum(signals) / len(signals)
     if parts["duration"] is None:
         return {"score": None, "label": "Note ta nuit", "parts": parts, "recent_sets": recent}
     score = round(sum(WEIGHTS[k] * v for k, v in parts.items()))
@@ -62,6 +70,6 @@ def muscles(db: Database, catalog: Catalog, today: date) -> list[dict]:
             for k, name in MUSCLES.items() if k not in ("cardio", "other")]
 
 
-def overview(db: Database, catalog: Catalog, sleep: dict, today: date) -> dict:
+def overview(db: Database, catalog: Catalog, sleep: dict, today: date, watch: dict | None = None) -> dict:
     recent = sets_by_day(db, catalog, today - timedelta(days=2), today)
-    return {"form": form_score(sleep, recent, today), "muscles": muscles(db, catalog, today)}
+    return {"form": form_score(sleep, recent, today, watch), "muscles": muscles(db, catalog, today)}

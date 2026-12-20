@@ -19,6 +19,7 @@
     { id: 'comptes', label: 'Comptes liés', hint: 'iCloud, Google, liens', icon: 'link' },
     { id: 'agendas', label: 'Agendas', hint: 'Synchro, sens, écriture', icon: 'calendar' },
     { id: 'mail', label: 'Mail et fichiers', hint: 'Pour Iris', icon: 'mail' },
+    { id: 'montres', label: 'Montres', hint: 'Garmin, bientôt Apple Santé', icon: 'watch' },
     { id: 'apparence', label: 'Apparence', hint: 'Thème, liquid glass', icon: 'sun' },
     { id: 'notifs', label: 'Notifications', hint: 'Téléphone, habits, salle, journal', icon: 'bell' },
     { id: 'objectifs', label: 'Objectifs', hint: 'Eau, repas', icon: 'target' },
@@ -40,6 +41,11 @@
   let google = $state({ open: false, client_id: '', client_secret: '' });
   let confirmWrite = $state(false);
   let water = $state(null);
+  let watch = $state(null);           // /api/watches
+  const g = $derived(watch?.garmin);
+  let garmin = $state({ email: '', password: '', code: '', ticket: '' });
+  const SOON = [['Apple Santé et Apple Watch', 'Par l\u2019app Health Auto Export ou un Raccourci iPhone'], ['Fitbit', 'Par la Google Health API'],
+    ['Oura, Polar, Withings, Whoop', 'Leurs API officielles']];
 
   async function guard(promise, what = '') {
     busy = what;
@@ -55,7 +61,26 @@
     setGlassLevel(d.options['appearance.glass_level'].value);
     setGlass(d.options['appearance.glass'].value);
   }
-  async function load() { take(await guard(api.settings.all())); }
+  async function load() { take(await guard(api.settings.all())); watch = await guard(api.watches.status()) ?? watch; }
+  async function garminLogin(e) {
+    e.preventDefault();
+    const r = garmin.ticket ? await guard(api.watches.garminCode(garmin.ticket, garmin.code), 'garmin')
+      : await guard(api.watches.garminLogin(garmin.email, garmin.password), 'garmin');
+    if (!r) return;
+    if (r.mfa) { garmin.ticket = r.ticket; garmin.password = ''; say('Garmin t’a envoyé un code : entre-le ici.'); return; }
+    watch = r.watches;
+    garmin = { email: '', password: '', code: '', ticket: '' };
+    say(watch.garmin.days ? `Garmin connectée : ${watch.garmin.days} jours récupérés.` : 'Garmin connectée. Les données arrivent à la prochaine synchro.');
+  }
+  async function garminSync() {
+    const r = await guard(api.watches.sync('garmin'), 'garmin-sync');
+    if (r) { watch = r.watches; say(`Synchronisé : ${r.days} jour${r.days > 1 ? 's' : ''}.`); }
+    else watch = (await guard(api.watches.status())) ?? watch;
+  }
+  async function garminUnlink() {
+    const r = await guard(api.watches.unlink('garmin'), 'garmin-sync');
+    if (r) { watch = r; say('Garmin déconnectée. Les jours déjà récupérés restent dans Santé.'); }
+  }
   function say(text) { toast = text; setTimeout(() => { if (toast === text) toast = ''; }, 4200); }
 
   onMount(() => {
@@ -354,6 +379,51 @@
               {/each}
               <p class="foot">Jamais d’envoi de mail sans ton accord. Tes mails ne passent jamais par un modèle gratuit qui apprend sur les données.</p>
 
+            {:else if section === 'montres'}
+              <h2>Montres</h2>
+              <p class="lead">Ta montre remplit Santé : nuits et phases de sommeil, pouls au repos, VFC, Body Battery, stress, pas et VO2max. Synchro toutes les heures ; une nuit notée à la main reste prioritaire.</p>
+              <div class="group glass">
+                <div class="row">
+                  <span class="mark garmin" aria-hidden="true"><Icon name="watch" size={18} /></span>
+                  <div class="main">
+                    <strong>Garmin</strong>
+                    <small>{#if g?.connected}{g.email}{#if g.last_sync}, synchro {when(g.last_sync)}{/if}{#if g.days}, {g.days} jours{/if}{:else}Pas connectée{/if}</small>
+                  </div>
+                  <span class="state" class:ok={g?.connected}><span class="statetxt">{g?.connected ? 'Connectée' : 'Pas connectée'}</span></span>
+                </div>
+                {#if g?.error}<p class="rowerr">{g.error}</p>{/if}
+                {#if g?.connected}
+                  <div class="buttons">
+                    <button class="ghost" disabled={busy === 'garmin-sync'} onclick={garminUnlink}>Déconnecter</button>
+                    <button class="solid" disabled={busy === 'garmin-sync'} onclick={garminSync}><Icon name="sync" size={15} />{busy === 'garmin-sync' ? 'Synchro…' : 'Synchroniser'}</button>
+                  </div>
+                {:else}
+                  <form class="formbox" onsubmit={garminLogin}>
+                    {#if garmin.ticket}
+                      <div class="fields one">
+                        <label>Code reçu par mail ou SMS<input inputmode="numeric" autocomplete="one-time-code" bind:value={garmin.code} required minlength="4" maxlength="12" /></label>
+                      </div>
+                    {:else}
+                      <div class="fields">
+                        <label>E-mail Garmin Connect<input type="email" autocomplete="username" bind:value={garmin.email} required /></label>
+                        <label>Mot de passe<input type="password" autocomplete="current-password" bind:value={garmin.password} required /></label>
+                      </div>
+                    {/if}
+                    <div class="buttons">
+                      {#if garmin.ticket}<button type="button" class="ghost" onclick={() => (garmin = { ...garmin, ticket: '', code: '' })}>Annuler</button>{/if}
+                      <button class="solid" disabled={busy === 'garmin'}>{busy === 'garmin' ? 'Connexion…' : garmin.ticket ? 'Valider le code' : 'Connecter'}</button>
+                    </div>
+                  </form>
+                {/if}
+              </div>
+              <p class="foot">Garmin n’ouvre pas d’accès officiel aux particuliers : Eterland se connecte comme l’app Garmin Connect. Ton mot de passe ne fait que passer, seul le jeton de connexion reste sur ton serveur. Porte la montre la nuit pour le sommeil et la VFC.</p>
+              <h3>Plus tard</h3>
+              <div class="group glass">
+                {#each SOON as [name, how] (name)}
+                  <div class="row"><span class="mark soon" aria-hidden="true"><Icon name="watch" size={16} /></span><div class="main"><strong>{name}</strong><small>{how}</small></div><span class="tag">Bientôt</span></div>
+                {/each}
+              </div>
+
             {:else if section === 'apparence'}
               <h2>Apparence</h2>
               <p class="lead">Papier, en clair ou en sombre. Le liquid glass est une option, pour les jours où tu veux un peu de couleur.</p>
@@ -593,6 +663,9 @@
   .mark.small.google { font-size: 0.75rem; }
   .mark.ics { font-size: 0.7rem; color: var(--muted); }
   .mark.water { color: var(--water); }
+  .mark.garmin { background: #0b1220; color: #7cc8ff; border-color: transparent; }
+  .mark.soon { color: var(--muted); }
+  .fields.one { grid-template-columns: minmax(0, 18rem); }
 
   button.ghost, button.solid { display: inline-flex; align-items: center; gap: 0.4rem; border-radius: 999px; padding: 0.45rem 0.95rem; font-size: 0.85rem;
     white-space: nowrap; transition: transform 0.2s var(--spring), background 0.2s; }

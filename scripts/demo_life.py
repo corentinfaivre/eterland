@@ -129,6 +129,29 @@ def seed(db: Database, today: date, now: datetime) -> None:
     seed_settings(db, today, now)
 
 
+def seed_watch(db: Database, today: date, now: datetime) -> None:
+    """A Garmin connected a month ago (fake tokens, the sync loop stays off): nights with phases, pulse, HRV..."""
+    import random
+    from core import watches
+    rnd = random.Random(11)
+    rows = {}
+    for back in range(29, -1, -1):
+        d = today - timedelta(days=back)
+        total = rnd.randint(390, 500)
+        deep, rem, awake = round(total * rnd.uniform(0.15, 0.22)), round(total * rnd.uniform(0.18, 0.25)), rnd.randint(8, 35)
+        bed = 23 * 60 + rnd.randint(-40, 60)
+        wake = (bed + total + awake) % (24 * 60)
+        rows[d.isoformat()] = {
+            "sleep_min": total, "deep_min": deep, "rem_min": rem, "light_min": total - deep - rem, "awake_min": awake,
+            "sleep_score": rnd.randint(62, 91), "bed": f"{bed // 60 % 24:02d}:{bed % 60:02d}", "wake": f"{wake // 60:02d}:{wake % 60:02d}",
+            "rhr": 56 - back // 10 + rnd.randint(-2, 2) if back else 53, "hrv": rnd.randint(52, 70) if back else 64, "hrv_status": "BALANCED",
+            "bb_high": rnd.randint(60, 95) if back else 86, "bb_low": rnd.randint(10, 35), "stress": rnd.randint(18, 40),
+            "steps": rnd.randint(4000, 13000) if back else 2140, "vo2max": round(47.2 + (29 - back) * 0.04, 1), "max_hr": rnd.randint(130, 178)}
+    watches.store(db, "garmin", rows, now)
+    watches.save_connection(db, "garmin", {"email": "demo@exemple.fr", "tokens": "demo", "connected_at": (now - timedelta(days=30)).isoformat(timespec="minutes"),
+                                           "last_sync": (now - timedelta(minutes=12)).isoformat(timespec="minutes")})
+
+
 def seed_settings(db: Database, today: date, now: datetime) -> None:
     """Réglages page: an iCloud account (Perso synced both ways, two changes waiting), Google connected,
     the timetable as an iCal link, writing to the real agendas still off. Fake logins: never synced here."""
@@ -525,6 +548,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--at", help="HH:MM: freeze the clock at that time today")
     parser.add_argument("--port", type=int, default=8720)
+    parser.add_argument("--watch", action="store_true", help="a Garmin already connected, with a month of data")
     parser.add_argument("--hevy", help="a Hevy CSV export to load instead of the fictional sessions")
     args = parser.parse_args()
 
@@ -532,6 +556,7 @@ def main() -> None:
     os.environ["AGENDA_SYNC_LOOP"] = "off"          # the demo accounts are fake: never call iCloud or Google
     os.environ["BRIEFING_LOOP"] = "off"             # the demo briefing is seeded, never written
     os.environ["SYSTEM_LOOP"] = "off"               # Système shows seeded measures, not this machine's
+    os.environ["WATCH_LOOP"] = "off"                # never call Garmin from the demo
     from server.app import create_app
     from server.auth import PasswordFile
     from server.coach import CoachClient
@@ -546,6 +571,8 @@ def main() -> None:
     now = clock()
     db = Database(folder / "demo.db")
     seed(db, review.current_day(now), now)
+    if args.watch:
+        seed_watch(db, review.current_day(now), now)
     if args.hevy:
         from core import gym
         from core.program import load_program

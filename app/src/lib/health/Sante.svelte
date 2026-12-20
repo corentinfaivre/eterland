@@ -30,7 +30,6 @@
   let editing = $state(null);
   let selected = $state(null);
   let layer = $state('organes');
-  // background of the hologram, to compare (Réglages > Apparence once chosen)
 
   async function load() {
     api.life.day().then((d) => (day = d)).catch(() => {});
@@ -47,6 +46,8 @@
   const sleep = $derived(page?.sleep);
   const form = $derived(page?.body?.form);
   const muscles = $derived(page?.body?.muscles ?? []);
+  const watch = $derived(page?.watch);
+  const W = (k) => watch?.latest?.[k]?.value ?? null;
   const hm = (m) => (m == null ? '—' : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`);
   const fr = (n) => Math.round(n).toLocaleString('fr-FR');
 
@@ -57,8 +58,8 @@
     const worked = muscles.filter((m) => m.sets > 0);
     return {
       brain: { value: sleep?.last ? hm(sleep.last.minutes) : '—', sub: sleep?.last ? `sommeil · moy. 7 j ${hm(sleep.week.avg_minutes)}` : 'note ta nuit' },
-      heart: { value: '—', sub: 'pouls : avec ta montre' },
-      lungs: { value: '—', sub: 'VO2max : avec ta montre' },
+      heart: W('rhr') != null ? { value: `${W('rhr')} bpm`, sub: `pouls au repos${W('hrv') != null ? ` · VFC ${W('hrv')} ms` : ''}` } : { value: '—', sub: 'pouls : avec ta montre' },
+      lungs: W('vo2max') != null ? { value: `${String(W('vo2max')).replace('.', ',')}`, sub: 'VO2max · ml/kg/min' } : { value: '—', sub: 'VO2max : avec ta montre' },
       digestion: { value: kcal != null ? `${fr(kcal)} kcal` : '—', sub: n ? `objectif ${fr(n.kcal_target[0])} · ${n.protein_g} g prot.` : 'nutrition' },
       kidneys: { value: w ? `${w.count}/${w.glasses}` : '—', sub: w ? `verres d'eau · ${((w.count * w.glass_ml) / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} L` : 'eau' },
       muscles: { value: `${worked.length} muscle${worked.length > 1 ? 's' : ''}`, sub: 'travaillés cette semaine' },
@@ -90,9 +91,9 @@
     <div class="overview">
       <section class="holo" style="--i:0" aria-label="Ton corps en hologramme">
         <HoloBackdrop />
-        <Body3D organs={organs} {muscles} bind:selected bind:layer />
+        <Body3D organs={organs} {muscles} bind:selected bind:layer heartRate={W('rhr') ?? 62} />
         {#if selected}
-          <OrganPanel id={selected} {sleep} {day} {muscles} onclose={() => (selected = null)} ongo={(t) => (t.startsWith('#') ? (location.hash = t) : select(t))} />
+          <OrganPanel id={selected} {sleep} {day} {muscles} {watch} onclose={() => (selected = null)} ongo={(t) => (t.startsWith('#') ? (location.hash = t) : select(t))} />
         {/if}
       </section>
 
@@ -111,7 +112,7 @@
               {@const v = form?.parts?.[k]}
               <div class="part"><span>{label}</span><i><b style="width:{v == null ? 0 : v * 100}%"></b></i></div>
             {/each}
-            <p class="muted">{form?.score == null ? 'Note ta nuit pour avoir ton score.' : 'Plus précis avec ta montre (pouls au repos, VFC).'}</p>
+            <p class="muted">{form?.score == null ? 'Note ta nuit pour avoir ton score.' : watch?.connected ? 'Récupération : séances, Body Battery et VFC de ta Garmin.' : 'Plus précis avec ta montre (pouls au repos, VFC).'}</p>
           </div>
         </section>
 

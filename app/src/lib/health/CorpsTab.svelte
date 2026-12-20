@@ -48,6 +48,15 @@
     const vs = hist.map((h) => h.cm), lo = Math.min(...vs), hi = Math.max(...vs);
     return hist.map((h, i) => `${i ? 'L' : 'M'}${(i / (hist.length - 1)) * 60},${18 - ((h.cm - lo) / (hi - lo || 1)) * 14}`).join('');
   };
+  const watch = $derived(data?.watch);
+  const VITALS = [['rhr', 'Pouls au repos', 'bpm'], ['hrv', 'VFC', 'ms'], ['vo2max', 'VO2max', 'ml/kg/min'], ['bb_high', 'Body Battery', 'pic du jour']];
+  // the last 30 days of a watch metric as a small line
+  const trend = (key) => {
+    const pts = (watch?.days ?? []).filter((d) => d[key] != null);
+    if (pts.length < 3) return '';
+    const vs = pts.map((d) => d[key]), lo = Math.min(...vs), hi = Math.max(...vs);
+    return pts.map((d, i) => `${i ? 'L' : 'M'}${((i / (pts.length - 1)) * 60).toFixed(1)},${(16 - ((d[key] - lo) / (hi - lo || 1)) * 14).toFixed(1)}`).join('');
+  };
   const shots = $derived((data?.photos ?? []).filter((p) => p.pose === pose));
   const pair = $derived(shots.length > 1 ? [shots.at(-1), shots[0]] : null);   // oldest, newest
 
@@ -79,18 +88,27 @@
   <section class="card heart" style="--i:0">
     <div class="head">
       <h3><span class="dot"></span>Cœur</h3>
-      <a class="link" href="#reglages">Brancher ta Garmin <Icon name="arrow" size={14} /></a>
+      <a class="link" href="#reglages?s=montres">{watch?.connected ? 'Montres' : 'Brancher ta Garmin'} <Icon name="arrow" size={14} /></a>
     </div>
     <svg class="ecg" viewBox="0 0 400 60" preserveAspectRatio="none" aria-hidden="true">
       <path class="base" d="M0 34 H70 l8 -4 l6 4 h10 l6 -26 l7 44 l6 -18 h18 l10 -6 l10 6 H200 l8 -4 l6 4 h10 l6 -26 l7 44 l6 -18 h18 l10 -6 l10 6 H400" />
       <path class="run" d="M0 34 H70 l8 -4 l6 4 h10 l6 -26 l7 44 l6 -18 h18 l10 -6 l10 6 H200 l8 -4 l6 4 h10 l6 -26 l7 44 l6 -18 h18 l10 -6 l10 6 H400" />
     </svg>
     <div class="vitals">
-      {#each [['Pouls au repos', 'bpm'], ['VFC', 'ms'], ['VO2max', 'ml/kg/min'], ['Pouls max', 'bpm']] as [label, unit] (label)}
-        <div><span>{label}</span><strong>—</strong><small>{unit}</small></div>
+      {#each VITALS as [key, label, unit] (key)}
+        {@const v = watch?.latest?.[key]}
+        <div>
+          <span>{label}</span><strong>{v ? fr(v.value) : '—'}</strong>
+          <small>{unit}{#if v && v.date !== data.today} · {dayFr(v.date)}{/if}</small>
+          {#if trend(key)}<svg class="trend" viewBox="0 0 60 18" aria-hidden="true"><path d={trend(key)} /></svg>{/if}
+        </div>
       {/each}
     </div>
-    <p class="muted">Ces valeurs arrivent avec ta montre. Tant qu'elle n'est pas branchée, le cœur de l'hologramme bat à un rythme de démonstration.</p>
+    {#if watch?.connected}
+      <p class="muted">Lu sur ta Garmin{#if watch.today?.steps != null}{` · ${fr(watch.today.steps, 0)} pas aujourd'hui`}{/if}{#if watch.today?.stress != null}{` · stress moyen ${watch.today.stress}/100`}{/if}. Le cœur de l'hologramme bat à ton pouls au repos.</p>
+    {:else}
+      <p class="muted">Ces valeurs arrivent avec ta montre. Tant qu'elle n'est pas branchée, le cœur de l'hologramme bat à un rythme de démonstration.</p>
+    {/if}
   </section>
 
   <section class="card weight" style="--i:1">
@@ -203,6 +221,9 @@
   .vitals span { font-size: 0.72rem; color: var(--muted); }
   .vitals strong { font: 300 1.7rem/1.1 var(--font-display); }
   .vitals small { font-size: 0.68rem; color: var(--muted); }
+  .vitals div { position: relative; }
+  .trend { position: absolute; right: 0.6rem; top: 0.7rem; width: 3.2rem; height: 1rem; overflow: visible; }
+  .trend path { fill: none; stroke: #ff6b81; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.8; }
 
   .big { display: flex; align-items: baseline; gap: 0.8rem; flex-wrap: wrap; }
   .big strong { font: 300 2.6rem/1 var(--font-display); font-variant-numeric: tabular-nums; }

@@ -53,3 +53,8 @@ https://creativecommons.org/licenses/by/4.0/ — see `licenses/open-anatomy-3d-A
 
 The 3D hologram uses [three.js](https://threejs.org) (Copyright © 2010-2026 three.js authors), loaded only on the
 Santé page.
+
+## python-garminconnect (MIT License)
+
+The Garmin connection (Réglages > Montres) uses [python-garminconnect](https://github.com/cyberjunky/python-garminconnect)
+by Ron Klinkien and contributors. It is not affiliated with Garmin; it signs in like the Garmin Connect app.

@@ -3,7 +3,9 @@
   // the watch will add, and a way to the page that goes deeper. Right side on a computer, bottom sheet on a phone.
   import { ORGANS, MUSCLE_MESHES, MUSCLE_NAMES, LEVEL_COLORS } from './organs.js';
 
-  let { id, sleep = null, day = null, muscles = [], onclose, ongo } = $props();
+  let { id, sleep = null, day = null, muscles = [], watch = null, onclose, ongo } = $props();
+  const W = (k) => watch?.latest?.[k]?.value ?? null;
+  const HRV = { BALANCED: 'équilibrée', UNBALANCED: 'déséquilibrée', LOW: 'basse', POOR: 'faible' };
 
   const hm = (m) => (m == null ? '—' : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`);
   const fr = (n, d = 0) => (n == null ? '—' : Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d }));
@@ -34,23 +36,26 @@
           ['Régularité du coucher', sleep?.month.bed_spread != null ? `± ${sleep.month.bed_spread} min` : '—'],
           ['Qualité', sleep?.last?.quality ? QUAL[sleep.last.quality] : '—'],
           ['Humeur du jour', day?.mood?.value ? day.mood.labels[day.mood.value - 1] ?? `${day.mood.value}/5` : '—'],
+          ...(W('deep_min') != null ? [['Profond · paradoxal', `${hm(W('deep_min'))} · ${hm(W('rem_min'))}`], ['Score Garmin', `${W('sleep_score') ?? '—'}/100`]] : []),
+          ...(W('stress') != null ? [['Stress moyen', `${W('stress')}/100`]] : []),
         ],
-        note: 'Avec ta montre : phases du sommeil et stress de la journée.',
+        note: watch?.connected ? 'Nuit et stress lus sur ta Garmin.' : 'Avec ta montre : phases du sommeil et stress de la journée.',
         go: [['sommeil', 'Voir le sommeil'], ['meditation', 'Méditer']],
       };
       case 'heart': return {
         name: o.name, color: o.color, kicker: 'Cardio',
-        hero: '—', heroSub: 'pouls au repos',
-        rows: [['VFC (variabilité)', '—'], ['Pouls max', '—'], ['Zones d\'effort', '—']],
-        note: 'Il bat ici à un rythme de démonstration. Branche ta Garmin dans Réglages pour ton vrai pouls.',
-        go: [['corps', 'Cœur et corps'], ['#reglages', 'Brancher une montre']],
+        hero: W('rhr') != null ? `${W('rhr')}` : '—', heroSub: W('rhr') != null ? `bpm au repos${watch.rhr_avg ? ` · moy. 14 j ${watch.rhr_avg}` : ''}` : 'pouls au repos',
+        rows: [['VFC (variabilité)', W('hrv') != null ? `${W('hrv')} ms${HRV[W('hrv_status')] ? ` · ${HRV[W('hrv_status')]}` : ''}` : '—'],
+          ['Pouls max du jour', W('max_hr') != null ? `${W('max_hr')} bpm` : '—'], ['Body Battery', W('bb_high') != null ? `${W('bb_high')} → ${W('bb_low') ?? '—'}` : '—']],
+        note: W('rhr') != null ? 'Il bat ici à ton pouls au repos, lu sur ta Garmin.' : 'Il bat ici à un rythme de démonstration. Branche ta Garmin dans Réglages pour ton vrai pouls.',
+        go: [['corps', 'Cœur et corps'], ...(watch?.connected ? [] : [['#reglages?s=montres', 'Brancher une montre']])],
       };
       case 'lungs': return {
         name: o.name, color: o.color, kicker: 'Respiration',
-        hero: '—', heroSub: 'VO2max',
-        rows: [['Respiration au repos', '—'], ['Oxygène dans le sang', '—']],
-        note: 'Ils respirent à 12 fois par minute. Ta montre donnera tes vraies valeurs.',
-        go: [['meditation', 'Exercice de respiration'], ['#reglages', 'Brancher une montre']],
+        hero: W('vo2max') != null ? String(W('vo2max')).replace('.', ',') : '—', heroSub: 'VO2max · ml/kg/min',
+        rows: [['Pas aujourd\'hui', W('steps') != null ? fr(watch.today?.steps ?? 0) : '—']],
+        note: watch?.connected ? 'Le VO2max monte avec le cardio : c\'est le meilleur indicateur de forme à long terme.' : 'Ils respirent à 12 fois par minute. Ta montre donnera tes vraies valeurs.',
+        go: [['meditation', 'Exercice de respiration'], ...(watch?.connected ? [] : [['#reglages?s=montres', 'Brancher une montre']])],
       };
       case 'digestion': return {
         name: o.name, color: o.color, kicker: 'Nutrition du jour',

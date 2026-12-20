@@ -33,6 +33,16 @@
       {#if data.last}
         <strong>{hm(data.last.minutes)}</strong>
         <span class="sub">{data.last.bed} → {data.last.wake}{data.last.quality ? ` · ${QUAL[data.last.quality]}` : ''}{data.last.date !== data.today ? ` · ${dayFr(data.last.date)}` : ''}</span>
+        {#if data.phases}
+          {@const p = data.phases}
+          {@const tot = p.deep + p.light + p.rem + p.awake || 1}
+          <div class="phases" role="img" aria-label="Phases : profond {hm(p.deep)}, léger {hm(p.light)}, paradoxal {hm(p.rem)}, éveillé {p.awake} min">
+            {#each [['deep', p.deep], ['light', p.light], ['rem', p.rem], ['awake', p.awake]] as [k, v] (k)}<span class={k} style:flex-grow={v / tot}></span>{/each}
+          </div>
+          <span class="legend">
+            <i class="deep"></i>Profond {hm(p.deep)} <i class="rem"></i>Paradoxal {hm(p.rem)} <i class="light"></i>Léger {hm(p.light)}{#if p.score != null}{` · score ${p.source} ${p.score}`}{/if}
+          </span>
+        {/if}
       {:else}
         <strong>—</strong><span class="sub">Rien de noté pour l'instant</span>
       {/if}
@@ -105,6 +115,11 @@
 </div>
 
 <style>
+  .phases { display: flex; gap: 2px; height: 0.55rem; margin-top: 0.55rem; border-radius: 999px; overflow: hidden; }
+  .phases span { flex-basis: 0; min-width: 2px; }
+  .deep { background: #3d5afe; } .light { background: #7fa8ff; } .rem { background: #b07cff; } .awake { background: #ffb36b; }
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.35rem; margin-top: 0.35rem; font-size: 0.7rem; color: var(--muted); }
+  .legend i { width: 0.5rem; height: 0.5rem; border-radius: 50%; display: inline-block; margin-left: 0.25rem; }
   .sleep { display: flex; flex-direction: column; gap: 0.9rem; }
   .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; }
   .tile, .card { background: var(--surface-strong); border: 1px solid var(--line); border-radius: 22px; padding: 1rem 1.1rem;

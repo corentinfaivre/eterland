@@ -92,6 +92,13 @@ export const api = {
     mode: (id, mode) => request('PUT', `/api/settings/calendars/${id}/mode`, { mode }),
     sync: () => request('POST', '/api/settings/sync'),
   },
+  watches: {
+    status: () => request('GET', '/api/watches'),
+    garminLogin: (email, password) => request('POST', '/api/watches/garmin/login', { email, password }),
+    garminCode: (ticket, code) => request('POST', '/api/watches/garmin/code', { ticket, code }),
+    sync: (provider) => request('POST', `/api/watches/${provider}/sync`),
+    unlink: (provider) => request('DELETE', `/api/watches/${provider}`),
+  },
   nutrition: {
     page: (day, month) => request('GET', `/api/nutrition?${new URLSearchParams({ ...(day ? { day } : {}), ...(month ? { month } : {}) })}`),
     day: (day) => request('GET', `/api/nutrition/day${day ? `?day=${day}` : ''}`),

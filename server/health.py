@@ -8,7 +8,7 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from core import body, bodylog, life, meditation, review, settings, sleep
+from core import body, bodylog, life, meditation, review, settings, sleep, watches
 from core.review import current_day
 from server.life import LifeService, locked
 
@@ -62,20 +62,23 @@ def health_router(service: LifeService, user, gym=None) -> APIRouter:
         goal = float(settings.get(service.db, "health.sleep_goal"))
         data = sleep.overview(service.db, today(), goal)
         data["ask"] = bool(settings.get(service.db, "health.ask_sleep")) and not data["logged_today"]
+        data["phases"] = watches.phases(service.db, data["last"]["date"]) if data["last"] else None
         return data
 
     @router.get("")
     @locked
     def page():
         sleep_data = overview()
-        out = {"sleep": sleep_data}
+        watch = watches.overview(service.db, today())
+        out = {"sleep": sleep_data, "watch": watch}
         if gym is not None:
             gym.reload()
-            out["body"] = body.overview(service.db, gym.catalog, sleep_data, today())
+            out["body"] = body.overview(service.db, gym.catalog, sleep_data, today(), watch)
         return out
 
     def corps():
-        return bodylog.overview(service.db, today(), bodylog.height(service.db))
+        return {**bodylog.overview(service.db, today(), bodylog.height(service.db)),
+                "watch": watches.overview(service.db, today(), 30), "today": today().isoformat()}
 
     @router.get("/corps")
     @locked
@@ -127,7 +130,8 @@ def health_router(service: LifeService, user, gym=None) -> APIRouter:
         form = None
         if gym is not None:
             gym.reload()
-            form = body.form_score(sleep_data, body.sets_by_day(service.db, gym.catalog, day - timedelta(days=2), day), day)
+            form = body.form_score(sleep_data, body.sets_by_day(service.db, gym.catalog, day - timedelta(days=2), day), day,
+                                   watches.overview(service.db, day, 7))
         gym_at = None
         try:
             service.reload()
