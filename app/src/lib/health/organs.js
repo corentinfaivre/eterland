@@ -3,12 +3,13 @@
 
 export const ATTRIBUTION = 'Anatomie : BodyParts3D © DBCLS (CC BY 4.0), adaptée par open-anatomy-3d (CC BY 4.0).';
 
+// anchor: the mesh the label points at (one lung, one kidney, the stomach), so labels don't all land on the midline
 export const ORGANS = [
-  { id: 'brain', name: 'Cerveau', color: '#b48cff', side: 'right', meshes: ['brain', 'cerebellum', 'brainstem'] },
-  { id: 'heart', name: 'Cœur', color: '#ff5c82', side: 'right', meshes: ['heart', 'coronary_arteries', 'aorta', 'vena_cava_superior', 'vena_cava_inferior', 'pulmonary_vessels'] },
-  { id: 'lungs', name: 'Poumons', color: '#5ad2ff', side: 'left', meshes: ['lung_l', 'lung_r', 'bronchi', 'trachea'] },
-  { id: 'digestion', name: 'Digestion', color: '#ffba5c', side: 'right', meshes: ['stomach', 'liver', 'gallbladder', 'pancreas', 'spleen', 'small_intestine', 'colon', 'esophagus'] },
-  { id: 'kidneys', name: 'Reins', color: '#5cf0c8', side: 'left', meshes: ['kidney_l', 'kidney_r', 'ureter_l', 'ureter_r', 'bladder', 'adrenal_l', 'adrenal_r'] },
+  { id: 'brain', name: 'Cerveau', color: '#b48cff', anchor: 'brain', meshes: ['brain', 'cerebellum', 'brainstem'] },
+  { id: 'heart', name: 'Cœur', color: '#ff5c82', anchor: 'heart', meshes: ['heart', 'coronary_arteries', 'aorta', 'vena_cava_superior', 'vena_cava_inferior', 'pulmonary_vessels'] },
+  { id: 'lungs', name: 'Poumons', color: '#5ad2ff', anchor: 'lung_r', meshes: ['lung_l', 'lung_r', 'bronchi', 'trachea'] },
+  { id: 'digestion', name: 'Digestion', color: '#ffba5c', anchor: 'stomach', meshes: ['stomach', 'liver', 'gallbladder', 'pancreas', 'spleen', 'small_intestine', 'colon', 'esophagus'] },
+  { id: 'kidneys', name: 'Reins', color: '#5cf0c8', anchor: 'kidney_r', meshes: ['kidney_l', 'kidney_r', 'ureter_l', 'ureter_r', 'bladder', 'adrenal_l', 'adrenal_r'] },
 ];
 
 // mesh (without _l/_r) → the Salle muscles (core/gym.py MUSCLES) that make it glow
@@ -45,3 +46,7 @@ export const BONES = ['skull', 'mandible', 'spine_cervical', 'spine_thoracic', '
 export const LEVEL_COLORS = ['#3d6f99', '#4fb3ff', '#5cf0c8', '#a6ff5c', '#ffb05c'];
 
 export const muscleBase = (name) => name.replace(/_(l|r)$/, '');
+
+// colours of the hologram: glowing white surfaces with coloured organs, under a fine dust of points
+// (surfaces: strength of the surfaces, dots: how many points)
+export const LOOK = { skin: '#e8f0ff', bone: '#ffffff', muscle: '#b9c6d6', accent: '#ffffff', glow: [1, 1, 1], surfaces: 0.55, dots: 2.2 };

@@ -95,7 +95,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
     </button>
   </header>
-  <div class="hero"><strong>{info.hero}</strong><span>{info.heroSub}</span></div>
+  <div class="big"><strong>{info.hero}</strong><span>{info.heroSub}</span></div>
   {#if info.rows.length}
     <dl>
       {#each info.rows as [k, v] (k)}<div><dt>{k}</dt><dd>{v}</dd></div>{/each}
@@ -112,7 +112,7 @@
 <style>
   .panel { position: absolute; z-index: 2; top: 3.7rem; right: 0.8rem; bottom: 0.8rem; width: min(20rem, calc(100% - 1.6rem)); overflow-y: auto;
     display: flex; flex-direction: column; gap: 0.8rem; padding: 1rem 1.05rem; color: #e8f4ff; border-radius: 20px;
-    background: linear-gradient(160deg, color-mix(in srgb, var(--c) 14%, rgba(8, 20, 40, 0.82)), rgba(6, 14, 30, 0.86));
+    background: linear-gradient(160deg, color-mix(in srgb, var(--c) 10%, rgba(12, 12, 14, 0.86)), rgba(6, 6, 8, 0.9));
     border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); box-shadow: 0 0 40px color-mix(in srgb, var(--c) 16%, transparent);
     -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
     animation: slide 0.5s var(--spring, cubic-bezier(0.2, 0.9, 0.3, 1.1)) both; transform-origin: right center; }
@@ -125,9 +125,9 @@
   .x:hover { background: rgba(255, 255, 255, 0.16); }
   .x:active { transform: scale(0.9); }
   .x svg { width: 0.95rem; height: 0.95rem; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-  .hero { display: flex; flex-direction: column; gap: 0.1rem; }
-  .hero strong { font: 300 2.8rem/1 var(--font-display); font-variant-numeric: tabular-nums; text-shadow: 0 0 22px color-mix(in srgb, var(--c) 60%, transparent); }
-  .hero span { font-size: 0.78rem; color: rgba(232, 244, 255, 0.65); }
+  .big { display: flex; flex-direction: column; gap: 0.1rem; }
+  .big strong { font: 300 2.8rem/1 var(--font-display); font-variant-numeric: tabular-nums; text-shadow: 0 0 22px color-mix(in srgb, var(--c) 60%, transparent); }
+  .big span { font-size: 0.78rem; color: rgba(232, 244, 255, 0.65); }
   dl { margin: 0; display: flex; flex-direction: column; }
   dl div { display: flex; justify-content: space-between; gap: 0.8rem; padding: 0.48rem 0; border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: 0.84rem; }
   dt { color: rgba(232, 244, 255, 0.65); }
@@ -146,7 +146,7 @@
       transform: translateY(var(--dy)); animation-name: rise; }
     .grip { display: block; align-self: center; width: 2.4rem; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.25); flex: none; }
     h2 { font-size: 1.6rem; }
-    .hero strong { font-size: 2.2rem; }
+    .big strong { font-size: 2.2rem; }
   }
   @media (prefers-reduced-motion: reduce) { .panel { animation: none; } }
 </style>
