@@ -39,3 +39,17 @@ PixelLab (https://www.pixellab.ai). Under PixelLab's terms the generated images 
 who publishes them here with the rest of Eterland under the MIT License. The map engine
 (`app/src/lib/monde/engine.js`) is original code; its layout ideas (camera, depth sorting, agents walking
 between desks) come from IA_QG by MericV (MIT License, https://github.com/MericV/IA_QG), no code copied.
+
+## Anatomy model: BodyParts3D via open-anatomy-3d (CC BY 4.0)
+
+`app/public/health/body.glb` (the body on the Santé page) is a reduced copy (skin, organs, muscles, bones; meshes
+simplified and recompressed with glTF-Transform) of `anatomy-male.glb` from
+[open-anatomy-3d](https://github.com/MervinR07/open-anatomy-3d) 0.1.0.
+Credit: Anatomy: BodyParts3D © The Database Center for Life Science (CC BY 4.0). Modified by open-anatomy-3d,
+CC BY 4.0, and reduced for Eterland. The credit line is shown under the hologram. License text:
+https://creativecommons.org/licenses/by/4.0/ — see `licenses/open-anatomy-3d-ATTRIBUTION.md`. Not for diagnosis.
+
+## three.js (MIT License)
+
+The 3D hologram uses [three.js](https://threejs.org) (Copyright © 2010-2026 three.js authors), loaded only on the
+Santé page.

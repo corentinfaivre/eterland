@@ -1,24 +1,36 @@
 <script>
-  // Page Santé: the body as a hologram on top, then the sleep (the night is asked at the first opening of the day). Two charts over
-  // 30 days: how long (bars, goal line) and when (each night drawn from bedtime to wake-up on a clock axis).
-  // The body, the watches (Garmin, Apple Watch) and the rest come next on this page.
+  // Page Santé, 4 onglets: Aperçu (le corps en hologramme 3D qu'on tourne et zoome, le score de forme du matin, les
+  // organes reliés à tes données), Sommeil, Cœur et corps, Méditation. La nuit est demandée à la première ouverture
+  // du jour (App.svelte). Les montres (Garmin d'abord, Apple Watch prête) se branchent dans Réglages.
   import { onMount } from 'svelte';
   import { api, ApiError } from '../api.js';
   import Icon from '../look/Icon.svelte';
   import SleepSheet from './SleepSheet.svelte';
-  import Hologram from './Hologram.svelte';
+  import SleepTab from './SleepTab.svelte';
+  import Body3D from './Body3D.svelte';
+  import OrganPanel from './OrganPanel.svelte';
+  import { ORGANS, ATTRIBUTION } from './organs.js';
 
   let { onunauthorized } = $props();
 
-  let data = $state(null);
+  const TABS = [['apercu', 'Aperçu'], ['sommeil', 'Sommeil'], ['corps', 'Cœur et corps'], ['meditation', 'Méditation']];
+  let tab = $state(new URLSearchParams(location.hash.split('?')[1] ?? '').get('t') ?? 'apercu');
+  function select(id) {
+    tab = id;
+    history.replaceState(null, '', id === 'apercu' ? '#sante' : `#sante?t=${id}`);
+  }
+
+  let page = $state(null);
+  let day = $state(null);
   let error = $state('');
   let sheet = $state(false);
   let editing = $state(null);
+  let selected = $state(null);
+  let layer = $state('organes');
 
-  let day = $state(null);
   async function load() {
     api.life.day().then((d) => (day = d)).catch(() => {});
-    try { data = (await api.health.page()).sleep; error = ''; }
+    try { page = await api.health.page(); error = ''; }
     catch (e) { if (e instanceof ApiError && e.status === 401) onunauthorized?.(); else error = e.message; }
   }
   onMount(() => {
@@ -28,190 +40,192 @@
     return () => window.removeEventListener('eterland:sleep', again);
   });
 
+  const sleep = $derived(page?.sleep);
+  const form = $derived(page?.body?.form);
+  const muscles = $derived(page?.body?.muscles ?? []);
   const hm = (m) => (m == null ? '—' : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`);
-  const dayFr = (iso, opts = { weekday: 'short', day: 'numeric', month: 'short' }) =>
-    new Date(`${iso}T12:00`).toLocaleDateString('fr-FR', opts);
-  const QUAL = { 1: 'très mauvaise', 2: 'mauvaise', 3: 'moyenne', 4: 'bonne', 5: 'excellente' };
+  const fr = (n) => Math.round(n).toLocaleString('fr-FR');
 
-  // the 30 days, a slot per day even when nothing was noted
-  const days = $derived.by(() => {
-    if (!data) return [];
-    const byDate = Object.fromEntries(data.nights.map((n) => [n.date, n]));
-    const end = new Date(`${data.today}T12:00`);
-    return Array.from({ length: 30 }, (_, i) => {
-      const d = new Date(end); d.setDate(end.getDate() - 29 + i);
-      const iso = d.toLocaleDateString('sv-SE');
-      return { iso, night: byDate[iso] ?? null, letter: d.toLocaleDateString('fr-FR', { weekday: 'narrow' }) };
-    });
+  // what each organ shows (pins, tiles, panel)
+  const organs = $derived.by(() => {
+    const n = day?.nutrition, w = day?.water;
+    const kcal = n ? (n.kcal[0] + n.kcal[1]) / 2 : null;
+    const worked = muscles.filter((m) => m.sets > 0);
+    return {
+      brain: { value: sleep?.last ? hm(sleep.last.minutes) : '—', sub: sleep?.last ? `sommeil · moy. 7 j ${hm(sleep.week.avg_minutes)}` : 'note ta nuit' },
+      heart: { value: '—', sub: 'pouls : avec ta montre' },
+      lungs: { value: '—', sub: 'VO2max : avec ta montre' },
+      digestion: { value: kcal != null ? `${fr(kcal)} kcal` : '—', sub: n ? `objectif ${fr(n.kcal_target[0])} · ${n.protein_g} g prot.` : 'nutrition' },
+      kidneys: { value: w ? `${w.count}/${w.glasses}` : '—', sub: w ? `verres d'eau · ${((w.count * w.glass_ml) / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} L` : 'eau' },
+      muscles: { value: `${worked.length} muscle${worked.length > 1 ? 's' : ''}`, sub: 'travaillés cette semaine' },
+    };
   });
-  const maxM = $derived(Math.max(600, ...(data?.nights.map((n) => n.minutes) ?? [0])));
-  // clock axis of the "when" chart: 20:00 the evening before → 12:00 (minutes from 20:00)
-  const toAxis = (t, bed) => { const [h, m] = t.split(':').map(Number); let v = h * 60 + m; if (bed && v >= 720) v -= 1440; return v + 240; };
-  const AX = 16 * 60;
-  const ticks = [['20h', 0], ['22h', 120], ['0h', 240], ['2h', 360], ['4h', 480], ['6h', 600], ['8h', 720], ['10h', 840], ['12h', 960]];
-  // what each part of the hologram shows
-  const organs = $derived({
-    brain: data?.last ? { value: hm(data.last.minutes), sub: `sommeil · moy. 7 j ${hm(data.week.avg_minutes)}` } : { value: '—', sub: 'note ta nuit' },
-    heart: { value: '—', sub: 'pouls : avec ta montre' },
-    lungs: { value: '—', sub: 'cardio : avec ta montre' },
-    stomach: day ? { value: `${Math.round((day.nutrition.kcal[0] + day.nutrition.kcal[1]) / 2).toLocaleString('fr-FR')} kcal`, sub: `objectif ${day.nutrition.kcal_target[0].toLocaleString('fr-FR')}` } : { value: '—', sub: 'nutrition' },
-    muscles: day?.gym ? { value: `${day.gym.done}/${day.gym.goal} séances`, sub: 'cette semaine' } : { value: '—', sub: 'salle' },
-  });
-  const goalOk = (n) => n.minutes >= data.goal_minutes - 15;
+  const ring = $derived(form?.score != null ? form.score / 100 : 0);
+  const PARTS = [['duration', 'Durée du sommeil'], ['regularity', 'Régularité'], ['quality', 'Qualité ressentie'], ['recovery', 'Récupération']];
 </script>
 
 <div class="sante">
-  <header class="top">
+  <header class="head">
     <div>
       <p class="kicker">Life</p>
       <h1>Santé</h1>
     </div>
-    <button class="add" onclick={() => { editing = null; sheet = true; }}><Icon name="plus" size={16} />Noter une nuit</button>
+    <button class="add" onclick={() => { editing = null; sheet = true; }}><Icon name="moon" size={16} />Noter une nuit</button>
   </header>
+
+  <nav class="tabs" style="--x:{TABS.findIndex(([id]) => id === tab)}" aria-label="Sections">
+    <span class="ink" aria-hidden="true"></span>
+    {#each TABS as [id, label] (id)}
+      <button class:on={tab === id} onclick={() => select(id)} aria-current={tab === id ? 'page' : undefined}>{label}</button>
+    {/each}
+  </nav>
 
   {#if error}<p class="err">{error}</p>{/if}
 
-  {#if data}
-    <Hologram {organs} />
-    <section class="tiles">
-      <div class="tile big" style="--i:0">
-        <span class="lbl"><Icon name="moon" size={15} />Dernière nuit</span>
-        {#if data.last}
-          <strong>{hm(data.last.minutes)}</strong>
-          <span class="sub">{data.last.bed} → {data.last.wake}{data.last.quality ? ` · ${QUAL[data.last.quality]}` : ''}{data.last.date !== data.today ? ` · ${dayFr(data.last.date)}` : ''}</span>
-        {:else}
-          <strong>—</strong><span class="sub">Rien de noté pour l'instant</span>
+  {#if tab === 'apercu'}
+    <div class="overview">
+      <section class="holo" style="--i:0" aria-label="Ton corps en hologramme">
+        <Body3D organs={organs} {muscles} bind:selected bind:layer />
+        {#if selected}
+          <OrganPanel id={selected} {sleep} {day} {muscles} onclose={() => (selected = null)} ongo={(t) => (t.startsWith('#') ? (location.hash = t) : select(t))} />
         {/if}
-      </div>
-      <div class="tile" style="--i:1">
-        <span class="lbl">Moyenne 7 jours</span>
-        <strong>{hm(data.week.avg_minutes)}</strong>
-        <span class="sub">objectif {hm(data.goal_minutes)} · {data.week.at_goal}/{data.week.count} nuit{data.week.count > 1 ? 's' : ''} OK</span>
-      </div>
-      <div class="tile" style="--i:2">
-        <span class="lbl">Horaires moyens</span>
-        <strong class="mid">{data.month.avg_bed ?? '—'} → {data.month.avg_wake ?? '—'}</strong>
-        <span class="sub">{data.month.bed_spread != null ? `coucher ± ${data.month.bed_spread} min d'un soir à l'autre` : 'sur 30 jours'}</span>
-      </div>
-      <div class="tile" style="--i:3">
-        <span class="lbl">Qualité</span>
-        <strong class="mid">{data.month.avg_quality ? `${String(data.month.avg_quality).replace('.', ',')}/5` : '—'}</strong>
-        <span class="sub">{data.month.count} nuit{data.month.count > 1 ? 's' : ''} notée{data.month.count > 1 ? 's' : ''} sur 30 jours</span>
-      </div>
-    </section>
-
-    <section class="card" style="--i:4">
-      <div class="head"><h3>Durée</h3><span class="muted">30 derniers jours · ligne = objectif</span></div>
-      <div class="bars" role="img" aria-label="Durée de sommeil des 30 derniers jours">
-        <span class="goal" style:bottom="{(data.goal_minutes / maxM) * 100}%"><em>{hm(data.goal_minutes)}</em></span>
-        {#each days as d, i (d.iso)}
-          <button class="bar" class:ok={d.night && goalOk(d.night)} class:none={!d.night} style="--h:{d.night ? (d.night.minutes / maxM) * 100 : 3}%;--i:{i}"
-            title={d.night ? `${dayFr(d.iso)} : ${hm(d.night.minutes)}` : `${dayFr(d.iso)} : pas noté`}
-            onclick={() => { editing = d.night ?? { date: d.iso, bed: data.last?.bed, wake: data.last?.wake }; sheet = true; }}
-            aria-label={d.night ? `${dayFr(d.iso)}, ${hm(d.night.minutes)}` : `${dayFr(d.iso)}, pas noté : noter`}>
-            <span></span>
-          </button>
-        {/each}
-      </div>
-      <div class="xl">{#each days as d, i (d.iso)}<span class:wk={i % 7 === 6 || i === 29}>{i % 7 === 6 || i === 29 ? dayFr(d.iso, { day: 'numeric', month: 'short' }) : ''}</span>{/each}</div>
-    </section>
-
-    <section class="card" style="--i:5">
-      <div class="head"><h3>Horaires</h3><span class="muted">du coucher au lever, 14 dernières nuits</span></div>
-      <div class="when">
-        <div class="axis">{#each ticks as [t, v] (t)}<span style:left="{(v / AX) * 100}%">{t}</span>{/each}</div>
-        {#each days.slice(-14) as d (d.iso)}
-          <div class="row">
-            <span class="day">{dayFr(d.iso, { weekday: 'short', day: 'numeric' })}</span>
-            <div class="lane">
-              {#each ticks as [t, v] (t)}<i style:left="{(v / AX) * 100}%"></i>{/each}
-              {#if d.night}
-                {@const a = toAxis(d.night.bed, true)}{@const b = toAxis(d.night.wake, false)}
-                <span class="seg" class:ok={goalOk(d.night)} style:left="{(Math.max(0, a) / AX) * 100}%" style:width="{((Math.min(AX, b) - Math.max(0, a)) / AX) * 100}%"
-                  title="{d.night.bed} → {d.night.wake}"></span>
-              {/if}
-            </div>
-          </div>
-        {/each}
-      </div>
-    </section>
-
-    {#if data.nights.some((n) => n.note)}
-      <section class="card" style="--i:6">
-        <div class="head"><h3>Notes</h3></div>
-        <ul class="notes">
-          {#each data.nights.filter((n) => n.note).reverse() as n (n.date)}
-            <li><span class="d">{dayFr(n.date)}</span><span>{n.note}</span></li>
-          {/each}
-        </ul>
       </section>
-    {/if}
 
-    <p class="next">Bientôt sur cette page : tes montres (Garmin, Apple Watch) pour le cœur, le cardio et le sommeil mesuré.</p>
+      <aside class="side">
+        <section class="card form" style="--i:1">
+          <div class="ring" style="--p:{ring}" role="img" aria-label={form?.score != null ? `Forme ${form.score} sur 100` : 'Forme : note ta nuit'}>
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle cx="60" cy="60" r="52" class="track" />
+              <circle cx="60" cy="60" r="52" class="fill" pathLength="1" />
+            </svg>
+            <div><strong>{form?.score ?? '—'}</strong><span>{form?.label ?? '…'}</span></div>
+          </div>
+          <div class="parts">
+            <h3>Forme du matin</h3>
+            {#each PARTS as [k, label] (k)}
+              {@const v = form?.parts?.[k]}
+              <div class="part"><span>{label}</span><i><b style="width:{v == null ? 0 : v * 100}%"></b></i></div>
+            {/each}
+            <p class="muted">{form?.score == null ? 'Note ta nuit pour avoir ton score.' : 'Plus précis avec ta montre (pouls au repos, VFC).'}</p>
+          </div>
+        </section>
+
+        <section class="organs" aria-label="Organes">
+          {#each ORGANS as o, i (o.id)}
+            <button class="organ" class:on={selected === o.id} style="--c:{o.color};--i:{i + 2}" onclick={() => { layer = 'organes'; selected = selected === o.id ? null : o.id; }}>
+              <span class="nm"><i></i>{o.name}</span>
+              <strong>{organs[o.id].value}</strong>
+              <small>{organs[o.id].sub}</small>
+            </button>
+          {/each}
+          <button class="organ" class:on={layer === 'muscles'} style="--c:#a6ff5c;--i:7" onclick={() => { selected = null; layer = layer === 'muscles' ? 'organes' : 'muscles'; }}>
+            <span class="nm"><i></i>Muscles</span>
+            <strong>{organs.muscles.value}</strong>
+            <small>{organs.muscles.sub}</small>
+          </button>
+        </section>
+      </aside>
+    </div>
+    <p class="credit">{ATTRIBUTION}</p>
+
+  {:else if tab === 'sommeil'}
+    {#if sleep}<SleepTab data={sleep} onedit={(n) => { editing = n; sheet = true; }} />{/if}
+
+  {:else if tab === 'corps'}
+    <section class="card soon" style="--i:0">
+      <h3>Cœur et corps</h3>
+      <p class="muted">Pouls au repos, VFC, VO2max (avec ta Garmin), poids, mensurations et photos d'évolution. En préparation : je te montre l'aperçu dès qu'il est prêt.</p>
+    </section>
+
+  {:else if tab === 'meditation'}
+    <section class="card soon" style="--i:0">
+      <h3>Méditation</h3>
+      <p class="muted">Cohérence cardiaque, respiration carrée, 4-7-8, body scan, minuteur avec sons, humeur avant et après. En préparation.</p>
+    </section>
   {/if}
 </div>
 
-<SleepSheet bind:open={sheet} night={editing?.minutes ? editing : null} suggest={editing ?? data?.last}
-  onsaved={(r) => { data = r.sleep; }} />
+<SleepSheet bind:open={sheet} night={editing?.minutes ? editing : null} suggest={editing ?? sleep?.last}
+  onsaved={(r) => { if (page) page.sleep = r.sleep; load(); }} />
 
 <style>
-  .sante { max-width: 72rem; margin: 0 auto; padding: 1.4rem clamp(1rem, 3vw, 2rem) 6rem; display: flex; flex-direction: column; gap: 0.9rem; }
-  .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 0.4rem; }
-  .kicker { margin: 0; color: var(--muted); font-size: 0.85rem; }
-  h1 { margin: 0; font: 400 clamp(2.2rem, 5vw, 3rem)/1 var(--font-display, var(--font-ui)); }
-  .add { display: inline-flex; align-items: center; gap: 0.35rem; border: 1px solid var(--line); background: var(--surface-strong); border-radius: 999px;
-    padding: 0.5rem 0.95rem; font-size: 0.85rem; color: var(--text); transition: transform 0.25s var(--spring); }
-  .add:active { transform: scale(0.95); }
-  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; }
-  .tile, .card { background: var(--surface-strong); border: 1px solid var(--line); border-radius: 22px; padding: 1rem 1.1rem;
+  .sante { container: sante / inline-size; width: 100%; max-width: 80rem; margin: 0 auto; padding: 1.2rem clamp(1rem, 3vw, 2rem) 6rem; display: flex; flex-direction: column; gap: 1rem; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; animation: enter 0.7s var(--ease-out, ease-out) both; }
+  .kicker { margin: 0; color: var(--muted); font-size: 0.76rem; }
+  h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
+  .add { display: inline-flex; align-items: center; gap: 0.4rem; border: 1px solid var(--line); background: var(--surface-strong); border-radius: 999px;
+    padding: 0.55rem 1rem; font-size: 0.88rem; color: var(--text); transition: transform 0.25s var(--spring), background 0.2s; }
+  .add:hover { background: var(--hover); }
+  .add:active { transform: scale(0.96); }
+  .tabs { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
+  .tabs button { border: none; background: none; padding: 0.6rem 0.2rem 0.7rem; font-size: 0.9rem; color: var(--muted); transition: color 0.25s; white-space: nowrap; }
+  .tabs button.on { color: var(--text); }
+  .ink { position: absolute; bottom: -1px; left: 0; width: 25%; height: 2px; background: var(--text); border-radius: 2px;
+    transform: translateX(calc(var(--x) * 100%)); transition: transform 0.45s var(--spring); }
+  @media (min-width: 700px) { .tabs { width: 34rem; } }
+
+  .overview { display: grid; gap: 0.9rem; }
+  @container sante (min-width: 900px) { .overview { grid-template-columns: minmax(0, 1fr) 21rem; } }
+  .holo { position: relative; height: clamp(30rem, 72vh, 44rem); border-radius: 26px; overflow: hidden; isolation: isolate;
+    background:
+      radial-gradient(ellipse 60% 45% at 50% 88%, rgba(40, 150, 255, 0.22), transparent 70%),
+      radial-gradient(ellipse at 50% 40%, #0f2445 0%, #0a1830 45%, #050b18 100%);
+    border: 1px solid rgba(90, 210, 255, 0.18); box-shadow: inset 0 0 90px rgba(60, 160, 255, 0.1);
+    animation: enter 0.7s var(--ease-out, ease-out) both; }
+  .holo::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.5;
+    background-image: linear-gradient(rgba(90, 210, 255, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(90, 210, 255, 0.06) 1px, transparent 1px);
+    background-size: 36px 36px; mask-image: radial-gradient(ellipse at 50% 60%, #000 20%, transparent 75%); }
+  .holo::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+    background: repeating-linear-gradient(0deg, rgba(120, 200, 255, 0.03) 0 1px, transparent 1px 3px); }
+
+  .side { display: flex; flex-direction: column; gap: 0.8rem; min-width: 0; }
+  .card { background: var(--surface-strong); border: 1px solid var(--line); border-radius: 22px; padding: 1rem 1.1rem;
     animation: enter 0.7s var(--ease-out, ease-out) both; animation-delay: calc(0.05s + var(--i) * 60ms); min-width: 0; }
-  .tile { display: flex; flex-direction: column; gap: 0.35rem; }
-  .lbl { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--muted); font-size: 0.8rem; }
-  .tile strong { font: 400 2.1rem/1.05 var(--font-display, var(--font-ui)); font-variant-numeric: tabular-nums; }
-  .tile strong.mid { font-size: 1.6rem; }
-  .sub { color: var(--muted); font-size: 0.78rem; }
-  .big { background: linear-gradient(160deg, color-mix(in srgb, #5b6bd6 16%, var(--surface-strong)), var(--surface-strong)); }
-  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.9rem; }
-  h3 { margin: 0; font: 500 1rem var(--font-ui); }
-  .muted { color: var(--muted); font-size: 0.78rem; }
+  .form { display: grid; grid-template-columns: 7.2rem 1fr; gap: 1rem; align-items: center; }
+  .ring { position: relative; width: 7.2rem; aspect-ratio: 1; }
+  .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 9; }
+  .ring .track { stroke: var(--line); }
+  .ring .fill { stroke: #5ad2ff; stroke-linecap: round; stroke-dasharray: var(--p) 1; transition: stroke-dasharray 1.2s var(--ease-out, ease-out);
+    filter: drop-shadow(0 0 6px rgba(90, 210, 255, 0.5)); animation: draw 1.2s 0.3s var(--ease-out, ease-out) both; }
+  .ring > div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+  .ring strong { font: 300 2.4rem/1 var(--font-display); font-variant-numeric: tabular-nums; }
+  .ring span { font-size: 0.72rem; color: var(--muted); }
+  .parts { display: flex; flex-direction: column; gap: 0.42rem; min-width: 0; }
+  h3 { margin: 0 0 0.15rem; font: 500 1rem var(--font-ui); }
+  .part { display: grid; grid-template-columns: 1fr 3.6rem; gap: 0.5rem; align-items: center; font-size: 0.76rem; color: var(--muted); }
+  .part i { height: 5px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .part b { display: block; height: 100%; border-radius: inherit; background: #5ad2ff; transition: width 0.9s var(--ease-out, ease-out); }
+  .muted { margin: 0; color: var(--muted); font-size: 0.76rem; }
 
-  .bars { position: relative; height: 11rem; display: grid; grid-template-columns: repeat(30, 1fr); gap: 3px; align-items: end; }
-  .bar { height: 100%; border: none; background: none; padding: 0; display: flex; align-items: flex-end; cursor: pointer; }
-  .bar span { width: 100%; height: var(--h); border-radius: 5px 5px 2px 2px; background: color-mix(in srgb, #5b6bd6 45%, var(--surface));
-    transform-origin: bottom; animation: grow 0.6s var(--ease-out, ease-out) both; animation-delay: calc(0.3s + var(--i) * 12ms); transition: filter 0.2s; }
-  .bar.ok span { background: #5b6bd6; }
-  .bar.none span { background: var(--line); }
-  .bar:hover span { filter: brightness(1.1); }
-  .goal { position: absolute; left: 0; right: 0; border-top: 1.5px dashed color-mix(in srgb, var(--text) 35%, transparent); pointer-events: none; z-index: 1; }
-  .goal em { position: absolute; right: 0; top: -1.15rem; font-style: normal; font-size: 0.68rem; color: var(--muted); background: var(--surface-strong); padding: 0 0.2rem; }
-  .xl { display: grid; grid-template-columns: repeat(30, 1fr); gap: 3px; margin-top: 0.35rem; font-size: 0.64rem; color: var(--muted); }
-  .xl span { white-space: nowrap; overflow: visible; display: flex; justify-content: flex-end; }
-
-  .when { display: flex; flex-direction: column; gap: 0.3rem; }
-  .axis { position: relative; height: 1rem; margin-left: 4.2rem; font-size: 0.66rem; color: var(--muted); }
-  .axis span { position: absolute; transform: translateX(-50%); }
-  .row { display: grid; grid-template-columns: 4.2rem 1fr; align-items: center; }
-  .day { font-size: 0.74rem; color: var(--muted); }
-  .lane { position: relative; height: 0.85rem; }
-  .lane i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
-  .seg { position: absolute; top: 0.1rem; bottom: 0.1rem; border-radius: 999px; background: color-mix(in srgb, #5b6bd6 55%, var(--surface)); }
-  .seg.ok { background: #5b6bd6; }
-
-  .notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-  .notes li { display: grid; grid-template-columns: 7rem 1fr; gap: 0.6rem; font-size: 0.88rem; }
-  .notes .d { color: var(--muted); font-size: 0.8rem; }
-  .next { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.82rem; text-align: center; }
+  .organs { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+  .organ { display: flex; flex-direction: column; gap: 0.15rem; text-align: left; border: 1px solid var(--line); background: var(--surface-strong);
+    border-radius: 18px; padding: 0.75rem 0.85rem; color: var(--text); min-width: 0;
+    animation: enter 0.7s var(--ease-out, ease-out) both; animation-delay: calc(0.05s + var(--i) * 50ms);
+    transition: border-color 0.2s, transform 0.25s var(--spring), box-shadow 0.25s; }
+  .organ:hover { border-color: color-mix(in srgb, var(--c) 55%, var(--line)); }
+  .organ:active { transform: scale(0.97); }
+  .organ.on { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent); }
+  .organ .nm { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.74rem; color: var(--muted); }
+  .organ .nm i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+  .organ strong { font: 400 1.35rem/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+  .organ small { font-size: 0.7rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .credit { margin: -0.3rem 0 0; font-size: 0.66rem; color: var(--muted); opacity: 0.7; }
+  .soon p { margin-top: 0.3rem; }
   .err { color: var(--bad, #c0392b); }
 
-  @media (max-width: 900px) { .tiles { grid-template-columns: 1fr 1fr; } }
+  @container sante (max-width: 899px) {
+    .organs { grid-template-columns: repeat(3, 1fr); }
+  }
   @media (max-width: 520px) {
-    .bars { gap: 2px; height: 9rem; }
-    .xl { gap: 2px; }
-    .notes li { grid-template-columns: 1fr; gap: 0.1rem; }
-    .tile strong { font-size: 1.7rem; }
-    .tile strong.mid { font-size: 1.25rem; }
+    .holo { height: 34rem; border-radius: 22px; }
+    .organs { grid-template-columns: 1fr 1fr; }
+    .tabs button { font-size: 0.82rem; }
+    .form { grid-template-columns: 6rem 1fr; }
+    .ring { width: 6rem; }
+    .ring strong { font-size: 2rem; }
   }
   @keyframes enter { from { opacity: 0; transform: translateY(10px); } }
-  @keyframes grow { from { transform: scaleY(0); } }
-  @media (prefers-reduced-motion: reduce) { .tile, .card, .bar span { animation: none; } }
+  @keyframes draw { from { stroke-dasharray: 0 1; } }
+  @media (prefers-reduced-motion: reduce) { .card, .organ, .holo, .head { animation: none; } }
 </style>

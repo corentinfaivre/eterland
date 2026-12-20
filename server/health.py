@@ -1,11 +1,12 @@
-"""Page Santé: /api/health/... Le sommeil pour l'instant (une nuit par jour, demandée à la première
-ouverture de la journée) ; le corps, les montres et le reste viendront s'y ajouter."""
+"""Page Santé: /api/health/... Le sommeil (une nuit par jour, demandée à la première ouverture de la journée)
+et le corps (score de forme du matin, muscles travaillés de la semaine pour l'hologramme). Les montres viendront
+s'y ajouter."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core import settings, sleep
+from core import body, settings, sleep
 from core.review import current_day
 from server.life import LifeService, locked
 
@@ -18,7 +19,7 @@ class SleepBody(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
-def health_router(service: LifeService, user) -> APIRouter:
+def health_router(service: LifeService, user, gym=None) -> APIRouter:
     router = APIRouter(prefix="/api/health", dependencies=[Depends(user)])
 
     def today():
@@ -33,7 +34,12 @@ def health_router(service: LifeService, user) -> APIRouter:
     @router.get("")
     @locked
     def page():
-        return {"sleep": overview()}
+        sleep_data = overview()
+        out = {"sleep": sleep_data}
+        if gym is not None:
+            gym.reload()
+            out["body"] = body.overview(service.db, gym.catalog, sleep_data, today())
+        return out
 
     @router.post("/sleep")
     @locked

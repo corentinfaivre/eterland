@@ -40,7 +40,7 @@ DIST = ROOT / "app" / "dist"
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
-                                "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+                                "script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
                                 "form-action 'self'"),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -238,9 +238,10 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     # ------------------------------------------------------------------ Life page
     if life is not None:
         app.include_router(life_router(life, user, stream_coach))
-        app.include_router(gym_router(GymService(life), user, stream_coach))
+        gym_service = GymService(life)
+        app.include_router(gym_router(gym_service, user, stream_coach))
         app.include_router(nutrition_router(life, user, stream_coach))
-        app.include_router(health_router(life, user))
+        app.include_router(health_router(life, user, gym_service))
         app.include_router(agenda_router(agenda_service, user, stream_coach))
         app.include_router(briefing_router(briefing_service, user))
         app.include_router(settings_router(agenda_service, user, stream_agent, stream_coach,
