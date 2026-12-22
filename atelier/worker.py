@@ -66,13 +66,24 @@ RESUME = ("REPRISE : ce travail a été interrompu. Garde les fichiers déjà é
 # everything again. Two conversations, not one: the first may use the web, the second has a shell, never both.
 MAKERS = ("sheherazade", "dedale")
 WARM = 50 * 60              # seconds: later the plan no longer keeps the conversation at hand, reading it again costs more
-HEAVY = 90_000              # average tokens read at each turn: beyond, a new conversation from the files is cheaper
+HEAVY = 230_000             # average tokens read at each turn: beyond, a new conversation from the files is cheaper
 THRIFT = """
 
 ÉCONOMIE : chaque action relit toute la conversation. Regroupe les commandes et les écritures, lis seulement les parties
-utiles des fichiers, ne relis pas un fichier que tu viens d'écrire, regroupe les images à contrôler dans une planche.
+utiles des fichiers, ne relis pas un fichier que tu viens d'écrire. N'ouvre pas les scripts des autres vidéos. Une vidéo
+complète tient en 40 à 60 actions, toutes étapes comprises : une même commande corrige, rend les images de contrôle et les
+assemble en une seule planche. Jamais d'image ouverte une par une. Les sorties des commandes : les dernières lignes seulement.
 Aucun contrôle n'est supprimé pour autant."""
 NEXT_TASK = "SUITE du même travail : tu as déjà lu les règles et les fichiers de cette vidéo, ne les relis pas.\n\n"
+DRAW_CHECK = """
+
+Lis une seule fois, en une commande, le kit et le code d'une seule vidéo déjà faite, comme modèle. Écris les personnages, les
+décors et le montage en 3 ou 4 gros blocs. Avant de finir, contrôle toi-même toute la vidéo sur
+des planches (couverture entière, titre non coupé, aucun texte sur un visage, mains et silhouettes nettes, chaque plan
+fidèle au script) et corrige."""
+SHORT_CHECK = """
+
+Une première vérification a déjà eu lieu (factcheck.md). Contrôle seulement les phrases corrigées depuis, rien d'autre."""
 OWN_CHECK = """
 
 Personne ne relit cette planche avant l'animation : compare-la toi-même au guide de style et corrige-la avant de finir."""
@@ -198,10 +209,10 @@ def model_of(home: Path, agent: str) -> dict:
     return (data.get("models") or {}).get(agent) or {}
 
 
-def one_maker(home: Path) -> bool:
+def production(home: Path) -> dict:
     import yaml
     data = yaml.safe_load((home / "pipeline/atelier-settings.yaml").read_text(encoding="utf-8")) or {}
-    return (data.get("production") or {}).get("one_maker") is True
+    return data.get("production") or {}
 
 
 def voice_key(home: Path) -> str:
@@ -250,7 +261,7 @@ class Step:
         self.note = job.get("note") or ""
         self.progress = self.dir / "progress.json"
         self.sessions = self.dir / "sessions.json"
-        self.solo = one_maker(home)
+        self.solo = production(home).get("one_maker") is True
         for folder in (self.dir / "verdicts", self.tmp, home / "work/prompts", home / "work/agent-logs"):
             folder.mkdir(parents=True, exist_ok=True)
 
@@ -307,6 +318,10 @@ class Step:
             text += BOTH_CHECKS + re.sub(r"\{(slug|comp|title|angle|note|round)\}", lambda m: values[m.group(1)], wording)
         if self.solo and task == "characters":
             text += OWN_CHECK
+        if self.solo and task == "drawing":
+            text += DRAW_CHECK
+        if self.solo and task == "factcheck" and self.job["script_rounds"]:
+            text += SHORT_CHECK
         if mark in before["started"]:
             text = RESUME + text
         self._mark("started", mark)
@@ -316,7 +331,7 @@ class Step:
 
         def ask(session: str) -> claude_runner.Run:
             cmd = claude_runner.command(CLAUDE, model=chosen.get("model", ""), effort=chosen.get("effort", ""),
-                                        tools=TOOLS[agent], deny=DENY, system_file=rules, resume=session)
+                                        tools=TOOLS[agent], deny=DENY, system_file=rules, resume=session, lean=True)
             said = (NEXT_TASK if session else "") + text + (THRIFT if self.solo and not session else "")
             _, out, err = run(cmd, self.home, env, AGENT_TIMEOUT, said)
             (self.home / "work/agent-logs" / f"{now():%Y%m%d-%H%M%S}-{self.slug}-{task}.json").write_text(out)
@@ -339,7 +354,11 @@ class Step:
             why = "trop long" if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
             self._report(agent, task, begin, False, why)
             raise Stop("fail", f"{agent}, {task} : {why}") from exc
-        self._report(agent, task, begin, True, "", answer.cost_usd, answer.model)
+        # a conversation gone on with gives its cost since the beginning: only this task counts here
+        last = read_json(self.sessions).get(agent) or {}
+        past = last.get("cost") or 0 if last.get("id") == answer.raw.get("session_id") else 0
+        cost = answer.cost_usd
+        self._report(agent, task, begin, True, "", round(cost - past, 4) if cost and cost >= past else cost, answer.model)
         self._keep(agent, answer)
         found = read_json(verdict)
         for n in (found.get("notify") or [])[:3]:
@@ -366,7 +385,7 @@ class Step:
             return
         used = answer.raw.get("usage") or {}
         read = sum(int(used.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
-        kept = read_json(self.sessions) | {agent: {"id": answer.raw["session_id"], "at": time.time(),
+        kept = read_json(self.sessions) | {agent: {"id": answer.raw["session_id"], "at": time.time(), "cost": answer.cost_usd,
                                                    "read": read // max(1, answer.turns)}}
         self.sessions.write_text(json.dumps(kept))
 
@@ -501,6 +520,8 @@ class Step:
         quality = read_json(self.dir / "quality-draft.json")
         if quality.get("pass") is False:        # a number out of range goes back without asking a model
             raise Stop("fix", f"Mesures bloquantes : {self.faults(quality)}")
+        if self.solo and not production(self.home).get("image_review"):
+            return "Mesures du brouillon correctes", quality.get("score")
         v = self.agent("momos", "critique", judge=True)
         score = v.get("score") if isinstance(v.get("score"), int) else None
         text = v.get("text") or ""
@@ -721,7 +742,7 @@ class Worker:
         chosen = model_of(self.home, "calliope")
         cmd = claude_runner.command(CLAUDE, model=chosen.get("model", ""), effort=chosen.get("chat_effort", "medium"),
                                     tools=TOOLS["calliope"], deny=DENY, system_file=str(rules_file(self.home, "calliope")),
-                                    stream=True, resume=session)
+                                    stream=True, resume=session, lean=True)
         env = claude_runner.environment(("ELEVENLABS_", "TIKTOK_", "ATELIER_WORKER"))
         proc = subprocess.Popen(cmd, cwd=self.home, env=env, text=True, errors="replace", start_new_session=True,
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
