@@ -60,6 +60,10 @@ class ChatBody(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
 
 
+class StudioChat(ChatBody):
+    images: list[str] = Field(default=[], max_length=12)
+
+
 class SubscriptionKeys(BaseModel):
     p256dh: str = Field(min_length=1, max_length=200)
     auth: str = Field(min_length=1, max_length=100)
@@ -153,7 +157,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     # ------------------------------------------------------------------ chat
     @app.get("/api/chat/{agent}", dependencies=[Depends(user)])
     def history(agent: str, before: int | None = None):
-        if agent not in ("coach", "themis", "athena"):
+        if agent not in ("coach", "themis", "athena", "calliope"):
             raise HTTPException(404)
         return {"messages": store.messages(agent, before=before)}
 
@@ -165,6 +169,16 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     async def send_athena(body: ChatBody):
         sid = session_id().replace("eterland-web-", "athena-")
         return await stream_agent("athena", lambda: coach.stream(athena.wrap(body.text), sid), body.text, sid)
+
+    @app.post("/api/chat/calliope", dependencies=[Depends(user)])
+    async def send_calliope(body: StudioChat):
+        if studio is None:
+            raise HTTPException(404)
+        sid, week, shown = session_id().replace("eterland-web-", "calliope-"), f"{studio.now():%G-%V}", body.text
+        if body.images:
+            studio.store.put("stats_week", week)
+            shown += f"\n\n({len(body.images)} capture{'s' if len(body.images) > 1 else ''})"
+        return await stream_agent("calliope", lambda: studio.chat(body.text, body.images, week), shown, sid)
 
     async def stream_coach(prompt: str, shown: str, images: list[str], finish=None,
                            temporary: bool = False) -> StreamingResponse:

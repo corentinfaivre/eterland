@@ -15,7 +15,7 @@
     <span class="title">{job.title}</span>
     <span class="foot">
       <span class="state">{l.label}{#if job.score !== null && ['ready', 'notified', 'held', 'published'].includes(job.state)}<b>{job.score}</b>{/if}</span>
-      <Steps {job} />
+      {#if !job.own}<Steps {job} />{/if}
     </span>
   </span>
 </button>
@@ -41,9 +41,9 @@
   .state b { font-variant-numeric: tabular-nums; }
   .you .state { color: var(--heat-4); }
   .bad .state { color: var(--bad); }
-  .art { color: #fff; }
-  .art .title { display: none; }
-  .art::after { content: ''; position: absolute; inset: 60% 0 0; background: linear-gradient(transparent, rgba(0, 0, 0, 0.78)); }
-  .art .foot { z-index: 1; margin-top: auto; }
+  .screen.art { color: #fff; justify-content: flex-end; }
+  .art .title { order: 1; z-index: 1; margin-top: auto; padding-bottom: 0.35rem; font-size: 1.08rem; color: #fff; -webkit-line-clamp: 3; line-clamp: 3; }
+  .art::after { content: ''; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent, rgba(0, 0, 0, 0.82) 65%); }
+  .art .foot { z-index: 1; order: 2; }
   .frame .art .state { color: #fff; }
 </style>

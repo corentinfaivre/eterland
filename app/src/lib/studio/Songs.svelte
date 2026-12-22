@@ -2,18 +2,32 @@
   // The music library: how many songs are usable, and a way to send new ones with a note for the agents.
   import { api } from '../api.js';
   import Icon from '../look/Icon.svelte';
-  let { songs = [], count = null, min = 0, onadded } = $props();
+  let { songs = [], library = null, count = null, min = 0, onadded } = $props();
   let file = $state(null);
   let title = $state('');
   let note = $state('');
   let busy = $state(false);
   let error = $state('');
   let input = $state();
+  let playing = $state('');
+  let player = $state();
+  let at = $state(0);
+
+  const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  function play(s) {
+    if (playing === s.file) { player.pause(); playing = ''; return; }
+    playing = s.file;
+    at = 0;
+    player.src = api.studio.song(s.file);
+    player.currentTime = s.starts?.[0] ?? 0;         // where the agents would start it
+    player.play().catch((e) => { if (e.name !== 'AbortError') { error = 'Ce morceau ne se lit pas ici.'; playing = ''; } });
+  }
+  const waiting = $derived(songs.filter((s) => !library || s.state !== 'ok'));
 
   function choose(e) {
     file = e.currentTarget.files?.[0] ?? null;
     title = file ? file.name.replace(/\.[^.]+$/, '').replaceAll('_', ' ') : '';
-    error = file && file.size > 40e6 ? 'Ce fichier dépasse 40 Mo.' : '';
+    error = file && file.size > 18e6 ? 'Ce fichier dépasse 18 Mo : envoie-le en mp3.' : '';
   }
   function reset() { file = null; title = note = error = ''; if (input) input.value = ''; }
   async function send(e) {
@@ -36,15 +50,31 @@
     <label>Titre<input bind:value={title} required maxlength="140" /></label>
     <label>Consigne pour les agents<input bind:value={note} maxlength="200" placeholder="Commence à 2 min 06" /></label>
     {#if error}<p class="bad" role="alert">{error}</p>{/if}
-    <div class="btns"><button type="button" onclick={reset}>Annuler</button><button class="main" disabled={busy || file.size > 40e6}>{busy ? 'Envoi…' : 'Envoyer'}</button></div>
+    <div class="btns"><button type="button" onclick={reset}>Annuler</button><button class="main" disabled={busy || file.size > 18e6}>{busy ? 'Envoi…' : 'Envoyer'}</button></div>
   </form>
 {:else}
   <label class="drop"><input bind:this={input} type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac" onchange={choose} />
     <Icon name="music" />Ajouter un morceau</label>
 {/if}
-{#if songs.length}
+{#if error && !file}<p class="bad" role="alert">{error}</p>{/if}
+{#if library?.length}
+  <audio bind:this={player} ontimeupdate={() => (at = player.currentTime)} onended={() => (playing = '')}></audio>
+  <ul class="library">
+    {#each library as s (s.file)}
+      {@const on = playing === s.file}
+      <li class:off={!s.usable}>
+        <button class="round" class:on onclick={() => play(s)} aria-label="{on ? 'Arrêter' : 'Écouter'} {s.title}"><Icon name={on ? 'pause' : 'play'} size={17} /></button>
+        <div><b>{s.title}</b>
+          {#if on}<input type="range" min="0" max={s.seconds} step="1" value={at} oninput={(e) => (player.currentTime = +e.currentTarget.value)} aria-label="Position dans {s.title}" />
+          {:else}<span>{s.usable ? (s.starts?.length ? `Départ à ${clock(s.starts[0])}` : 'Utilisable') : 'Pas utilisable pour une vidéo'}</span>{/if}</div>
+        <time>{clock(on ? at : s.seconds)}</time>
+      </li>
+    {/each}
+  </ul>
+{/if}
+{#if waiting.length}
   <ul>
-    {#each songs as s (s.id)}
+    {#each waiting as s (s.id)}
       <li class={s.state}><b>{s.title}</b>
         <span>{s.state === 'waiting' ? 'Analyse dans quelques minutes' : s.text || (s.state === 'ok' ? 'Dans la bibliothèque' : 'Refusé')}</span>
         {#if s.note}<q>{s.note}</q>{/if}</li>
@@ -76,4 +106,11 @@
   q { quotes: '« ' ' »'; }
   li span { color: var(--muted); }
   li.refused span { color: var(--bad); }
+  .library li { flex-direction: row; align-items: center; gap: 0.75rem; min-height: 3.6rem; }
+  .library div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }
+  .library .off b { color: var(--muted); }
+  .library time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .library input { width: 100%; height: 1.05rem; margin: 0; padding: 0; accent-color: var(--accent); }
+  .round { width: 2.5rem; height: 2.5rem; flex: none; border-radius: 50%; border: 1px solid var(--line); background: none; display: grid; place-items: center; }
+  .round.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 </style>

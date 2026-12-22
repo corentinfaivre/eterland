@@ -61,6 +61,8 @@ export function until(iso) {
   const d = new Date(iso);
   return d.toDateString() === new Date().toDateString() ? `jusqu'à ${hour(iso)}` : `jusqu'au ${stamp(iso)}`;
 }
+export const percent = (v) => `${String(Math.round(v * 10) / 10).replace('.', ',')} %`;
+export const nextDay = (iso, n = 1) => { const d = new Date(`${iso}T12:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv'); };
 export const dollars = (v) => `${(v ?? 0).toFixed(2).replace('.', ',')} $`;
 export const PAUSES = [
   { label: '1 heure', hours: 1 }, { label: '4 heures', hours: 4 }, { label: '1 jour', hours: 24 },

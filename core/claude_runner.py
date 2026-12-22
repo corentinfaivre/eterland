@@ -34,9 +34,10 @@ class Run:
 
 
 def command(binary: str, *, model: str = "", effort: str = "", tools: tuple[str, ...] = (), deny: tuple[str, ...] = (),
-            system_file: str = "", mcp_config: str = "") -> list[str]:
-    """The prompt goes on stdin. Only the listed tools can run; anything else is refused without asking."""
-    cmd = [binary, "-p", "--output-format", "json", "--permission-mode", "dontAsk", "--strict-mcp-config"]
+            system_file: str = "", mcp_config: str = "", stream: bool = False, resume: str = "") -> list[str]:
+    """The prompt goes on stdin. Only the listed tools can run; anything else is refused without asking.
+    stream: one JSON event per line, for a chat. resume: the session to go on with."""
+    cmd = [binary, "-p", "--output-format", *(["stream-json", "--verbose"] if stream else ["json"]), "--permission-mode", "dontAsk", "--strict-mcp-config"]
     if mcp_config:
         cmd += ["--mcp-config", mcp_config]
     if model:
@@ -49,7 +50,21 @@ def command(binary: str, *, model: str = "", effort: str = "", tools: tuple[str,
         cmd += ["--disallowedTools", ",".join(deny)]
     if system_file:
         cmd += ["--append-system-prompt-file", system_file]
+    if resume:
+        cmd += ["--resume", resume]
     return cmd
+
+
+def plan_usage(text: str) -> dict:
+    """The answer of `claude -p "/usage"` (free): {"five": 2, "five_resets": "...", "week": 14, "resets": "..."}."""
+    out: dict = {}
+    for line in text.splitlines():
+        m = re.search(r"current (session|week \(all models\))[^\d]*(\d+(?:\.\d+)?)% used", line, re.I)
+        if m:
+            week, when = m[1].lower() != "session", re.search(r"resets (.+?)(?: \([^)]*\))?\s*$", line)
+            out["week" if week else "five"] = float(m[2])
+            out["resets" if week else "five_resets"] = when[1] if when else ""
+    return out
 
 
 def environment(drop: tuple[str, ...] = (), **extra: str) -> dict[str, str]:

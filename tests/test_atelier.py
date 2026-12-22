@@ -3,6 +3,7 @@ import json
 import os
 import stat
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -266,6 +267,7 @@ def test_pause_api(studio):
 FAKE_CLAUDE = """#!/usr/bin/env python3
 import json, os, re, sys
 from pathlib import Path
+if "/usage" in sys.argv: print(json.dumps({"result": "Current week (all models): 14% used · resets Dec 27, 11am (Europe/Paris)"})); sys.exit()
 text = sys.stdin.read()
 task, slug = re.search(r"TASK (\\w+) (\\S+)", text).groups()
 home = Path.cwd(); d = home / "videos" / slug; out = home / "work/engine/out"
@@ -346,6 +348,8 @@ def shop(tmp_path, monkeypatch, studio):
     w.calls = lambda: (home / "calls.txt").read_text().split()
     w.state = lambda: studio.get("/api/atelier").json()["jobs"][0]["state"]
     monkeypatch.setattr(worker, "now", lambda: studio.clock[0])
+    free = type("Usage", (), {"free": 20e9})        # not the disk of the machine that runs the tests
+    monkeypatch.setattr(worker.shutil, "disk_usage", lambda path: free)
     return w
 
 
@@ -454,3 +458,210 @@ def test_a_song_goes_from_the_page_to_the_library(shop):
 
 def test_the_composition_has_the_name_given_by_new_video():
     assert [worker.composition(s) for s in ("icare-2", "300-spartiates")] == ["Icare2", "300Spartiates"]
+
+
+# ---------------------------------------------------------------------- the days before the automatic start
+def test_the_clock_waits_for_the_first_day(store):
+    store.put("auto_from", "2027-01-07")
+    late = store.add("Icare", T0)
+    assert late["planned_date"] == "2027-01-07"
+    soon = store.add("Médée", T0, day=date(2027, 1, 5))
+    assert store.claim(at(4, 22)) is None and "07/01" in store.waiting(soon, at(4, 22))
+    early = store.add("Charlemagne", T0, day=date(2027, 1, 6), asap=True)
+    assert (early["asap"], early["early"], early["planned_date"]) == (0, 1, "2027-01-06")
+    assert store.claim(T0)["id"] == early["id"]                     # made at once, published on its day
+
+
+def test_a_trial_can_get_a_day(store):
+    job = store.add("Charlemagne", T0, asap=True)
+    job = store.move(job["id"], T0, date(2027, 1, 7))
+    assert (job["asap"], job["early"], job["planned_date"]) == (0, 1, "2027-01-07")
+
+
+def test_one_video_in_five_asks_to_follow(store):
+    asked = []
+    for i in range(11):
+        store.add(f"Sujet {i}", T0, asap=True)
+        job = store.claim(T0)
+        asked.append(job["follow"])
+        store.finish(job["id"], "script", "ok", T0)
+        store.cancel(job["id"], T0) if i == 0 else store._set(job["id"], T0, state="published")
+    assert asked[1:].count(1) == 2
+    first = asked.index(1)
+    assert asked[first + 5] == 1
+
+
+# ---------------------------------------------------------------------- videos made elsewhere
+MP4 = b"\0\0\0\x18ftypmp42" + b"\0" * 5000
+
+
+def send_video(studio, data=MP4, token="ab" * 8, piece=2000, **body):
+    at_ = 0
+    while at_ < len(data):
+        r = studio.post(f"/api/atelier/upload/{token}?at={at_}", content=data[at_:at_ + piece])
+        assert r.status_code == 200, r.text
+        at_ = r.json()["size"]
+    return studio.post("/api/atelier/own", json={"upload": token, "name": "film.mp4", "title": "Thésée", **body})
+
+
+def test_my_own_video_waits_for_its_day(studio):
+    store = studio.service.store
+    r = send_video(studio, day="2027-01-05", caption="Une légende", comment="Une question ?")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["own"] and d["state"] == "ready" and d["caption"] == "Une légende" and d["files"]["video"] == "thesee.mp4"
+    assert studio.get(f"/api/atelier/jobs/{d['id']}/files/thesee.mp4").content == MP4
+    assert store.claim(at(5, 12)) is None                           # the agents never touch it
+    assert studio.post(f"/api/atelier/jobs/{d['id']}/feedback", json={"text": "x", "redo": True}).status_code == 422
+    d = studio.post(f"/api/atelier/jobs/{d['id']}/texts", json={"caption": "Autre", "comment": ""}).json()
+    assert d["caption"] == "Autre"
+    store.tick(at(5, 19, 30))
+    assert store.job(d["id"])["state"] == "notified"
+    assert send_video(studio, day="2027-01-05").status_code == 422   # the day is taken
+    studio.post(f"/api/atelier/jobs/{d['id']}/cancel")
+    assert not (store.own_videos / "thesee").exists()
+
+
+def test_uploads_are_checked(studio):
+    assert send_video(studio, data=b"pas une video" * 200).status_code == 422
+    assert studio.post("/api/atelier/upload/..%2Fx?at=0", content=b"x").status_code in (404, 422)
+    assert studio.post("/api/atelier/own", json={"upload": "cd" * 8, "name": "a.mp4", "title": "Rien"}).status_code == 422
+    studio.post(f"/api/atelier/upload/{'ef' * 8}?at=0", content=b"abc")
+    assert studio.post(f"/api/atelier/upload/{'ef' * 8}?at=9", content=b"zz").json() == {"size": 3}
+
+
+# ---------------------------------------------------------------------- library, weekly limit
+def test_songs_can_be_played(studio, tmp_path):
+    folder = tmp_path / "shop/pipeline/music-library"
+    folder.mkdir(parents=True)
+    (folder / "a.mp3").write_bytes(b"0123456789")
+    (folder / "INDEX.md").write_text("x")
+    r = studio.get("/api/atelier/library/a.mp3", headers={"Range": "bytes=0-3"})
+    assert r.status_code == 206 and r.content == b"0123"
+    for name in ("INDEX.md", "..%2F..%2Fdb.sqlite", "b.mp3"):
+        assert studio.get(f"/api/atelier/library/{name}").status_code == 404
+
+
+USAGE = """You are currently using your subscription
+
+Current session: 2% used · 17m of 5h · resets Dec 22, 5:50pm (Europe/Paris)
+Current week (all models): 14% used · day 3 of 7 · resets Dec 27, 11am (Europe/Paris)
+"""
+
+
+def test_the_weekly_limit_is_measured_around_each_step(store):
+    seen = claude_runner.plan_usage(USAGE)
+    assert seen == {"five": 2.0, "five_resets": "Dec 22, 5:50pm", "week": 14.0, "resets": "Dec 27, 11am"}
+    assert claude_runner.plan_usage("rien") == {}
+    job = store.add("Icare", T0, asap=True)
+    for a, b in ((10, 12), (12, 12), (12, 13)):
+        store.usage(T0, {"week": a, "resets": "x"}, {"week": b, "resets": "x"}, job["id"])
+    store.usage(T0, {"week": 99, "resets": "x"}, {"week": 1, "resets": "y"}, job["id"])     # a new week began
+    assert store.usage_of(job["id"]) == 3
+    view = store.usage_view(T0)
+    assert view["week"] == 1 and view["studio_7d"] == 3 and view["per_video"] is None
+    store._set(job["id"], T0, state="ready")
+    assert store.usage_view(T0)["per_video"] == 3
+
+
+# ---------------------------------------------------------------------- Calliope
+def talk(studio, events, text="Salut", **kw):
+    """Plays the worker's side of the chat with these events, and returns what the page receives."""
+    import asyncio
+    service = studio.service
+
+    service.asks = asyncio.Queue()          # one event loop per call here
+    async def both():
+        got = []
+
+        async def page():
+            async for e in service.chat(text, **kw):
+                got.append(e)
+
+        async def shop():
+            ask = await service.asks.get()
+            for e in events:
+                await service.talks[ask["id"]].put({"text": "", "cost_usd": None, **e})
+            return ask
+        ask, _ = await asyncio.gather(shop(), page())
+        return ask, got
+    return asyncio.run(both())
+
+
+def test_calliope_acts_only_through_the_listed_actions(studio):
+    answer = ('C\'est noté.\n```actions\n[{"do": "add", "title": "Médée", "day": "2027-01-08"}, {"do": "publish", "id": 1}, '
+              '{"do": "pause", "who": "dedale", "hours": 3}, {"do": "move", "id": 99}, {"do": "add"}]\n```')
+    ask, got = talk(studio, [{"type": "session", "text": "s1"}, {"type": "delta", "text": answer}, {"type": "end"}])
+    text = got[0]["text"]
+    assert "```" not in text and "✓ Sujet ajouté : **Médée**, 08/01" in text and "✓ En pause : dedale, 3 h" in text
+    assert text.count("✗ Pas fait") == 3
+    assert ask["session"] == "" and ask["state"]["videos"] == []
+    ask, _ = talk(studio, [{"type": "end"}])
+    assert ask["session"] == "s1" and ask["state"]["videos"][0]["titre"] == "Médée"
+
+
+def test_calliope_answers_while_the_workshop_is_paused(studio):
+    studio.post("/api/pauses", json={"scope": "pole", "target": "Atelier des Muses", "hours": 48})
+    assert studio.service.refuse("calliope") is None
+    _, got = talk(studio, [{"type": "delta", "text": '```actions\n{"do": "resume", "who": "tout"}\n```'}, {"type": "end"}])
+    assert got[0]["text"] == "✓ Reprise : tout" and pauses.active(studio.service.store.conn, T0) == []
+
+
+def test_chat_says_when_the_worker_is_away(studio, monkeypatch):
+    import asyncio
+    from server.coach import CoachError
+    monkeypatch.setattr(api, "PICKED_UP", 0.05)
+
+    async def go():
+        async for _ in studio.service.chat("Salut"):
+            pass
+    with pytest.raises(CoachError):
+        asyncio.run(go())
+
+
+CHAT_CLAUDE = """#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+text = sys.stdin.read()
+if "/usage" in sys.argv: sys.exit(0)
+Path("asked.json").write_text(json.dumps([sys.argv[1:], text]))
+if "--resume" in sys.argv: sys.exit(1)
+Path("pipeline/atelier-settings.yaml").write_text("production: [cassé")
+for e in ({"type": "system", "session_id": "s9"},
+          {"type": "assistant", "session_id": "s9", "message": {"content": [{"type": "tool_use", "name": "Read"}]}},
+          {"type": "assistant", "session_id": "s9", "message": {"content": [{"type": "text", "text": "Bonjour"}]}},
+          {"type": "result", "total_cost_usd": 0.2}):
+    print(json.dumps(e), flush=True)
+"""
+
+
+def test_worker_side_of_the_chat(shop, monkeypatch):
+    Path(worker.CLAUDE).write_text(CHAT_CLAUDE)
+    before = (shop.home / "pipeline/atelier-settings.yaml").read_text()
+    sent = []
+
+    class Fake:
+        def post(self, path, body=None, tries=1):
+            if path == "chat":
+                return {"ask": {"id": "a1", "text": "Salut", "state": {"x": 1}, "session": "vieux", "images": ["c.png"], "week": "2027-01"}}
+            sent.append(body)
+
+        def fetch(self, path, target):
+            assert path == "stats/2027-01/c.png"
+            target.write_bytes(b"png")
+    monkeypatch.setattr(shop, "api", Fake())
+    assert shop.chat()
+    assert [e["type"] for e in sent] == ["session", "tool", "delta", "usage", "end"]
+    args, text = json.loads((shop.home / "asked.json").read_text())
+    assert "--resume" not in args and "stream-json" in args and "Salut" in text and "captures/2027-01/c.png" in text
+    tools = args[args.index("--allowedTools") + 1]
+    assert "Bash" not in tools and "Write" not in tools
+    assert (shop.home / "pipeline/atelier-settings.yaml").read_text() == before
+
+
+def test_stats_captures(studio):
+    assert studio.post("/api/atelier/stats", content=b"%PDF").status_code == 422
+    name = studio.post("/api/atelier/stats", content=b"\x89PNG....").json()["name"]
+    r = studio.get(f"/api/atelier/worker/stats/2027-01/{name}", headers=auth())
+    assert r.status_code == 200 and r.content == b"\x89PNG...."
+    assert studio.get("/api/atelier/worker/stats/..%2F..%2Fx/y", headers=auth()).status_code == 404

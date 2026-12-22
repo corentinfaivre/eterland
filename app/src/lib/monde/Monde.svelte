@@ -107,6 +107,7 @@
   function closeCard() { card = null; qg?.highlight(null); }
   function talk(a) {
     if (a.chat === 'coach') go('coach');
+    else if (a.chat === 'calliope') location.hash = 'studio?chat=1';
     else if (a.chat === 'athena') { athenaDraft = ''; athenaOpen = true; }
     else if (a.page) go(a.page);
   }

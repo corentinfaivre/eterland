@@ -1,22 +1,53 @@
 <script>
   // Studio: the coming videos as a strip of phone screens, what needs an answer, and the workshop behind them
   // (agents, music, what is left to spend). Refreshes itself every 20 s while open.
-  import { onMount } from 'svelte';
-  import { api, ApiError } from '../api.js';
+  import { onMount, tick } from 'svelte';
+  import { api, sendCalliope, ApiError } from '../api.js';
   import Icon from '../look/Icon.svelte';
   import Frame from './Frame.svelte';
+  import Face from './Face.svelte';
+  import Left from './Left.svelte';
+  import Captures from './Captures.svelte';
+  import StartSheet from './StartSheet.svelte';
+  import AgentPanel from '../agent/AgentPanel.svelte';
+  import sprites from '../monde/sprites.json';
+  import { spriteOf } from '../monde/roster.js';
   import Songs from './Songs.svelte';
   import VideoSheet from './VideoSheet.svelte';
   import TopicSheet from './TopicSheet.svelte';
   import PauseSheet from './PauseSheet.svelte';
-  import { look, hour, stamp, until, dollars, needsYou } from './format.js';
+  import { hour, stamp, until, needsYou, dayName, nextDay } from './format.js';
 
   let { onunauthorized } = $props();
   let data = $state(null);
   let error = $state('');
   let video = $state(null);
   let adding = $state(false);
+  let addDay = $state('');
   let pausing = $state(null);
+  let starting = $state(false);
+  let talking = $state(false);
+  let draft = $state('');
+  let images = [];                  // captures that go with the next message
+  let captures = $state();
+  const SUGGEST = ['Propose-moi 7 sujets pour la semaine', 'Où en est la prochaine vidéo ?', 'Qu’est-ce qui te bloque ?', 'Passe la demande d’abonnement à une vidéo sur quatre'];
+  const TOOLS = { Read: 'relit ses dossiers', Glob: 'cherche dans l’atelier', Grep: 'cherche dans l’atelier', WebSearch: 'cherche sur le web', WebFetch: 'lit une source', Edit: 'note un changement' };
+  const calliope = sprites.agents[spriteOf('calliope')]?.south?.src;
+
+  function add(day = '') { addDay = day; adding = true; }
+  async function talk(text = '', names = []) {
+    images = names;
+    draft = '';
+    talking = false;
+    await tick();                   // an open panel must reopen to send the prepared message
+    draft = text;
+    talking = true;
+  }
+  function sendIt(text, onEvent) {
+    const names = images;
+    images = []; draft = '';
+    return sendCalliope(text, names, onEvent);
+  }
 
   async function load() {
     try {
@@ -26,7 +57,7 @@
       if (e instanceof ApiError && e.status === 401) onunauthorized?.(); else error = e.message;
     }
   }
-  const fromHash = () => { const v = Number(new URLSearchParams(location.hash.split('?')[1] ?? '').get('v')); if (v) video = v; };
+  const fromHash = () => { const v = Number(new URLSearchParams(location.hash.split('?')[1] ?? '').get('v')); if (v) video = v; if (location.hash.includes('chat=1')) talk(); if (location.hash.includes('stats=1')) setTimeout(() => captures?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 600); };
   onMount(() => {
     load();
     fromHash();
@@ -41,13 +72,26 @@
   }
 
   const coming = $derived(data ? data.jobs.filter((j) => j.state !== 'published') : []);
+  // The coming week, one frame a day: its videos, or an empty place to fill. Late and later videos around it.
+  const cells = $derived.by(() => {
+    if (!data) return [];
+    const last = nextDay(data.today, 6);
+    const of = (list) => list.map((job) => ({ key: job.id, job }));
+    const out = of(coming.filter((j) => j.asap || j.planned_date < data.today));
+    const done = new Set(data.jobs.filter((j) => j.state === 'published' && !j.asap).map((j) => j.planned_date));
+    for (let day = data.today; day <= last; day = nextDay(day)) {
+      const here = coming.filter((j) => !j.asap && j.planned_date === day);
+      if (here.length) out.push(...of(here)); else if (!done.has(day)) out.push({ key: day, day });
+    }
+    return [...out, ...of(coming.filter((j) => !j.asap && j.planned_date > last))];
+  });
   const published = $derived(data ? data.jobs.filter((j) => j.state === 'published') : []);
   const running = $derived(coming.find((j) => j.running_step));
   const poleAt = $derived(data?.pauses.find((p) => p.scope === 'pole' && p.target === data.pole));
   const pauseOf = (a) => data.pauses.find((p) => p.scope === 'agent' && p.target === a.id);
   const targets = $derived(data ? [
     { scope: 'pole', target: data.pole, name: "Tout l'atelier", about: 'Plus aucune étape ne démarre' },
-    ...data.agents.map((a) => ({ scope: 'agent', target: a.id, name: a.name, about: a.steps.map((s) => data.steps[s]).join(', ') })),
+    ...data.agents.filter((a) => a.id !== 'calliope').map((a) => ({ scope: 'agent', target: a.id, name: a.name, about: a.steps.map((s) => data.steps[s]).join(', ') })),
     { scope: 'step', target: 'publish_notify', name: 'Notification du soir', about: "L'heure de publier" },
   ] : []);
   const status = $derived.by(() => {
@@ -61,7 +105,6 @@
     return coming.length ? 'Rien en cours. La prochaine étape démarre à son heure.' : 'Aucune vidéo prévue.';
   });
   const h = $derived(data?.health ?? {});
-  const credits = $derived(h.credits_left === undefined ? null : h.credits_left.toLocaleString('fr-FR'));
 </script>
 
 <div class="studio">
@@ -69,8 +112,9 @@
     <div><h1>Studio</h1><p class="status" class:alarm={data && !data.worker_ok} aria-live="polite">{status}</p></div>
     {#if data}
       <div class="actions">
-        <button class="pill" onclick={() => (pausing = targets)}><Icon name={poleAt ? 'play' : 'pause'} size={17} />{poleAt ? 'Reprendre' : 'Pause'}</button>
-        <button class="pill dark" onclick={() => (adding = true)}><Icon name="plus" size={17} />Nouveau sujet</button>
+        <button class="pill" onclick={() => talk()}><Face id="calliope" name="Calliope" color="#c9862b" size={1.5} />Calliope</button>
+        <button class="pill" onclick={() => (pausing = targets)} aria-label={poleAt ? "Reprendre l'atelier" : "Mettre en pause"}><Icon name={poleAt ? 'play' : 'pause'} size={17} /><span class="word">{poleAt ? 'Reprendre' : 'Pause'}</span></button>
+        <button class="pill dark" onclick={() => add()}><Icon name="plus" size={17} />Nouvelle vidéo</button>
       </div>
     {/if}
   </header>
@@ -81,16 +125,25 @@
       <ul class="notes">
         {#each data.notes as n (n.id)}
           <li class={n.level}><div><b>{n.title}</b><span>{n.body}</span></div>
+            {#if n.url.includes('stats=1')}<button onclick={() => captures?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>Envoyer</button>{/if}
             {#if n.url.includes('?v=')}<button onclick={() => (video = Number(n.url.split('?v=')[1]))}>Voir</button>{/if}
             <button class="x" onclick={() => dismiss(n.id)} aria-label="Marquer comme lu">×</button></li>
         {/each}
       </ul>
     {/if}
 
+    {#if data.auto_from}
+      <p class="start"><span>Les agents prennent la suite tout seuls à partir de la vidéo de <b>{dayName(data.auto_from, data.today).toLowerCase()}</b>.</span>
+        <button onclick={() => (starting = true)}>Changer</button></p>
+    {/if}
     <div class="strip">
-      {#each coming as j (j.id)}<div class="cell"><Frame job={j} today={data.today} onopen={() => (video = j.id)} /></div>{/each}
-      <div class="cell"><span class="ghost-day">{coming.length ? 'Ensuite' : 'Première vidéo'}</span>
-        <button class="add" onclick={() => (adding = true)}><Icon name="plus" size={26} /><span>Ajouter un sujet</span></button></div>
+      {#each cells as c (c.key)}
+        <div class="cell">
+          {#if c.job}<Frame job={c.job} today={data.today} onopen={() => (video = c.job.id)} />
+          {:else}<span class="ghost-day" class:auto={data.auto_from && c.day === data.auto_from}>{dayName(c.day, data.today)}</span>
+            <button class="add" onclick={() => add(c.day)} aria-label="Ajouter une vidéo, {dayName(c.day, data.today)}"><Icon name="plus" size={26} /><span>Ajouter</span></button>{/if}
+        </div>
+      {/each}
     </div>
 
     <div class="grid">
@@ -99,34 +152,32 @@
         <ul class="team">
           {#each data.agents as a (a.id)}
             {@const p = pauseOf(a)}
-            <li><span class="face" style:--c={a.color}>{a.name[0]}</span>
-              <div><b>{a.name}</b><span>{p ? `En pause ${until(p.until)}` : running?.agent === a.id ? `${data.steps[running.running_step]} en cours` : a.steps.map((s) => data.steps[s]).join(', ')}</span></div>
-              <button class="round" class:on={p} onclick={() => (pausing = targets.filter((t) => t.target === a.id))} aria-label={p ? `Reprendre ${a.name}` : `Mettre ${a.name} en pause`}><Icon name={p ? 'play' : 'pause'} size={16} /></button></li>
+            {@const chief = a.id === 'calliope'}
+            <li class:chief><Face id={a.id} name={a.name} color={a.color} size={chief ? 3.4 : 2.6} />
+              <div><b>{a.name}</b><span>{p ? `En pause ${until(p.until)}` : chief ? 'Dirige l’atelier : sujets, planning, réglages, retours' : running?.agent === a.id ? `${data.steps[running.running_step]} en cours` : a.steps.map((s) => data.steps[s]).join(', ')}</span></div>
+              {#if chief}<button class="pill dark" onclick={() => talk()}>Parler</button>
+              {:else}<button class="round" class:on={p} onclick={() => (pausing = targets.filter((t) => t.target === a.id))} aria-label={p ? `Reprendre ${a.name}` : `Mettre ${a.name} en pause`}><Icon name={p ? 'play' : 'pause'} size={16} /></button>{/if}</li>
           {/each}
         </ul>
       </section>
-      <section><Songs songs={data.songs} count={h.music ?? null} min={data.settings.music_min} onadded={load} /></section>
-      <section>
-        <h3>Ce qu'il reste</h3>
-        <dl>
-          <div><dt>Crédits de voix</dt><dd class:low={h.credits_left < data.settings.credits_warn}>{credits ?? '—'}</dd></div>
-          <div><dt>Place sur le serveur</dt><dd class:low={h.disk_free_gb < data.settings.disk_min_gb}>{h.disk_free_gb === undefined ? '—' : `${String(h.disk_free_gb).replace('.', ',')} Go`}</dd></div>
-          <div><dt>Travail des agents, 7 jours</dt><dd>{dollars(data.cost_week)}</dd></div>
-        </dl>
-        <p class="muted small">Équivalent au prix de l'API : c'est compris dans ton abonnement.{h.credits_reset ? ` Les crédits de voix reviennent le ${new Date(h.credits_reset * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}.` : ''}</p>
-      </section>
-      {#if published.length}
-        <section class="wide"><h3>Publiées</h3>
-          <ul class="done">{#each published as j (j.id)}<li><button onclick={() => (video = j.id)}><b>{j.title}</b><span>{stamp(j.published_at)}</span><i>{j.score ?? ''}</i></button></li>{/each}</ul>
-        </section>
-      {/if}
+      <section><Songs songs={data.songs} library={data.library} count={h.music ?? null} min={data.settings.music_min} onadded={load} /></section>
+      <section><Left usage={data.usage} health={h} settings={data.settings} cost={data.cost_week} /></section>
+      <section bind:this={captures}><Captures onread={(names) => talk('Voici mes stats de la semaine.', names)} /></section>
     </div>
+    {#if published.length}
+      <section><h3>Déjà publiées</h3>
+        <div class="strip small-strip">{#each published as j (j.id)}<div class="cell"><Frame job={j} today={data.today} onopen={() => (video = j.id)} /></div>{/each}</div></section>
+    {/if}
   {/if}
 </div>
 
 <VideoSheet bind:open={() => video !== null, (v) => { if (!v) closeVideo(); }} id={video} today={data?.today} agents={data?.agents} steps={data?.steps} onchanged={load} />
-<TopicSheet bind:open={adding} today={data?.today} onadded={(j) => { load(); video = j.id; }} />
+<TopicSheet bind:open={adding} day={addDay} autoFrom={data?.auto_from} today={data?.today} onadded={(j) => { load(); video = j.id; }} />
 <PauseSheet bind:open={() => pausing !== null, (v) => { if (!v) pausing = null; }} targets={pausing ?? []} pauses={data?.pauses ?? []} onchanged={(p) => { data.pauses = p; load(); }} />
+<StartSheet bind:open={starting} today={data?.today} autoFrom={data?.auto_from} onchanged={load} />
+<AgentPanel bind:open={talking} agent="calliope" name="Calliope" context="le Studio" head={calliope ? `/qg/${calliope}` : ''} send={sendIt} suggestions={SUGGEST} tools={TOOLS} page=""
+  {draft} autosend={!!draft} {onunauthorized} ondone={load}
+  empty="Demande un sujet, un changement de planning ou de réglage, ou dis ce que tu as pensé d'une vidéo." />
 
 <style>
   .studio { container: studio / inline-size; width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.2rem 1rem 6rem; display: flex; flex-direction: column; gap: 1.3rem; }
@@ -135,8 +186,9 @@
   .status { margin: 0.5rem 0 0; color: var(--muted); max-width: 52ch; }
   .status.alarm, .err { color: var(--bad); }
   h3 { margin: 0 0 0.6rem; font: 400 1.25rem/1.1 var(--font-display); }
-  .actions { display: flex; gap: 0.5rem; }
+  .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
   .pill { display: inline-flex; align-items: center; gap: 0.4rem; border: 1px solid var(--line); background: var(--surface-strong); border-radius: 999px; padding: 0.6rem 1rem; font-size: 0.9rem; }
+  @container studio (max-width: 30rem) { .actions .word { display: none; } .actions .pill { padding: 0.6rem 0.85rem; } }
   .pill.dark { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 
   .notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
@@ -149,32 +201,27 @@
 
   .strip { display: grid; grid-auto-flow: column; grid-auto-columns: 11rem; gap: 0.9rem; overflow-x: auto; scroll-snap-type: x proximity; margin: 0 -1rem; padding: 0.3rem 1rem 0.6rem; scroll-padding: 1rem; }
   .cell { scroll-snap-align: start; display: flex; flex-direction: column; gap: 0.5rem; }
+  .start { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; border-radius: 16px; background: var(--surface); padding: 0.55rem 0.6rem 0.55rem 1rem; font-size: 0.92rem; }
+  .start b { font-weight: 600; }
+  .start button { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 0.4rem 0.85rem; font-size: 0.86rem; flex: none; }
+  .small-strip { grid-auto-columns: 8rem; }
+  .ghost-day.auto { color: var(--text); font-weight: 600; }
   .ghost-day { font-size: 0.86rem; color: var(--muted); padding: 0 0.15rem; }
   .add { aspect-ratio: 9 / 16; width: 100%; border: 1.5px dashed color-mix(in srgb, var(--muted) 50%, transparent); border-radius: 18px; background: none; color: var(--muted);
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem; font-size: 0.88rem; }
   .add:hover { background: var(--hover); color: var(--text); }
 
   .grid { display: grid; gap: 1.8rem 2.4rem; padding-top: 0.6rem; }
-  @container studio (min-width: 44rem) { .grid { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
-  @container studio (min-width: 64rem) { .grid { grid-template-columns: 1.1fr 1fr 0.9fr; } }
+  @container studio (min-width: 44rem) { .grid { grid-template-columns: 1fr 1fr; } }
   section { min-width: 0; }
-  .team, .done { list-style: none; margin: 0; padding: 0; }
+  .team { list-style: none; margin: 0; padding: 0; }
   .team li { display: flex; align-items: center; gap: 0.75rem; padding: 0.55rem 0; border-top: 1px solid var(--line); }
   .team li:first-child { border-top: none; }
-  .face { width: 2.2rem; height: 2.2rem; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 22%, transparent); color: color-mix(in srgb, var(--c) 60%, var(--text)); font-weight: 600; flex: none; }
+  .team .chief { padding: 0.2rem 0 0.9rem; }
+  .team .chief b { font: 400 1.25rem/1.2 var(--font-display); }
   .team div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .team b { font-weight: 500; }
   .team div span { font-size: 0.8rem; color: var(--muted); }
   .round { width: 2.5rem; height: 2.5rem; border-radius: 50%; border: 1px solid var(--line); background: none; display: grid; place-items: center; color: var(--muted); }
   .round.on { background: var(--peach); color: var(--on-peach); border-color: transparent; }
-  dl { margin: 0 0 0.6rem; }
-  dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: 0.55rem 0; border-top: 1px solid var(--line); }
-  dl div:first-child { border-top: none; }
-  dt { color: var(--muted); font-size: 0.9rem; }
-  dd { margin: 0; font: 400 1.2rem var(--font-display); font-variant-numeric: tabular-nums; }
-  .low { color: var(--bad); }
-  .muted { margin: 0; }
-  .done button { width: 100%; display: grid; grid-template-columns: 1fr auto 2.2rem; gap: 1rem; border: none; border-top: 1px solid var(--line); background: none; padding: 0.65rem 0; text-align: left; align-items: baseline; }
-  .done b { font-weight: 500; overflow-wrap: anywhere; }
-  .done span, .done i { color: var(--muted); font-size: 0.82rem; font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
 </style>

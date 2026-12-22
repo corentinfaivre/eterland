@@ -5,8 +5,9 @@
   import Sheet from '../salle/Sheet.svelte';
   import Icon from '../look/Icon.svelte';
   import Steps from './Steps.svelte';
+  import Texts from './Texts.svelte';
   import { duration } from '../system/format.js';
-  import { look, dayName, hour, stamp, dollars, taskText } from './format.js';
+  import { look, dayName, hour, stamp, dollars, percent, taskText } from './format.js';
 
   let { open = $bindable(false), id = null, today, agents = [], steps = {}, onchanged } = $props();
   let d = $state(null);
@@ -18,6 +19,19 @@
   let day = $state('');
   let doc = $state('');
   let copied = $state('');
+  let editing = $state(false);
+  let caption = $state('');
+  let comment = $state('');
+
+  function edit() { caption = d.caption; comment = d.comment; editing = true; }
+  async function saveTexts(e) {
+    e.preventDefault();
+    busy = 'texts';
+    try {
+      d = await api.studio.texts(id, { caption, comment });
+      editing = false; error = '';
+    } catch (err) { error = err.message; } finally { busy = ''; }
+  }
 
   async function load(which) {
     try {
@@ -27,7 +41,7 @@
   }
   $effect(() => {
     if (!open || !id) return;
-    d = null; mode = ''; text = ''; url = ''; doc = '';
+    d = null; mode = ''; text = ''; url = ''; doc = ''; editing = false;
     load(id);
     const timer = setInterval(() => document.visibilityState === 'visible' && !busy && load(id), 20000);
     return () => clearInterval(timer);
@@ -64,7 +78,7 @@
 
 <Sheet bind:open label={d?.title ?? 'Vidéo'} wide>
   {#snippet head()}<h2>{d?.title ?? '…'}</h2>
-    {#if d}<p class="sub">{d.state === 'published' ? `Publiée le ${stamp(d.published_at)}` : d.asap ? 'Essai, sans date' : `${dayName(d.planned_date, today)} à ${d.slot.replace(':', ' h ')}`}</p>{/if}{/snippet}
+    {#if d}<p class="sub">{d.state === 'published' ? `Publiée le ${stamp(d.published_at)}` : d.asap ? 'Essai, sans date' : `${dayName(d.planned_date, today)} à ${d.slot.replace(':', ' h ')}`}{d.own ? '. Ajoutée par toi.' : ''}</p>{/if}{/snippet}
   {#if error}<p class="err" role="alert">{error}</p>{/if}
   {#if d}
     <div class="body" class:solo={!video && !d.files.characters}>
@@ -81,7 +95,8 @@
       <div class="side">
         <div class="where">
           <p class="state {l.tone}">{l.label}{#if d.score !== null}<b>{d.score}/100</b>{/if}</p>
-          <Steps job={d} labels />
+          {#if !d.own}<Steps job={d} labels />{/if}
+          {#if d.follow}<p class="muted small">Cette vidéo invite à s'abonner, en une phrase au milieu.</p>{/if}
           {#if d.running_step}<p class="muted small">{agents.find((a) => a.id === d.agent)?.name} y travaille depuis {hour(d.running_since)}.</p>
           {:else if d.waiting}<p class="muted small">En attente : {d.waiting}.</p>{/if}
           {#if d.blocker}<p class="why">{d.blocker}</p>{:else if d.note}<p class="why">{d.note}</p>{/if}
@@ -113,11 +128,19 @@
             {#if d.files.plain}<a class="btn" href={api.studio.file(d.id, d.files.plain, true)}><Icon name="down" size={16} />Sans musique</a>{/if}
           </div>
         {/if}
+        {#if editing}
+          <form class="ask" onsubmit={saveTexts}>
+            <Texts bind:caption bind:comment />
+            <div class="btns"><button class="main" disabled={!!busy}>Enregistrer</button><button type="button" onclick={() => (editing = false)}>Fermer</button></div>
+          </form>
+        {:else}
         {#each [['caption', 'Légende', d.caption], ['comment', 'Commentaire à épingler', d.comment]] as [key, label, value] (key)}
           {#if value}
             <section class="copy"><header><h3>{label}</h3><button onclick={() => copy(key, value)}>{copied === key ? 'Copié' : 'Copier'}</button></header><p>{value}</p></section>
           {/if}
         {/each}
+        {#if finished}<button class="btn" onclick={edit}>{d.caption || d.comment ? 'Modifier les textes' : 'Écrire la légende et le commentaire'}</button>{/if}
+        {/if}
         {#if ['ready', 'notified'].includes(d.state)}
           <form class="ask" onsubmit={(e) => { e.preventDefault(); act('published', { url }); }}>
             <label>Lien TikTok, si tu l'as<input type="url" bind:value={url} placeholder="https://www.tiktok.com/…" /></label>
@@ -128,7 +151,7 @@
 
         {#if !over}
           <div class="btns quiet">
-            {#if finished && d.state !== 'held'}<button onclick={() => (mode = mode === 'redo' ? '' : 'redo')} aria-expanded={mode === 'redo'}>Faire un retour</button>{/if}
+            {#if finished && d.state !== 'held' && !d.own}<button onclick={() => (mode = mode === 'redo' ? '' : 'redo')} aria-expanded={mode === 'redo'}>Faire un retour</button>{/if}
             <button onclick={() => (mode = mode === 'move' ? '' : 'move')} aria-expanded={mode === 'move'}>Décaler</button>
             <button onclick={() => (mode = mode === 'cancel' ? '' : 'cancel')} aria-expanded={mode === 'cancel'}>Annuler la vidéo</button>
           </div>
@@ -148,7 +171,7 @@
             <p class="muted small">Les vidéos suivantes se décalent seulement si leur jour est pris.</p>
             <button class="main" disabled={!!busy} onclick={() => act('move', { day: day || null })}>{day ? 'Décaler' : 'Décaler d’un jour'}</button></div>
         {:else if mode === 'cancel'}
-          <div class="ask"><p>Annuler « {d.title} » ? Les fichiers restent sur le serveur, mais la vidéo sort de la file.</p>
+          <div class="ask"><p>Annuler « {d.title} » ? {d.own ? 'Le fichier est supprimé du Studio, garde ta copie.' : 'Les fichiers restent sur le serveur, mais la vidéo sort de la file.'}</p>
             <button class="danger" disabled={!!busy} onclick={() => act('cancel')}>Oui, annuler la vidéo</button></div>
         {/if}
       </div>
@@ -167,7 +190,7 @@
     {/if}
 
     <section>
-      <header class="jh"><h3>Journal</h3>{#if cost}<span class="muted small">{dollars(cost)} en équivalent API, compris dans l'abonnement</span>{/if}</header>
+      <header class="jh"><h3>Journal</h3>{#if cost}<span class="muted small">{d.usage !== null ? `${percent(d.usage)} de la limite hebdo, ` : ''}{dollars(cost)} en équivalent API</span>{/if}</header>
       <ul class="journal">
         {#each journal as e (e.id)}
           <li class={e.result}><time>{stamp(e.at)}</time>
