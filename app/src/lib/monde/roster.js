@@ -16,9 +16,10 @@ export const POLES = [
 const ISLAND = { olympe: 'olympe', gymnase: 'gymnase', vigie: 'vigie', archives: 'archives', 'trésor': 'tresor', tresor: 'tresor',
   forge: 'forge', studio: 'muses', 'atelier des muses': 'muses', muses: 'muses' };
 // agent folder → pixel character
-const SPRITE = { coach: 'milon', reglages: 'themis' };
+// (Clio and Momos borrow one until theirs are drawn)
+const SPRITE = { coach: 'milon', reglages: 'themis', clio: 'mnemosyne', momos: 'joseph' };
 const CHARACTERS = ['athena', 'milon', 'argos', 'mnemosyne', 'iris', 'joseph', 'themis', 'heimdall', 'sheherazade', 'dedale', 'hephaistos', 'pheme'];
-// The Studio is planned (plan v2) but has no agent.yaml yet: shown greyed, "bientôt".
+// Agents of the Studio still to come: shown greyed, "bientôt", until they have an agent.yaml.
 const STUDIO = [['sheherazade', 'Shéhérazade', '#c0508a'], ['dedale', 'Dédale', '#8a6ad8'], ['hephaistos', 'Héphaïstos', '#d8743a'], ['pheme', 'Phémé', '#3aa8c8']];
 
 // Server state → what the map shows: run = at their desk, error = waits for you (red dot), on = strolls, off = greyed.

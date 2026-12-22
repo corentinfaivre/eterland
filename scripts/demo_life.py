@@ -544,6 +544,82 @@ Une journée calme côté monde, mais une mise à jour de sécurité à ne pas l
 """
 
 
+def seed_studio(folder: Path, now: datetime):
+    """Studio page: one video being drawn, one to decide, one ready, two topics, one published; two songs."""
+    import shutil
+    import subprocess
+    from core import pauses
+    from core.atelier import AtelierStore
+    from server.atelier import AtelierService
+    home = folder / "atelier"
+    os.environ["ATELIER_HOME"] = str(home)
+    os.environ["ATELIER_LOOP"] = "off"
+    store = AtelierStore(folder / "demo.db")
+    t = [now - timedelta(days=2)]
+    TASK = {"script_review": "wording", "preview": "voice", "render": "drawing", "final": "critique"}
+
+    def step(result="ok", text="", score=None, minutes=14):
+        job = store.claim(t[0])
+        t[0] += timedelta(minutes=minutes)
+        store.call(job["id"], job["agent"], TASK.get(job["step"], job["step"]), t[0], True, duration_s=minutes * 60, cost_usd=3.2, model="demo")
+        return store.finish(job["id"], job["step"], result, t[0], text, score)
+
+    def picture(job, hue):
+        """A tiny fake video, only if ffmpeg is there (the page works without)."""
+        out = home / "videos" / job["slug"]
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "script.md").write_text("# Script\n\n1. **Personne ne lui a dit la vérité.**\n2. Il a tout deviné seul.\n", encoding="utf-8")
+        (out / "factcheck.md").write_text("| Fait | Source |\n|---|---|\n| L'énigme | Apollodore, III, 5, 8 |\n", encoding="utf-8")
+        (out / "publication.md").write_text("## Légende\n\n```\nIl a répondu juste, et c'est ce qui l'a perdu.\n\n"
+                                            "Sources : Sophocle, Œdipe roi ; Apollodore, III, 5, 8.\nImages et voix créées par IA."
+                                            "\n```\n\n## Commentaire\n\n```\nTu aurais répondu quoi, toi ?\n```\n", encoding="utf-8")
+        if shutil.which("ffmpeg"):
+            source = f"gradients=s=540x960:d=6:c0=0x{hue}:c1=0x100c14:x0=270:y0=900:x1=270:y1=60:speed=0.02"
+            for args in (["-t", "6", "-pix_fmt", "yuv420p", str(out / f"{job['slug']}.mp4")],
+                         ["-frames:v", "1", str(out / "couverture.jpg")]):
+                subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", source, *args], check=False)
+
+    done = store.add("Icare et le soleil", t[0], asap=True)
+    for i in range(7):
+        step(score=88 if i == 5 else None)
+        if i == 3:
+            store.preview_answer(done["id"], t[0], True)
+    picture(done, "8a3a1c")
+    store.published(done["id"], now - timedelta(days=1))
+    ready = store.add("Œdipe et le Sphinx", t[0], asap=True)
+    for i in range(7):
+        step(score=91 if i == 5 else None)
+        if i == 3:
+            store.preview_answer(ready["id"], t[0], True)
+    picture(ready, "b5562a")
+    c = store.conn
+    c.execute("UPDATE video_jobs SET asap = 0, planned_date = ? WHERE id = ?", (now.date().isoformat(), ready["id"]))
+    t[0] = now - timedelta(minutes=85)
+    drawn = store.add("Persée et la tête de Méduse", t[0], angle="Le bouclier plutôt que l'épée", asap=True)
+    step("ok", minutes=12), step("fix", "Ligne 7 : aucune source ne dit que Persée a vu Méduse dans l'eau.", minutes=8)
+    for _ in range(4):
+        step(minutes=9)
+    store.preview_answer(drawn["id"], t[0], True)
+    store.claim(t[0])
+    c.execute("UPDATE video_jobs SET asap = 0, planned_date = ? WHERE id = ?", ((now.date() + timedelta(days=1)).isoformat(), drawn["id"]))
+    held = store.add("Orphée aux Enfers", now, day=now.date() + timedelta(days=2))
+    c.execute("UPDATE video_jobs SET state = 'held', score = 71, note = ? WHERE id = ?",
+              ("Plans 12 à 18 : le visage reste dans l'ombre, on ne lit pas l'émotion.", held["id"]))
+    picture(held, "2a5a7a")
+    store.note("momos", "important", "À toi de décider : Orphée aux Enfers", "Note 71/100. Publier quand même ou refaire ?",
+               "held", now, f"/#studio?v={held['id']}", planned=True)
+    for title in ("Prométhée vole le feu", "La vraie fin de la guerre de Troie"):
+        store.add(title, now)
+    store.heartbeat(now, {"music": 2, "credits_left": 19600, "credits_limit": 40000, "disk_free_gb": 17.4,
+                          "credits_reset": int((now + timedelta(days=24)).timestamp())}, {"music_min": 3})
+    c.execute("DELETE FROM agent_notes WHERE key LIKE 'music:%'")
+    for name, note in (("Marche lente.mp3", "commence à 2 min 06"), ("Tambours.mp3", "")):
+        store.add_song(now, name, b"0" * 20_000, note=note)
+    store.song_filed(1, now, True, "214 s, une vidéo de 75 à 80 s, départ entre 1:58 et 2:06")
+    pauses.pause(c, "agent", "clio", now, now + timedelta(hours=4), "")
+    return AtelierService(store, now=lambda: now)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--at", help="HH:MM: freeze the clock at that time today")
@@ -591,7 +667,7 @@ def main() -> None:
     service = LifeService(db, EXAMPLE_HOME / "config", clock=clock)
     app = create_app(WebStore(folder / "demo.db"), passwords,
                      CoachClient(base_url="http://milon.demo", key="demo", transport=fake_milon()), life=service,
-                     monitor=monitor)
+                     monitor=monitor, studio=seed_studio(folder, now))
     print(f"Démo : http://127.0.0.1:{args.port}/#life et /#salle  (mot de passe : demo)")
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 

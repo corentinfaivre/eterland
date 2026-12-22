@@ -3,6 +3,8 @@
   // started it, how long, tools used, error). Administration (missions, card, team) lives in the QG later.
   import { api } from '../api.js';
   import Sheet from '../salle/Sheet.svelte';
+  import PauseSheet from '../studio/PauseSheet.svelte';
+  import { until } from '../studio/format.js';
   import { when, duration, KIND, STATE, ago } from './format.js';
 
   let { open = $bindable(false), id = null, onchat = null } = $props();
@@ -10,11 +12,15 @@
   let error = $state('');
   let only = $state('all');
   let unfold = $state(null);
+  let pauses = $state([]);
+  let pausing = $state(false);
+  const paused = $derived(pauses.find((p) => (p.scope === 'agent' && p.target === id) || (p.scope === 'pole' && p.target === data?.pole)));
 
   $effect(() => {
     if (!open || !id) return;
     data = null;
     only = 'all';
+    api.pauses.all().then((r) => (pauses = r.pauses)).catch(() => {});
     api.system.agent(id).then((d) => { data = d; error = ''; }).catch((e) => (error = e.message));
   });
   const runs = $derived(data ? data.runs.filter((r) => only === 'all' || r.ok === 0) : []);
@@ -50,7 +56,9 @@
     <p class="role">{data.role}</p>
     <div class="row">
       <span class="chip {state.tone}"><i></i>{state.label}</span>
+      {#if paused}<span class="chip"><i></i>En pause {until(paused.until)}</span>{/if}
       {#if data.last}<span class="muted small">Dernière exécution {ago(data.last.started_at)}</span>{/if}
+      {#if data.active}<button class="hold" onclick={() => (pausing = true)}>{paused ? 'Reprendre' : 'Mettre en pause'}</button>{/if}
       {#if onchat && data.chat && data.active}<button class="talk" onclick={() => onchat(data)}>Parler à {data.name}</button>{/if}
     </div>
     <div class="stats">
@@ -104,8 +112,14 @@
     </section>
   {:else if !error}<p class="muted">…</p>{/if}
 </Sheet>
+{#if data}
+  <PauseSheet bind:open={pausing} {pauses} onchanged={(p) => (pauses = p)}
+    targets={[paused?.scope === 'pole' ? { scope: 'pole', target: data.pole, name: data.pole } : { scope: 'agent', target: id, name: data.name }]} />
+{/if}
 
 <style>
+  .hold { margin-left: auto; border: 1px solid var(--line); background: none; border-radius: 999px; padding: 0.5rem 1rem; font-size: 0.85rem; }
+  .hold + .talk { margin-left: 0; }
   .who { display: flex; align-items: center; gap: 0.75rem; }
   .avatar { width: 2.8rem; height: 2.8rem; border-radius: 14px; display: grid; place-items: center; font: 500 1.25rem var(--font-display);
     background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); flex: none; }

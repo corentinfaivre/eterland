@@ -1,0 +1,24 @@
+[Unit]
+Description=Eterland video workshop worker (own user, talks to Eterland on 127.0.0.1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=atelier
+Group=atelier
+UMask=0007
+WorkingDirectory=/srv/atelier/worker
+Environment=ATELIER_HOME=/srv/atelier
+# ATELIER_WORKER_TOKEN and ATELIER_API; the ElevenLabs key stays in ~/.config/atelier/env
+EnvironmentFile=/home/atelier/.config/atelier/worker.env
+ExecStart=/srv/atelier/.venv/bin/python -m atelier.worker
+Restart=always
+RestartSec=15
+KillMode=control-group
+NoNewPrivileges=true
+ProtectSystem=full
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

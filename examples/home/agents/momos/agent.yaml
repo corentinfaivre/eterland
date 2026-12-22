@@ -1,0 +1,11 @@
+nom: Momos
+pole: Atelier des Muses
+role: "Critique le script, puis la vidéo"
+origine: "Le dieu de la raillerie, qui trouvait un défaut à tout"
+couleur: "#b5742a"
+description: "Relit les formulations avant la voix, contrôle les personnages et note la vidéo finie sur 100."
+moteur: claude
+modele: "réglé dans atelier-settings.yaml"
+page: studio
+actif: true
+max_par_jour: 14

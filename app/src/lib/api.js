@@ -92,6 +92,27 @@ export const api = {
     mode: (id, mode) => request('PUT', `/api/settings/calendars/${id}/mode`, { mode }),
     sync: () => request('POST', '/api/settings/sync'),
   },
+  studio: {
+    page: () => request('GET', '/api/atelier'),
+    job: (id) => request('GET', `/api/atelier/jobs/${id}`),
+    file: (id, name, download) => `/api/atelier/jobs/${id}/files/${encodeURIComponent(name)}${download ? '?download=true' : ''}`,
+    add: (body) => request('POST', '/api/atelier/jobs', body),
+    // name: preview | feedback | move | published | accept | retry | cancel
+    act: (id, name, body) => request('POST', `/api/atelier/jobs/${id}/${name}`, body),
+    seen: (id) => request('POST', `/api/atelier/notes/${id}/seen`),
+    addSong: async (file, title, note) => {
+      const response = await fetch(`/api/atelier/music?${new URLSearchParams({ name: file.name, title, note })}`,
+        { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new ApiError(response.status, data.detail || `Erreur ${response.status}`);
+      return data;
+    },
+  },
+  pauses: {
+    all: () => request('GET', '/api/pauses'),
+    pause: (scope, target, hours, reason = '') => request('POST', '/api/pauses', { scope, target, hours, reason }),
+    resume: (scope, target) => request('DELETE', `/api/pauses/${scope}/${encodeURIComponent(target)}`),
+  },
   watches: {
     status: () => request('GET', '/api/watches'),
     garminLogin: (email, password) => request('POST', '/api/watches/garmin/login', { email, password }),
