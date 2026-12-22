@@ -113,7 +113,7 @@
           <div><dt>Place sur le serveur</dt><dd class:low={h.disk_free_gb < data.settings.disk_min_gb}>{h.disk_free_gb === undefined ? '—' : `${String(h.disk_free_gb).replace('.', ',')} Go`}</dd></div>
           <div><dt>Travail des agents, 7 jours</dt><dd>{dollars(data.cost_week)}</dd></div>
         </dl>
-        <p class="muted small">Équivalent au prix de l'API : c'est compris dans ton abonnement.{#if h.credits_reset}&#32;Les crédits de voix reviennent le {new Date(h.credits_reset * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}.{/if}</p>
+        <p class="muted small">Équivalent au prix de l'API : c'est compris dans ton abonnement.{h.credits_reset ? ` Les crédits de voix reviennent le ${new Date(h.credits_reset * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}.` : ''}</p>
       </section>
       {#if published.length}
         <section class="wide"><h3>Publiées</h3>
