@@ -450,3 +450,7 @@ def test_a_song_goes_from_the_page_to_the_library(shop):
     assert songs["court"]["state"] == "refused"
     assert not list(shop.studio.service.store.inbox.iterdir()) and not list((shop.home / "work/music-inbox").iterdir())
     assert shop.studio.get("/api/atelier/worker/music/1").status_code == 401
+
+
+def test_the_composition_has_the_name_given_by_new_video():
+    assert [worker.composition(s) for s in ("icare-2", "300-spartiates")] == ["Icare2", "300Spartiates"]

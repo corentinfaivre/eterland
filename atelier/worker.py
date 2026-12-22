@@ -74,8 +74,8 @@ def now() -> datetime:
 
 
 def composition(slug: str) -> str:
-    name = "".join(p.capitalize() for p in slug.split("-"))
-    return name if name[:1].isalpha() else f"V{name}"
+    """The name new-video.sh gives to the video in the render engine: 300-spartiates -> 300Spartiates."""
+    return "".join(p.capitalize() for p in slug.split("-"))
 
 
 # ---------------------------------------------------------------------- Eterland
