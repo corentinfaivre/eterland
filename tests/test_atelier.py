@@ -346,6 +346,8 @@ def shop(tmp_path, monkeypatch, studio):
     w.calls = lambda: (home / "calls.txt").read_text().split()
     w.state = lambda: studio.get("/api/atelier").json()["jobs"][0]["state"]
     monkeypatch.setattr(worker, "now", lambda: studio.clock[0])
+    free = type("Usage", (), {"free": 20e9})        # not the disk of the machine that runs the tests
+    monkeypatch.setattr(worker.shutil, "disk_usage", lambda path: free)
     return w
 
 
