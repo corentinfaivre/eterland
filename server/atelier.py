@@ -494,7 +494,7 @@ class AtelierService:
         now, step = self.now(), job["running_step"]
         return {k: job[k] for k in ("id", "slug", "title", "angle", "planned_date", "state", "blocker", "note", "score",
                                     "running_step", "running_since", "preview_until", "preview_ok", "url",
-                                    "published_at", "early", "own", "follow")} | {
+                                    "published_at", "early", "stopped", "own", "follow")} | {
             "asap": bool(job["asap"]), "slot": self.store.hour_of(job), "series": job["series"], "episode": job["episode"],
             "auto": bool(job["remote_id"]), "cleaned": bool(job["cleaned"]),
             "agent": atelier.STEPS[step][1] if step else None, "waiting": self.store.waiting(job, now),
@@ -718,7 +718,7 @@ def router(service: AtelierService, user) -> APIRouter:
     def act(job_id: int, action: str):
         if action == "cancel":
             return service.detail(do(service.cancel, job_id))
-        fn = {"accept": store.accept, "retry": store.retry, "launch": store.launch}.get(action)
+        fn = {"accept": store.accept, "retry": store.retry, "launch": store.launch, "pause": store.hold, "resume": store.resume}.get(action)
         if fn is None:
             raise HTTPException(404)
         return service.detail(do(fn, job_id, service.now()))

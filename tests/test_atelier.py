@@ -271,6 +271,9 @@ if "/usage" in sys.argv: print(json.dumps({"result": "Current week (all models):
 text = sys.stdin.read()
 task, slug = re.search(r"TASK (\\w+) (\\S+)", text).groups()
 home = Path.cwd(); d = home / "videos" / slug; out = home / "work/engine/out"
+went = sys.argv[sys.argv.index("--resume") + 1] if "--resume" in sys.argv else ""
+open(home / "talks.txt", "a").write(f"{task}:{went}\\n")
+if went == "gone": sys.stderr.write("No conversation found with session ID: gone"); sys.exit(1)
 open(home / "calls.txt", "a").write(task + ("*" if text.startswith("REPRISE") else "") + "\\n")
 plan = json.loads((home / "plan.json").read_text())
 todo = plan.get(task, [])
@@ -284,6 +287,7 @@ if task.startswith("script"):
     w("script.md"); w("publication.md")
     w("lines.json", json.dumps([{"id": f"l{i}", "text": " ".join(["mot"] * act.get("words", 10))} for i in range(25)]))
 if task == "factcheck": w("factcheck.md")
+if "DEUXIÈME CONTRÔLE" in text: w("wording-review.md")
 if task == "wording": w("wording-review.md")
 if task == "voice": w("timing.json", json.dumps({"fps": 30, "total": 2400})); w("hook-10s.mp3")
 if task.startswith("characters"): w("character-sheet.jpg")
@@ -292,7 +296,8 @@ if task in ("sound", "rework"):
     out.mkdir(parents=True, exist_ok=True)
     for n in ("mix", "mix-nomusic"): (out / f"{slug}-{n}.wav").write_text("x")
 (d / "verdicts" / f"{task}.json").write_text(json.dumps({"result": "ok", "score": 88, "text": "bien", **act}))
-print(json.dumps({"is_error": False, "result": "fait", "total_cost_usd": 1.5, "modelUsage": {"claude-x": {"costUSD": 1.5}}}))
+print(json.dumps({"is_error": False, "result": "fait", "session_id": went or f"s-{task}", "num_turns": 10,
+    "usage": {"input_tokens": 10, "cache_read_input_tokens": act.get("read", 100000)}, "total_cost_usd": 1.5, "modelUsage": {"claude-x": {"costUSD": 1.5}}}))
 """
 FAKE_TOOL = """#!/usr/bin/env python3
 import json, sys
@@ -427,6 +432,32 @@ def test_a_pause_stops_between_two_runs(shop, monkeypatch):
     shop.studio.delete("/api/pauses/agent/dedale")
     shop.once()
     assert shop.calls()[3:] == ["voice", "characters", "sheet_review"]
+
+
+def test_one_maker_keeps_its_conversation(shop):
+    conf = shop.home / "pipeline/atelier-settings.yaml"
+    conf.write_text(conf.read_text().replace("character_preview: on", "character_preview: off")
+                    .replace("production: {", "production: { one_maker: true,"))
+    shop.beat()
+    shop.studio.post("/api/atelier/jobs", json={"title": "Icare", "asap": True})
+    shop.plan(script=[{"words": 3}], drawing=[{"read": 2_000_000}], critique=[{"result": "fix", "text": "plan 4"}])
+    for _ in range(4):
+        assert shop.once()
+    file = shop.home / "videos/icare/sessions.json"
+    talks = lambda: (shop.home / "talks.txt").read_text().split()
+    # the voice's conversation goes on with the characters; both checks of the text are one reading, never resumed
+    assert talks() == ["script:", "script_fix:s-script", "factcheck:", "voice:", "characters:s-voice"]
+    kept = json.loads(file.read_text())
+    kept["dedale"]["id"] = "gone"
+    file.write_text(json.dumps(kept))
+    shop.once()                         # lost conversation, then one that has become too long
+    assert talks()[5:] == ["drawing:gone", "drawing:", "sound:"]
+    kept = json.loads(file.read_text())
+    kept["dedale"]["at"] -= 2 * worker.WARM
+    file.write_text(json.dumps(kept))
+    while shop.once():
+        pass
+    assert shop.state() == "ready" and talks()[8:] == ["critique:", "rework:", "critique:"]
 
 
 # ---------------------------------------------------------------------- songs sent from the page
@@ -950,6 +981,20 @@ def test_a_planned_video_starts_when_the_person_says_so(studio):
     s.tick(at(5, 23))                                       # not launched: moves on without a word
     assert s.job(other["id"])["planned_date"] == "2027-01-06"
     assert not [n for n in s.to_send(at(5, 23)) if other["title"] in n["title"]]
+
+
+def test_one_video_is_paused_and_the_others_go_on(studio):
+    s = studio.service.store
+    first, second = (studio.post("/api/atelier/jobs", json={"title": t, "asap": True}).json() for t in ("Icare", "Thésée"))
+    assert s.claim(T0)["id"] == first["id"] and not s.must_stop(T0)
+    assert studio.post(f"/api/atelier/jobs/{first['id']}/pause").json()["stopped"] == 1
+    assert s.must_stop(T0)
+    s.finish(first["id"], "script", "wait", T0)
+    assert s.claim(T0)["id"] == second["id"]
+    s.finish(second["id"], "script", "wait", T0)
+    assert s.waiting(s.job(first["id"]), T0) == "en pause"
+    studio.post(f"/api/atelier/jobs/{first['id']}/resume")
+    assert s.claim(T0)["id"] == first["id"]
 
 
 def test_the_share_of_the_five_hours(store):
