@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS atelier_state (key TEXT PRIMARY KEY, value TEXT NOT N
 
 # Columns added after the first version (an existing database gets them when Eterland starts).
 ADDED = {
+    "stopped": "INTEGER NOT NULL DEFAULT 0",    # this video alone is paused, the others go on
     "early": "INTEGER NOT NULL DEFAULT 0",      # made at once, but published on its day like the others
     "own": "INTEGER NOT NULL DEFAULT 0",        # a video made elsewhere and sent from the page
     "ext": "TEXT NOT NULL DEFAULT '.mp4'",
@@ -332,6 +333,8 @@ class AtelierStore(atelier_series.SeriesMixin):
     def _early(self, job: dict, step: str, now: datetime) -> str:
         """Why this step must still wait for its hour ('' = it can start)."""
         s, day, at_once = self.settings(), date.fromisoformat(job["planned_date"]), job["asap"] or job["early"]
+        if job["stopped"]:
+            return "en pause"
         if job["retry_at"] and now < datetime.fromisoformat(job["retry_at"]):
             return "nouvel essai plus tard"
         ahead = timedelta(days=max(1, s["ahead_days"]))
@@ -491,8 +494,8 @@ class AtelierStore(atelier_series.SeriesMixin):
     @_locked
     def must_stop(self, now: datetime) -> bool:
         """Asked between two runs of a step: has a pause been set since it started?"""
-        row = self.conn.execute("SELECT running_step FROM video_jobs WHERE running_step IS NOT NULL").fetchone()
-        return bool(row) and pauses.find(self.conn, now, pole=POLE, agent=STEPS[row[0]][1], step=row[0]) is not None
+        row = self.conn.execute("SELECT running_step, stopped FROM video_jobs WHERE running_step IS NOT NULL").fetchone()
+        return bool(row) and bool(row[1]) or bool(row) and pauses.find(self.conn, now, pole=POLE, agent=STEPS[row[0]][1], step=row[0]) is not None
 
     # ------------------------------------------------------------------ the person's answers
     @_locked
@@ -532,6 +535,24 @@ class AtelierStore(atelier_series.SeriesMixin):
             raise AtelierError("cette vidéo est déjà commencée")
         self._set(job_id, now, early=1)
         self.log(job_id, now, "moi", "planned", "info", "Lancée tout de suite")
+        return self.job(job_id)
+
+    @_locked
+    def hold(self, job_id: int, now: datetime) -> dict:
+        """Pauses this video alone: it keeps what is done and lets the others go on."""
+        job = self.job(job_id)
+        if job["own"] or not any(job["state"] in states for states, _ in STEPS.values()):
+            raise AtelierError("cette vidéo n'est pas en fabrication")
+        if not job["stopped"]:
+            self._set(job_id, now, stopped=1)
+            self.log(job_id, now, "moi", job["state"], "info", "Mise en pause")
+        return self.job(job_id)
+
+    @_locked
+    def resume(self, job_id: int, now: datetime) -> dict:
+        if self.job(job_id)["stopped"]:
+            self._set(job_id, now, stopped=0)
+            self.log(job_id, now, "moi", self.job(job_id)["state"], "info", "Reprise")
         return self.job(job_id)
 
     @_locked
@@ -654,7 +675,7 @@ class AtelierStore(atelier_series.SeriesMixin):
                 self.once(f"late:{job['id']}:{job['planned_date']}", "info", f"Pas encore publiée : {job['title']}",
                           "Appuie sur Publié si c'est fait, ou décale-la.", now, url)
             elif job["state"] not in FINISHED and now >= at:
-                paused = pauses.find(self.conn, now, pole=POLE)
+                paused = job["stopped"] or pauses.find(self.conn, now, pole=POLE)
                 self.move(job["id"], now, who="code", why="Pas prête à l'heure, décalée d'un jour")
                 first = self.auto_from()
                 idle = job["state"] == "planned" and not job["early"] and first and date.fromisoformat(job["planned_date"]) < first

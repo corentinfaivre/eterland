@@ -983,6 +983,20 @@ def test_a_planned_video_starts_when_the_person_says_so(studio):
     assert not [n for n in s.to_send(at(5, 23)) if other["title"] in n["title"]]
 
 
+def test_one_video_is_paused_and_the_others_go_on(studio):
+    s = studio.service.store
+    first, second = (studio.post("/api/atelier/jobs", json={"title": t, "asap": True}).json() for t in ("Icare", "Thésée"))
+    assert s.claim(T0)["id"] == first["id"] and not s.must_stop(T0)
+    assert studio.post(f"/api/atelier/jobs/{first['id']}/pause").json()["stopped"] == 1
+    assert s.must_stop(T0)
+    s.finish(first["id"], "script", "wait", T0)
+    assert s.claim(T0)["id"] == second["id"]
+    s.finish(second["id"], "script", "wait", T0)
+    assert s.waiting(s.job(first["id"]), T0) == "en pause"
+    studio.post(f"/api/atelier/jobs/{first['id']}/resume")
+    assert s.claim(T0)["id"] == first["id"]
+
+
 def test_the_share_of_the_five_hours(store):
     job = store.add("Icare", T0)["id"]
     week = {"week": 10, "resets": "a"}

@@ -124,7 +124,11 @@
           <div class="btns"><button class="main" disabled={!!busy} onclick={() => act('retry')}>Relancer</button></div>
         {/if}
 
-        {#if d.state === 'planned' && !d.early && !d.asap && !d.running_step}
+        {#if d.stopped}
+          <section class="ask"><h3>En pause</h3>
+            <p class="muted small">Tout ce qui est fait est gardé. Les autres vidéos continuent.</p>
+            <div class="btns"><button class="main" disabled={!!busy} onclick={() => act('resume')}>Reprendre</button></div></section>
+        {:else if d.state === 'planned' && !d.early && !d.asap && !d.running_step}
           <section class="ask"><h3>Pas encore commencée</h3>
             <p class="muted small">Les agents la font tout de suite, puis elle attend son jour et son heure.</p>
             <div class="btns"><button class="main" disabled={!!busy} onclick={() => act('launch')}>Lancer maintenant</button></div></section>
@@ -159,6 +163,7 @@
         {#if !over}
           <div class="btns quiet">
             {#if finished && d.state !== 'held' && !d.own}<button onclick={() => (mode = mode === 'redo' ? '' : 'redo')} aria-expanded={mode === 'redo'}>Faire un retour</button>{/if}
+            {#if !finished && !d.stopped && !d.own && (d.state !== 'planned' || d.running_step) && d.state !== 'blocked'}<button disabled={!!busy} onclick={() => act('pause')}>Mettre en pause</button>{/if}
             <button onclick={() => (mode = mode === 'move' ? '' : 'move')} aria-expanded={mode === 'move'}>Décaler</button>
             <button onclick={() => (mode = mode === 'cancel' ? '' : 'cancel')} aria-expanded={mode === 'cancel'}>Annuler la vidéo</button>
           </div>
