@@ -78,7 +78,7 @@ NEXT_TASK = "SUITE du même travail : tu as déjà lu les règles et les fichier
 DRAW_CHECK = """
 
 Lis une seule fois, en une commande, le kit et le code d'une seule vidéo déjà faite, comme modèle. Écris les personnages, les
-décors et le montage en 3 ou 4 gros blocs. Personne ne relit l'image après toi : avant de finir, contrôle toute la vidéo sur
+décors et le montage en 3 ou 4 gros blocs. Avant de finir, contrôle toi-même toute la vidéo sur
 des planches (couverture entière, titre non coupé, aucun texte sur un visage, mains et silhouettes nettes, chaque plan
 fidèle au script) et corrige."""
 SHORT_CHECK = """
