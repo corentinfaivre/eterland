@@ -62,6 +62,30 @@ FRAME = ("Tu travailles seul, sans personne pour répondre : décide, puis conti
 RESUME = ("REPRISE : ce travail a été interrompu. Garde les fichiers déjà écrits, regarde ce qui manque et "
           "continue, ne repars pas de zéro.\n\n")
 
+# One maker (production.one_maker): each maker keeps its conversation from one task to the next instead of reading
+# everything again. Two conversations, not one: the first may use the web, the second has a shell, never both.
+MAKERS = ("sheherazade", "dedale")
+WARM = 50 * 60              # seconds: later the plan no longer keeps the conversation at hand, reading it again costs more
+HEAVY = 90_000              # average tokens read at each turn: beyond, a new conversation from the files is cheaper
+THRIFT = """
+
+ÉCONOMIE : chaque action relit toute la conversation. Regroupe les commandes et les écritures, lis seulement les parties
+utiles des fichiers, ne relis pas un fichier que tu viens d'écrire, regroupe les images à contrôler dans une planche.
+Aucun contrôle n'est supprimé pour autant."""
+NEXT_TASK = "SUITE du même travail : tu as déjà lu les règles et les fichiers de cette vidéo, ne les relis pas.\n\n"
+OWN_CHECK = """
+
+Personne ne relit cette planche avant l'animation : compare-la toi-même au guide de style et corrige-la avant de finir."""
+BOTH_CHECKS = """
+
+---
+
+DEUXIÈME CONTRÔLE, dans la même lecture : les formulations, selon la consigne ci-dessous. Écris aussi wording-review.md,
+mais rends un seul verdict pour les deux contrôles, dans verdicts/factcheck.json : "fix" si l'un des deux l'exige, avec
+toutes les corrections dans "text".
+
+"""
+
 
 FOLLOW = """
 
@@ -174,6 +198,12 @@ def model_of(home: Path, agent: str) -> dict:
     return (data.get("models") or {}).get(agent) or {}
 
 
+def one_maker(home: Path) -> bool:
+    import yaml
+    data = yaml.safe_load((home / "pipeline/atelier-settings.yaml").read_text(encoding="utf-8")) or {}
+    return (data.get("production") or {}).get("one_maker") is True
+
+
 def voice_key(home: Path) -> str:
     path = Path.home() / ".config/atelier/env"
     if not path.is_file():
@@ -219,6 +249,8 @@ class Step:
         self.comp = composition(self.slug)
         self.note = job.get("note") or ""
         self.progress = self.dir / "progress.json"
+        self.sessions = self.dir / "sessions.json"
+        self.solo = one_maker(home)
         for folder in (self.dir / "verdicts", self.tmp, home / "work/prompts", home / "work/agent-logs"):
             folder.mkdir(parents=True, exist_ok=True)
 
@@ -270,18 +302,36 @@ class Step:
         if about and task in ("script", "script_fix", "wording", "drawing", "critique"):
             text += SERIES.format(name=about["name"], episode=about["episode"], before=", ".join(about["before"]) or "aucun",
                                   after=NEXT.format(title=about["next"]) if about["next"] else LAST)
+        if self.solo and task == "factcheck":
+            wording = (self.home / "pipeline/tasks/wording.md").read_text(encoding="utf-8")
+            text += BOTH_CHECKS + re.sub(r"\{(slug|comp|title|angle|note|round)\}", lambda m: values[m.group(1)], wording)
+        if self.solo and task == "characters":
+            text += OWN_CHECK
         if mark in before["started"]:
             text = RESUME + text
         self._mark("started", mark)
+        session = self._session(agent)
         chosen = model_of(self.home, agent)
-        cmd = claude_runner.command(CLAUDE, model=chosen.get("model", ""), effort=chosen.get("effort", ""),
-                                    tools=TOOLS[agent], deny=DENY, system_file=str(self._rules(agent)))
+        rules = str(self._rules(agent))
+
+        def ask(session: str) -> claude_runner.Run:
+            cmd = claude_runner.command(CLAUDE, model=chosen.get("model", ""), effort=chosen.get("effort", ""),
+                                        tools=TOOLS[agent], deny=DENY, system_file=rules, resume=session)
+            said = (NEXT_TASK if session else "") + text + (THRIFT if self.solo and not session else "")
+            _, out, err = run(cmd, self.home, env, AGENT_TIMEOUT, said)
+            (self.home / "work/agent-logs" / f"{now():%Y%m%d-%H%M%S}-{self.slug}-{task}.json").write_text(out)
+            return claude_runner.parse(out, err, now())
         env = claude_runner.environment(("ELEVENLABS_", "TIKTOK_", "ATELIER_WORKER"), TMPDIR=str(self.tmp))
         begin = time.monotonic()
         try:
-            code, out, err = run(cmd, self.home, env, AGENT_TIMEOUT, text)
-            (self.home / "work/agent-logs" / f"{now():%Y%m%d-%H%M%S}-{self.slug}-{task}.json").write_text(out)
-            answer = claude_runner.parse(out, err, now())
+            try:
+                answer = ask(session)
+            except claude_runner.LimitReached:
+                raise
+            except claude_runner.ClaudeError as exc:
+                if not session or "no conversation found" not in str(exc).lower():
+                    raise
+                answer = ask("")                    # the conversation is gone: a new one, from the files
         except claude_runner.LimitReached as exc:
             self._report(agent, task, begin, False, "limite d'usage")
             raise Stop("limit", str(exc), retry_at=exc.until) from exc
@@ -290,6 +340,7 @@ class Step:
             self._report(agent, task, begin, False, why)
             raise Stop("fail", f"{agent}, {task} : {why}") from exc
         self._report(agent, task, begin, True, "", answer.cost_usd, answer.model)
+        self._keep(agent, answer)
         found = read_json(verdict)
         for n in (found.get("notify") or [])[:3]:
             if isinstance(n, dict):
@@ -302,6 +353,22 @@ class Step:
         self.need(*needs)
         self._mark("done", mark)
         return found
+
+    def _session(self, agent: str) -> str:
+        """The maker's conversation to go on with, or "" for a new one (none yet, too old, too long)."""
+        last = read_json(self.sessions).get(agent) if self.solo and agent in MAKERS else None
+        if not last or time.time() - last["at"] > WARM or last["read"] > HEAVY:
+            return ""
+        return last["id"]
+
+    def _keep(self, agent: str, answer: claude_runner.Run) -> None:
+        if not self.solo or agent not in MAKERS or not answer.raw.get("session_id"):
+            return
+        used = answer.raw.get("usage") or {}
+        read = sum(int(used.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+        kept = read_json(self.sessions) | {agent: {"id": answer.raw["session_id"], "at": time.time(),
+                                                   "read": read // max(1, answer.turns)}}
+        self.sessions.write_text(json.dumps(kept))
 
     def _rules(self, agent: str) -> Path:
         """The rules are put in front of the agent instead of trusting it to go and read them."""
@@ -392,12 +459,15 @@ class Step:
             self.agent("sheherazade", "script_fix", ("lines.json",))
 
     def do_factcheck(self):
-        v = self.agent("clio", "factcheck", ("factcheck.md",), judge=True)
+        (self.dir / "wording-review.md").unlink(missing_ok=True)
+        v = self.agent("clio", "factcheck", ("factcheck.md", *(["wording-review.md"] if self.solo else [])), judge=True)
         if v["result"] == "fix":
             raise Stop("fix", v.get("text") or "voir factcheck.md")
         return v.get("text", ""), None
 
     def do_script_review(self):
+        if self.solo and (self.dir / "wording-review.md").is_file():
+            return "Formulations relues avec les faits", None
         v = self.agent("momos", "wording", ("wording-review.md",), judge=True)
         if v["result"] == "fix":
             raise Stop("fix", v.get("text") or "voir wording-review.md")
@@ -406,6 +476,8 @@ class Step:
     def do_preview(self):
         self.agent("dedale", "voice", ("timing.json", "hook-10s.mp3"))
         self.agent("dedale", "characters", ("character-sheet.jpg",))
+        if self.solo:
+            return "", None
         v = self.agent("momos", "sheet_review", judge=True)
         if v["result"] == "fix":
             self.note = v.get("text") or "voir verdicts/sheet_review.json"
