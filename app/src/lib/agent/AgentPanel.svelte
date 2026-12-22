@@ -12,7 +12,7 @@
   import { renderMarkdown } from '../markdown.js';
 
   let { open = $bindable(false), agent = 'coach', name = 'Milon', context = '', send: sender = null, suggestions = [],
-    empty = '', tools = {}, page = `#${agent}`, onunauthorized, ondone = null, draft = '', autosend = false } = $props();
+    empty = '', tools = {}, page = `#${agent}`, onunauthorized, ondone = null, head = '', draft = '', autosend = false } = $props();
 
   let messages = $state([]);
   let text = $state('');
@@ -134,7 +134,7 @@
     <div class="head" role="presentation" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
       <span class="grab" aria-hidden="true"></span>
       {#if wide}<span class="handle" aria-hidden="true" ondblclick={reset} title="Glisser pour déplacer, contre un bord pour l'y fixer">⠿</span>{/if}
-      <span class="avatar" aria-hidden="true">{name[0]}<i class:busy></i></span>
+      <span class="avatar" aria-hidden="true">{#if head}<img src={head} alt="" />{:else}{name[0]}{/if}<i class:busy></i></span>
       <div class="who">
         <strong>{name}</strong>
         <small>{busy ? (tool ? `${tool}…` : 'écrit…') : context ? `depuis ${context}` : 'en ligne'}</small>
@@ -167,7 +167,7 @@
         </div>
       {:else}
         <div class="hello">
-          <span class="big" aria-hidden="true">{name[0]}</span>
+          <span class="big" aria-hidden="true">{#if head}<img src={head} alt="" />{:else}{name[0]}{/if}</span>
           <p>{empty || `Écris à ${name}.`}</p>
         </div>
       {/each}
@@ -214,6 +214,7 @@
   .wide .grab { display: none; }
   .avatar { position: relative; width: 2.4rem; height: 2.4rem; flex: none; border-radius: 50%; display: grid; place-items: center;
     background: var(--peach); color: var(--on-peach); font: 400 1.25rem var(--font-display); }
+  .avatar img, .big img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; object-position: 50% 22%; image-rendering: pixelated; }
   .avatar i { position: absolute; right: 0; bottom: 0; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--good); border: 2px solid var(--surface-strong); }
   .avatar i.busy { background: var(--heat-3); animation: pulse 1s ease-in-out infinite; }
   .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }

@@ -5,9 +5,13 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import os
 import re
+import secrets
+import shutil
+import subprocess
 import time as clock
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -21,10 +25,16 @@ from core import agents as agents_mod
 from core import atelier, pauses
 from core.atelier import AtelierError, AtelierStore
 
+from .coach import CoachError
+
 log = logging.getLogger("eterland.atelier")
 PARIS = ZoneInfo("Europe/Paris")
-KINDS = {".mp4": "video/mp4", ".mp3": "audio/mpeg", ".jpg": "image/jpeg", ".png": "image/png",
+KINDS = {".mp4": "video/mp4", ".mov": "video/quicktime", ".mp3": "audio/mpeg", ".jpg": "image/jpeg", ".png": "image/png",
          ".md": "text/plain; charset=utf-8"}
+PICTURES = {b"\x89PNG": ".png", b"\xff\xd8\xff": ".jpg", b"RIFF": ".webp"}
+SONG_KINDS = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".ogg": "audio/ogg", ".flac": "audio/flac"}
+PIECE_MAX = 16_000_000
+PICKED_UP, SILENCE = 45, 900        # seconds: for the worker to take a message, then between two news of it
 DOCS = {"script": "script.md", "factcheck": "factcheck.md", "wording": "wording-review.md", "quality": "quality.md",
         "quality_draft": "quality-draft.md"}
 
@@ -78,6 +88,31 @@ class PauseBody(BaseModel):
 class BeatBody(BaseModel):
     health: dict = {}
     settings: dict | None = None
+    library: list[dict] | None = None
+    usage: dict | None = None
+
+
+class TextsBody(BaseModel):
+    caption: str = Field(default="", max_length=4000)
+    comment: str = Field(default="", max_length=1000)
+
+
+class OwnBody(TextsBody):
+    upload: str = Field(max_length=40)
+    name: str = Field(max_length=300)
+    title: str = Field(min_length=2, max_length=140)
+    day: date | None = None
+    slot: str = Field(default="", pattern=r"^(([01]\d|2[0-3]):[0-5]\d)?$")
+
+
+class StartBody(BaseModel):
+    day: date | None = None         # None = no waiting
+
+
+class ChatEvent(BaseModel):
+    type: str = Field(pattern="^(session|delta|tool|usage|error|end)$")
+    text: str = Field(default="", max_length=60000)
+    cost_usd: float | None = None
 
 
 class SongBody(BaseModel):
@@ -115,12 +150,30 @@ class ResultBody(BaseModel):
     text: str = Field(default="", max_length=20000)
     score: int | None = None
     retry_at: datetime | None = None
+    usage_before: dict | None = None
+    usage_after: dict | None = None
+
+
+def split_actions(text: str) -> tuple[str, list[dict]]:
+    """The answer without its ```actions block, and what the block asks for."""
+    found: list[dict] = []
+
+    def take(m: re.Match) -> str:
+        try:
+            data = json.loads(m.group(1))
+        except ValueError:
+            return ""
+        found.extend(a for a in (data if isinstance(data, list) else [data]) if isinstance(a, dict))
+        return ""
+    return re.sub(r"\n*```actions\s*\n(.*?)\n?```", take, text, flags=re.S), found[:10]
 
 
 class AtelierService:
     def __init__(self, store: AtelierStore, push=None, runs=None, registry=agents_mod.registry, now=None):
         self.store, self.push, self.runs, self.registry = store, push, runs, registry   # runs: core.system.SystemStore
         self.now = now or (lambda: datetime.now(PARIS))
+        self.asks: asyncio.Queue = asyncio.Queue()      # messages for Calliope, waiting for the worker
+        self.talks: dict[str, asyncio.Queue] = {}       # message id -> what the worker says about it
 
     def runs_today(self, agent: str) -> int:
         if self.runs is None:
@@ -134,7 +187,9 @@ class AtelierService:
     def paused(self, chat: str) -> bool:
         a = self._agent(chat)
         with self.store.lock:
-            return pauses.find(self.store.conn, self.now(), pole=a.pole if a else "", agent=a.id if a else chat) is not None
+            # the whole workshop can be paused, Calliope still answers: she is the one who can start it again
+            pole = a.pole if a and a.id != atelier.CHIEF else ""
+            return pauses.find(self.store.conn, self.now(), pole=pole, agent=a.id if a else chat) is not None
 
     def refuse(self, chat: str) -> str | None:
         """Why this agent must not answer now: paused, or its max_par_jour is reached. Valid for every agent."""
@@ -162,9 +217,124 @@ class AtelierService:
                 log.exception("atelier tick failed")
             await asyncio.sleep(every)
 
+    # ------------------------------------------------------------------ the chat with Calliope
+    async def chat(self, text: str, images: list[str] | None = None, week: str = ""):
+        """Hands the message to the worker (Calliope runs under the workshop's user) and yields what comes back."""
+        ask, news, day = secrets.token_hex(8), asyncio.Queue(), self.now().date().isoformat()
+        known = self.store.get("chat_session", {}) or {}
+        self.talks[ask] = news
+        await self.asks.put({"id": ask, "text": text, "images": images or [], "week": week, "state": self.brief(),
+                             "session": known.get("id", "") if known.get("day") == day else ""})
+        said, wait = False, PICKED_UP
+        try:
+            while True:
+                try:
+                    event = await asyncio.wait_for(news.get(), wait)
+                except asyncio.TimeoutError:
+                    raise CoachError("L'atelier ne répond pas. Son service est peut-être arrêté.") from None
+                wait = SILENCE
+                if event["type"] == "end":
+                    return
+                if event["type"] == "error":
+                    raise CoachError(event["text"][:300])
+                if event["type"] == "session":
+                    self.store.put("chat_session", {"day": day, "id": event["text"][:80]})
+                elif event["type"] == "usage":
+                    yield {"type": "usage", "cost_usd": event["cost_usd"]}
+                elif event["type"] == "tool":
+                    yield {"type": "tool", "name": event["text"]}
+                elif event["type"] == "delta":
+                    shown, actions = split_actions(event["text"])
+                    done = [await asyncio.to_thread(self.do, a) for a in actions]
+                    shown = "\n".join([shown.strip(), *(["", *done] if done else [])]).strip()
+                    if shown:
+                        yield {"type": "delta", "text": ("\n\n" if said else "") + shown}
+                        said = True
+        finally:
+            self.talks.pop(ask, None)
+
+    def brief(self) -> dict:
+        """What Calliope must know to answer, without having to look for it."""
+        now, first = self.now(), self.store.auto_from()
+        return {"maintenant": f"{now:%Y-%m-%d %H:%M}", "production_automatique_depuis": first.isoformat() if first else "en marche",
+                "reglages": self.store.settings(), "limite_claude": self.store.usage_view(now),
+                "serveur": self.store.get("health", {}),
+                "videos": [{"id": j["id"], "titre": j["title"], "jour": j["planned_date"], "essai": bool(j["asap"]),
+                            "etat": j["state"], "etape": j["running_step"], "note": j["score"], "bloque": j["blocker"],
+                            "attend": self.store.waiting(j, now), "ajoutee_par_la_personne": bool(j["own"]), "lien": j["url"]}
+                           for j in self.store.jobs()],
+                "pauses": pauses.active(self.store.conn, now)}
+
+    def do(self, a: dict) -> str:
+        """One action Calliope asks for. Only these; none of them publishes. Returns the line shown in the chat."""
+        now, store = self.now(), self.store
+        day = lambda: date.fromisoformat(str(a["day"])) if a.get("day") else None  # noqa: E731
+        try:
+            kind = a.get("do")
+            if kind == "add":
+                body = TopicBody(title=a.get("title", ""), angle=a.get("angle") or "", day=day(), asap=bool(a.get("now")))
+                job = store.add(body.title, now, body.angle, body.day, "", body.asap)
+                return f"✓ Sujet ajouté : **{job['title']}**, {date.fromisoformat(job['planned_date']):%d/%m}"
+            if kind == "move":
+                job = store.move(int(a["id"]), now, day())
+                return f"✓ **{job['title']}** passe au {date.fromisoformat(job['planned_date']):%d/%m}"
+            if kind == "cancel":
+                return f"✓ Annulée : **{self.cancel(int(a['id']))['title']}**"
+            if kind == "feedback":
+                store.feedback(int(a["id"]), now, str(a.get("text") or ""))
+                return "✓ Retour gardé pour les prochaines vidéos"
+            if kind == "start":
+                store.put("auto_from", str(day()) if a.get("day") else None)
+                return f"✓ Production automatique à partir de la vidéo du {day():%d/%m}" if a.get("day") else "✓ Production automatique en marche"
+            if kind in ("pause", "resume"):
+                who = str(a.get("who") or "")
+                scope, target = ("pole", atelier.POLE) if who == "tout" else ("agent", who)
+                if scope == "agent" and target not in {w for _, w in atelier.STEPS.values()}:
+                    raise AtelierError("agent inconnu")
+                with store.lock:
+                    if kind == "resume":
+                        pauses.resume(store.conn, scope, target)
+                        return f"✓ Reprise : {who}"
+                    hours = int(a["hours"]) if a.get("hours") else None
+                    pauses.pause(store.conn, scope, target, now, now + timedelta(hours=hours) if hours else None, "")
+                return f"✓ En pause : {who}" + (f", {hours} h" if hours else ", sans limite")
+            raise AtelierError("action inconnue")
+        except (AtelierError, pauses.PauseError) as exc:
+            return f"✗ Pas fait : {exc}"
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return "✗ Pas fait : demande incomplète"
+
+    # ------------------------------------------------------------------ videos made elsewhere
+    def keep_video(self, part: Path, title: str, name: str, day: date | None, slot: str) -> dict:
+        """Checks the received file, takes its first picture as the cover, and puts it in the calendar."""
+        ext = Path(name).suffix.lower()
+        if ext not in atelier.VIDEOS:
+            raise AtelierError("envoie une vidéo mp4 ou mov")
+        with part.open("rb") as f:
+            if f.read(12)[4:8] not in (b"ftyp", b"moov", b"wide", b"mdat", b"free"):
+                raise AtelierError("ce fichier n'est pas une vidéo")
+        job = self.store.add(title, self.now(), day=day, slot=slot, own=True, ext=ext)
+        folder = self.folder(job)
+        folder.mkdir(parents=True, exist_ok=True)
+        video = folder / f"{job['slug']}{ext}"
+        part.replace(video)
+        if shutil.which("ffmpeg"):
+            try:
+                subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-frames:v", "1", "-vf", "scale=540:-2",
+                                str(folder / "couverture.jpg")], check=False, timeout=60, stdin=subprocess.DEVNULL)
+            except subprocess.TimeoutExpired:
+                log.warning("couverture trop longue à extraire")
+        return job
+
+    def cancel(self, job_id: int) -> dict:
+        job = self.store.cancel(job_id, self.now())
+        if job["own"]:
+            shutil.rmtree(self.folder(job), ignore_errors=True)
+        return job
+
     # ------------------------------------------------------------------ what the page shows
-    def folder(self, slug: str) -> Path:
-        return workshop() / "videos" / slug
+    def folder(self, job: dict) -> Path:
+        return (self.store.own_videos if job["own"] else workshop() / "videos") / job["slug"]
 
     def _readable(self, path: Path) -> bool:
         try:
@@ -179,22 +349,23 @@ class AtelierService:
         now, step = self.now(), job["running_step"]
         return {k: job[k] for k in ("id", "slug", "title", "angle", "planned_date", "state", "blocker", "note", "score",
                                     "running_step", "running_since", "preview_until", "preview_ok", "url",
-                                    "published_at")} | {
+                                    "published_at", "early", "own", "follow")} | {
             "asap": bool(job["asap"]), "slot": job["slot"] or self.store.settings()["slot"],
             "agent": atelier.STEPS[step][1] if step else None, "waiting": self.store.waiting(job, now),
             "cover": next((n for n in ("couverture.jpg", "character-sheet.jpg")
-                           if self._readable(self.folder(job["slug"]) / n)), None)}
+                           if self._readable(self.folder(job) / n)), None)}
 
     def detail(self, job: dict) -> dict:
-        folder = self.folder(job["slug"])
+        folder = self.folder(job)
         pub = self._text(folder / "publication.md")
-        media = {"video": f"{job['slug']}.mp4", "plain": f"{job['slug']}-sans-musique.mp4", "draft": "draft.mp4",
+        media = {"video": f"{job['slug']}{job['ext']}", "plain": f"{job['slug']}-sans-musique.mp4", "draft": "draft.mp4",
                  "voice": "hook-10s.mp3", "characters": "character-sheet.jpg", "sheet": "contact-sheet.jpg",
                  "cover": "couverture.jpg"}
         return {**self.view(job), "events": self.store.events(job["id"]),
                 "files": {k: n for k, n in media.items() if self._readable(folder / n)},
                 "docs": {k: t for k, n in DOCS.items() if (t := self._text(folder / n))},
-                "caption": block(pub, "Légende"), "comment": block(pub, "Commentaire")}
+                "usage": self.store.usage_of(job["id"]),
+                "caption": job["caption"] or block(pub, "Légende"), "comment": job["comment"] or block(pub, "Commentaire")}
 
 
 def router(service: AtelierService, user) -> APIRouter:
@@ -217,9 +388,13 @@ def router(service: AtelierService, user) -> APIRouter:
         limit = store.get("limit_until")
         crew = {a.id: a for a in service.registry()}
         roles = {agent: [s for s, (_, who) in atelier.STEPS.items() if who == agent] for _, agent in atelier.STEPS.values()}
+        roles = {atelier.CHIEF: [], **roles}
+        first = store.auto_from()
         return {"jobs": [service.view(j) for j in store.jobs()], "notes": store.open_notes(),
                 "pauses": pauses.active(store.conn, now), "pole": atelier.POLE,
                 "settings": store.settings(), "health": health, "songs": store.songs(),
+                "library": store.get("library"), "usage": store.usage_view(now),
+                "auto_from": first.isoformat() if first and first > now.date() else None,
                 "worker_ok": bool(seen) and now - datetime.fromisoformat(seen) < timedelta(minutes=15),
                 "limit_until": limit if limit and datetime.fromisoformat(limit) > now else None,
                 "cost_week": store.cost(week), "today": now.date().isoformat(), "steps": atelier.STEP_LABEL,
@@ -232,7 +407,7 @@ def router(service: AtelierService, user) -> APIRouter:
 
     @r.get("/jobs/{job_id}/files/{name}", dependencies=me)
     def file(job_id: int, name: str, download: bool = False):
-        folder = service.folder(do(store.job, job_id)["slug"]).resolve()
+        folder = service.folder(do(store.job, job_id)).resolve()
         path = (folder / name).resolve()
         if path.parent != folder or path.suffix not in KINDS or not service._readable(path):
             raise HTTPException(404)
@@ -255,13 +430,92 @@ def router(service: AtelierService, user) -> APIRouter:
     def move(job_id: int, body: MoveBody):
         return service.detail(do(store.move, job_id, service.now(), body.day))
 
+    @r.post("/jobs/{job_id}/texts", dependencies=me)
+    def texts(job_id: int, body: TextsBody):
+        return service.detail(do(store.texts, job_id, service.now(), body.caption, body.comment))
+
+    def part_of(token: str) -> Path:
+        if not re.fullmatch(r"[0-9a-f]{16,40}", token):
+            raise HTTPException(422, "envoi inconnu")
+        return store.own_videos / f".{token}.part"
+
+    @r.post("/upload/{token}", dependencies=me)
+    async def upload(token: str, request: Request, at: int = 0):
+        """One piece of a video, in order (the web server in front refuses big requests). Answers the size so far,
+        so that a phone that lost the network knows where to go on."""
+        part = part_of(token)
+        store.own_videos.mkdir(parents=True, exist_ok=True)
+        if at == 0:
+            for old in store.own_videos.glob(".*.part"):
+                if old.stat().st_mtime < service.now().timestamp() - 86400:
+                    old.unlink(missing_ok=True)
+            if shutil.disk_usage(store.own_videos).free < store.settings()["disk_min_gb"] * 1e9 + atelier.VIDEO_MAX:
+                raise HTTPException(507, "il n'y a plus assez de place sur le serveur")
+            part.write_bytes(b"")
+        size = part.stat().st_size if part.exists() else 0
+        if at != size:
+            return {"size": size}
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > PIECE_MAX or size + len(data) > atelier.VIDEO_MAX:
+                raise HTTPException(413, "vidéo de plus de 600 Mo")
+        with part.open("ab") as out:
+            await asyncio.to_thread(out.write, data)
+        return {"size": size + len(data)}
+
+    @r.post("/own", dependencies=me)
+    def own(body: OwnBody):
+        """A finished video from the person's device, already received by /upload."""
+        part = part_of(body.upload)
+        if not part.is_file() or part.stat().st_size < 1000:
+            raise HTTPException(422, "la vidéo n'est pas arrivée")
+        job = do(service.keep_video, part, body.title, body.name, body.day, body.slot)
+        do(store.texts, job["id"], service.now(), body.caption, body.comment)
+        return service.detail(store.job(job["id"]))
+
+    @r.put("/start", dependencies=me)
+    def start(body: StartBody):
+        store.put("auto_from", body.day.isoformat() if body.day else None)
+        return {"ok": True}
+
+    @r.get("/library/{name}", dependencies=me)
+    def library(name: str):
+        folder = (workshop() / "pipeline/music-library").resolve()
+        path = (folder / name).resolve()
+        if path.parent != folder or path.suffix.lower() not in SONG_KINDS or not service._readable(path):
+            raise HTTPException(404)
+        return FileResponse(path, media_type=SONG_KINDS[path.suffix.lower()])
+
+    @r.post("/stats", dependencies=me)
+    async def capture(request: Request):
+        """One screenshot of the week's figures. The page then sends them all to Calliope in one message."""
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > 12_000_000:
+                raise HTTPException(413, "image de plus de 12 Mo")
+        ext = next((e for magic, e in PICTURES.items() if data.startswith(magic)), None)
+        if ext is None:
+            raise HTTPException(422, "envoie une capture en png, jpg ou webp")
+        week = f"{service.now():%G-%V}"
+        folder = store.captures / week
+        folder.mkdir(parents=True, exist_ok=True)
+        if len(list(folder.iterdir())) >= 40:
+            raise HTTPException(422, "40 captures cette semaine, c'est le maximum")
+        name = f"{service.now():%m%d-%H%M%S}-{secrets.token_hex(3)}{ext}"
+        (folder / name).write_bytes(data)
+        return {"name": name}
+
     @r.post("/jobs/{job_id}/published", dependencies=me)
     def published(job_id: int, body: PublishedBody):
         return service.detail(do(store.published, job_id, service.now(), body.url.strip()))
 
     @r.post("/jobs/{job_id}/{action}", dependencies=me)
     def act(job_id: int, action: str):
-        fn = {"accept": store.accept, "retry": store.retry, "cancel": store.cancel}.get(action)
+        if action == "cancel":
+            return service.detail(do(service.cancel, job_id))
+        fn = {"accept": store.accept, "retry": store.retry}.get(action)
         if fn is None:
             raise HTTPException(404)
         return service.detail(do(fn, job_id, service.now()))
@@ -296,7 +550,8 @@ def router(service: AtelierService, user) -> APIRouter:
     @r.post("/worker/next", dependencies=w)
     def next_step():
         caps = {a.id: a.max_par_jour for a in service.registry() if a.max_par_jour}
-        return {"job": store.claim(service.now(), service.runs_today, caps)}
+        job = store.claim(service.now(), service.runs_today, caps)
+        return {"job": job and {**job, "follow_every": store.settings()["follow_every"]}}
 
     @r.post("/worker/pulse", dependencies=w)
     def pulse():
@@ -317,6 +572,7 @@ def router(service: AtelierService, user) -> APIRouter:
     @r.post("/worker/result", dependencies=w)
     def result(body: ResultBody):
         retry = body.retry_at.astimezone(PARIS) if body.retry_at and body.retry_at.tzinfo else None
+        store.usage(service.now(), body.usage_before, body.usage_after, body.job)
         job = do(store.finish, body.job, body.step, body.result, service.now(), body.text, body.score, retry)
         return {"state": job["state"]}
 
@@ -330,7 +586,32 @@ def router(service: AtelierService, user) -> APIRouter:
     @r.post("/worker/heartbeat", dependencies=w)
     def heartbeat(body: BeatBody):
         now = service.now()
-        return {"feedback": store.heartbeat(now, body.health, body.settings), "old": store.old_slugs(now)}
+        store.usage(now, None, body.usage)
+        return {"feedback": store.heartbeat(now, body.health, body.settings, body.library), "old": store.old_slugs(now)}
+
+    @r.post("/worker/chat", dependencies=w)
+    async def next_message():
+        """Kept open until the person writes, or 20 seconds."""
+        try:
+            while True:
+                ask = await asyncio.wait_for(service.asks.get(), 20)
+                if ask["id"] in service.talks:          # else the page gave up meanwhile
+                    return {"ask": ask}
+        except asyncio.TimeoutError:
+            return {"ask": None}
+
+    @r.post("/worker/chat/{ask}", dependencies=w)
+    async def news(ask: str, body: ChatEvent):
+        if ask in service.talks:
+            await service.talks[ask].put(body.model_dump())
+        return {"ok": True}
+
+    @r.get("/worker/stats/{week}/{name}", dependencies=w)
+    def stats_file(week: str, name: str):
+        path = (store.captures / week / name).resolve()
+        if path.parent.parent != store.captures.resolve() or not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, media_type="application/octet-stream")
 
     @r.post("/worker/music", dependencies=w)
     def music():

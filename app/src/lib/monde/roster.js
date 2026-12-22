@@ -16,9 +16,8 @@ export const POLES = [
 const ISLAND = { olympe: 'olympe', gymnase: 'gymnase', vigie: 'vigie', archives: 'archives', 'trésor': 'tresor', tresor: 'tresor',
   forge: 'forge', studio: 'muses', 'atelier des muses': 'muses', muses: 'muses' };
 // agent folder → pixel character
-// (Clio and Momos borrow one until theirs are drawn)
-const SPRITE = { coach: 'milon', reglages: 'themis', clio: 'mnemosyne', momos: 'joseph' };
-const CHARACTERS = ['athena', 'milon', 'argos', 'mnemosyne', 'iris', 'joseph', 'themis', 'heimdall', 'sheherazade', 'dedale', 'hephaistos', 'pheme'];
+const SPRITE = { coach: 'milon', reglages: 'themis' };
+const CHARACTERS = ['athena', 'milon', 'argos', 'mnemosyne', 'iris', 'joseph', 'themis', 'heimdall', 'sheherazade', 'dedale', 'hephaistos', 'pheme', 'calliope', 'clio', 'momos'];
 // Agents of the Studio still to come: shown greyed, "bientôt", until they have an agent.yaml.
 const STUDIO = [['sheherazade', 'Shéhérazade', '#c0508a'], ['dedale', 'Dédale', '#8a6ad8'], ['hephaistos', 'Héphaïstos', '#d8743a'], ['pheme', 'Phémé', '#3aa8c8']];
 

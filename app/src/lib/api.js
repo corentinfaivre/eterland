@@ -6,6 +6,14 @@ export class ApiError extends Error {
   }
 }
 
+// A file as it is, in the body.
+async function raw(path, body) {
+  const response = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new ApiError(response.status, data.detail || `Erreur ${response.status}`);
+  return data;
+}
+
 async function request(method, path, body) {
   const response = await fetch(path, {
     method,
@@ -100,13 +108,31 @@ export const api = {
     // name: preview | feedback | move | published | accept | retry | cancel
     act: (id, name, body) => request('POST', `/api/atelier/jobs/${id}/${name}`, body),
     seen: (id) => request('POST', `/api/atelier/notes/${id}/seen`),
-    addSong: async (file, title, note) => {
-      const response = await fetch(`/api/atelier/music?${new URLSearchParams({ name: file.name, title, note })}`,
-        { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new ApiError(response.status, data.detail || `Erreur ${response.status}`);
-      return data;
+    texts: (id, body) => request('POST', `/api/atelier/jobs/${id}/texts`, body),
+    start: (day) => request('PUT', '/api/atelier/start', { day }),
+    song: (file) => `/api/atelier/library/${encodeURIComponent(file)}`,
+    // A finished video, sent in pieces so that a cut of the network only costs one of them.
+    addVideo: async (file, body, onprogress) => {
+      const upload = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+      let at = 0;
+      let misses = 0;
+      while (at < file.size) {
+        try {
+          const { size } = await raw(`/api/atelier/upload/${upload}?at=${at}`, file.slice(at, at + 4e6));
+          misses = size > at ? 0 : misses + 1;
+          at = size;
+          onprogress?.(at / file.size);
+        } catch (e) {
+          if (e instanceof ApiError && e.status < 500 || e.status === 507) throw e;
+          misses += 1;
+        }
+        if (misses > 5) throw new ApiError(0, "L'envoi s'est arrêté : vérifie ta connexion et recommence.");
+        if (misses) await new Promise((ok) => setTimeout(ok, misses * 1500));
+      }
+      return request('POST', '/api/atelier/own', { ...body, upload, name: file.name });
     },
+    addCapture: (file) => raw('/api/atelier/stats', file),
+    addSong: (file, title, note) => raw(`/api/atelier/music?${new URLSearchParams({ name: file.name, title, note })}`, file),
   },
   pauses: {
     all: () => request('GET', '/api/pauses'),
@@ -212,6 +238,11 @@ export function sendThemis(text, onEvent) {
 // POST a chat message and read the server-sent events of the answer.
 export function sendChat(agent, text, onEvent) {
   return streamPost(`/api/chat/${agent}`, { text }, onEvent);
+}
+
+// A message to Calliope, with the names of the captures already sent (api.studio.addCapture).
+export function sendCalliope(text, images, onEvent) {
+  return streamPost('/api/chat/calliope', { text, images }, onEvent);
 }
 
 // A meal from the Life page (text and/or photo as a data: URL): Coach answers like in the chat.

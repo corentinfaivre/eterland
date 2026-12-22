@@ -608,16 +608,32 @@ def seed_studio(folder: Path, now: datetime):
     picture(held, "2a5a7a")
     store.note("momos", "important", "À toi de décider : Orphée aux Enfers", "Note 71/100. Publier quand même ou refaire ?",
                "held", now, f"/#studio?v={held['id']}", planned=True)
-    for title in ("Prométhée vole le feu", "La vraie fin de la guerre de Troie"):
-        store.add(title, now)
-    store.heartbeat(now, {"music": 2, "credits_left": 19600, "credits_limit": 40000, "disk_free_gb": 17.4,
-                          "credits_reset": int((now + timedelta(days=24)).timestamp())}, {"music_min": 3})
+    for title, days in (("Prométhée vole le feu", 4), ("La vraie fin de la guerre de Troie", 8)):
+        store.add(title, now, day=now.date() + timedelta(days=days))
+    store.put("auto_from", (now.date() + timedelta(days=3)).isoformat())
+    service = AtelierService(store, now=lambda: now)
+    if (home / "videos" / ready["slug"] / f"{ready['slug']}.mp4").is_file():
+        part = folder / "mine.part"
+        shutil.copy(home / "videos" / ready["slug"] / f"{ready['slug']}.mp4", part)
+        mine = service.keep_video(part, "Thésée et le Minotaure", "film.mp4", now.date() + timedelta(days=3), "")
+        store.texts(mine["id"], now, "Il a tué le monstre, puis il a tué son père.\n\nSources : Plutarque, Vie de Thésée.", "Tu aurais changé la voile ?")
+    library = home / "pipeline/music-library"
+    library.mkdir(parents=True, exist_ok=True)
+    songs = []
+    for i, (title, start, usable) in enumerate((("Marche lente", 9, True), ("Tambours du large", 21, True), ("Trop court", 0, False))):
+        if shutil.which("ffmpeg"):
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"sine=f={220 + 110 * i}:d=40", str(library / f"{i}.mp3")], check=False)
+        songs.append({"file": f"{i}.mp3", "title": title, "note": "", "seconds": 40, "starts": [start], "usable": usable})
+    store.heartbeat(now, {"music": 2, "credits_left": 11620, "credits_limit": 40000, "disk_free_gb": 17.4,
+                          "credits_reset": int((now + timedelta(days=24)).timestamp())}, {"music_min": 3}, songs)
+    store.usage(now, {"week": 12, "resets": "x"}, {"week": 14, "resets": "x"}, ready["id"])
+    store.usage(now, {"week": 14, "resets": "x"}, {"week": 14, "five": 31, "resets": f"{now + timedelta(days=4):%b %d}, 11am"}, drawn["id"])
     c.execute("DELETE FROM agent_notes WHERE key LIKE 'music:%'")
     for name, note in (("Marche lente.mp3", "commence à 2 min 06"), ("Tambours.mp3", "")):
         store.add_song(now, name, b"0" * 20_000, note=note)
     store.song_filed(1, now, True, "214 s, une vidéo de 75 à 80 s, départ entre 1:58 et 2:06")
     pauses.pause(c, "agent", "clio", now, now + timedelta(hours=4), "")
-    return AtelierService(store, now=lambda: now)
+    return service
 
 
 def main() -> None:

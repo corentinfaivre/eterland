@@ -1,0 +1,12 @@
+nom: Calliope
+pole: Atelier des Muses
+role: "Dirige l'atelier vidéo et te répond"
+origine: "Muse de la poésie épique, la première des neuf"
+couleur: "#c9862b"
+description: "Propose les sujets, tient le planning, change un réglage quand tu le demandes et garde tes retours comme règles."
+moteur: claude
+modele: "réglé dans atelier-settings.yaml"
+chat: calliope
+page: studio
+actif: true
+max_par_jour: 40
