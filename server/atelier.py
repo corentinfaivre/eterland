@@ -528,7 +528,7 @@ class AtelierService:
         return {**self.view(job), "events": self.store.events(job["id"]),
                 "files": {k: n for k, n in media.items() if self._readable(folder / n)},
                 "docs": {k: t for k, n in DOCS.items() if (t := self._text(folder / n))},
-                "usage": self.store.usage_of(job["id"]), **self.texts(job),
+                "usage": self.store.usage_of(job["id"]), "usage_five": self.store.usage_five(job["id"]), **self.texts(job),
                 "stats": next((r for r in self.results(3650) if r["id"] == job["id"]), None)}
 
 
@@ -718,7 +718,7 @@ def router(service: AtelierService, user) -> APIRouter:
     def act(job_id: int, action: str):
         if action == "cancel":
             return service.detail(do(service.cancel, job_id))
-        fn = {"accept": store.accept, "retry": store.retry}.get(action)
+        fn = {"accept": store.accept, "retry": store.retry, "launch": store.launch}.get(action)
         if fn is None:
             raise HTTPException(404)
         return service.detail(do(fn, job_id, service.now()))

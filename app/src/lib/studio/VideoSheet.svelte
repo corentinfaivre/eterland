@@ -124,6 +124,11 @@
           <div class="btns"><button class="main" disabled={!!busy} onclick={() => act('retry')}>Relancer</button></div>
         {/if}
 
+        {#if d.state === 'planned' && !d.early && !d.asap && !d.running_step}
+          <section class="ask"><h3>Pas encore commencée</h3>
+            <p class="muted small">Les agents la font tout de suite, puis elle attend son jour et son heure.</p>
+            <div class="btns"><button class="main" disabled={!!busy} onclick={() => act('launch')}>Lancer maintenant</button></div></section>
+        {/if}
         {#if d.files.video}
           <div class="btns">
             <a class="btn" href={api.studio.file(d.id, d.files.video, true)}><Icon name="down" size={16} />Vidéo</a>
@@ -192,7 +197,7 @@
     {/if}
 
     <section>
-      <header class="jh"><h3>Journal</h3>{#if cost}<span class="muted small">{d.usage !== null ? `${percent(d.usage)} de la limite hebdo, ` : ''}{dollars(cost)} en équivalent API</span>{/if}</header>
+      <header class="jh"><h3>Journal</h3>{#if cost}<span class="muted small">{d.usage !== null ? `${percent(d.usage)} de la semaine Claude${d.usage_five === null ? '' : `, ${percent(d.usage_five)} d'une limite de 5 h`}, ` : ''}{dollars(cost)} en équivalent API</span>{/if}</header>
       <ul class="journal">
         {#each journal as e (e.id)}
           <li class={e.result}><time>{stamp(e.at)}</time>

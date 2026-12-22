@@ -114,6 +114,8 @@ ADDED = {
     "cleaned": "INTEGER NOT NULL DEFAULT 0",    # 1 = its video must leave the server, 2 = done
 }
 
+USAGE_ADDED = {"five": "REAL"}      # share of the 5-hour limit taken by this step
+
 # step -> (states it starts from, agent)
 STEPS = {
     "script": (("planned", "needs_fix"), "sheherazade"),
@@ -177,10 +179,11 @@ class AtelierStore(atelier_series.SeriesMixin):
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript(SCHEMA + atelier_series.SCHEMA)
         pauses.ensure(self.conn)
-        have = {r["name"] for r in self.conn.execute("PRAGMA table_info(video_jobs)")}
-        for name, kind in ADDED.items():
-            if name not in have:
-                self.conn.execute(f"ALTER TABLE video_jobs ADD COLUMN {name} {kind}")
+        for table, columns in (("video_jobs", ADDED), ("usage_log", USAGE_ADDED)):
+            have = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            for name, kind in columns.items():
+                if name not in have:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
         self._keep_register()
         self.inbox = path.parent / "atelier-music"
         self.own_videos = path.parent / "atelier-videos"
@@ -522,6 +525,16 @@ class AtelierStore(atelier_series.SeriesMixin):
         return self.job(job_id)
 
     @_locked
+    def launch(self, job_id: int, now: datetime) -> dict:
+        """Lancer maintenant: made at once, still published on its day."""
+        job = self.job(job_id)
+        if job["state"] != "planned" or job["running_step"]:
+            raise AtelierError("cette vidéo est déjà commencée")
+        self._set(job_id, now, early=1)
+        self.log(job_id, now, "moi", "planned", "info", "Lancée tout de suite")
+        return self.job(job_id)
+
+    @_locked
     def accept(self, job_id: int, now: datetime) -> dict:
         """Publier quand même: a held video goes to its final render, whatever the measures say."""
         if self.job(job_id)["state"] != "held":
@@ -643,7 +656,9 @@ class AtelierStore(atelier_series.SeriesMixin):
             elif job["state"] not in FINISHED and now >= at:
                 paused = pauses.find(self.conn, now, pole=POLE)
                 self.move(job["id"], now, who="code", why="Pas prête à l'heure, décalée d'un jour")
-                if not paused:
+                first = self.auto_from()
+                idle = job["state"] == "planned" and not job["early"] and first and date.fromisoformat(job["planned_date"]) < first
+                if not paused and not idle:         # nobody was supposed to make it yet: nothing to say
                     self.note("code", "important", f"Vidéo décalée : {job['title']}",
                               job["blocker"] or "Elle n'était pas prête à l'heure. Les suivantes gardent leur ordre.",
                               f"late:{job['id']}", now, url, planned=True)
@@ -707,8 +722,13 @@ class AtelierStore(atelier_series.SeriesMixin):
             self.put("usage", {**keep, "at": now.isoformat(timespec="seconds")})
             if job_id and before and isinstance(before.get("week"), (int, float)) and before.get("resets") == after.get("resets") \
                     and after["week"] >= before["week"]:
-                self.conn.execute("INSERT INTO usage_log (at, job_id, before, after) VALUES (?, ?, ?, ?)",
-                                  (now.isoformat(timespec="seconds"), job_id, before["week"], after["week"]))
+                was, left = before.get("five"), after.get("five")
+                five = None
+                if isinstance(was, (int, float)) and isinstance(left, (int, float)):
+                    # a new 5-hour window during the step starts from zero: at least what it already holds
+                    five = left - was if left >= was else left
+                self.conn.execute("INSERT INTO usage_log (at, job_id, before, after, five) VALUES (?, ?, ?, ?, ?)",
+                                  (now.isoformat(timespec="seconds"), job_id, before["week"], after["week"], five))
 
     @_locked
     def usage_view(self, now: datetime) -> dict:
@@ -718,6 +738,11 @@ class AtelierStore(atelier_series.SeriesMixin):
                                  "WHERE j.state IN ('ready', 'notified', 'published') GROUP BY j.id").fetchall()
         return {**(self.get("usage", {}) or {}), "studio_7d": None if week is None else round(week, 1),
                 "per_video": round(sum(r["n"] for r in rows) / len(rows), 1) if rows else None, "videos": len(rows)}
+
+    @_locked
+    def usage_five(self, job_id: int) -> float | None:
+        n = self.conn.execute("SELECT SUM(five) FROM usage_log WHERE job_id = ?", (job_id,)).fetchone()[0]
+        return None if n is None else round(n, 1)
 
     @_locked
     def usage_of(self, job_id: int) -> float | None:

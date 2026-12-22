@@ -933,3 +933,28 @@ def test_free_stories_have_no_number_and_ask_to_follow_in_turn(store):
     episode = next(j for j in store.jobs() if j["series"] == "bible")
     assert free["episode"] is None and store.series_brief(free) is None and episode["episode"] == 1
     assert store._asks_to_follow(free) and not store._asks_to_follow(episode)
+
+
+def test_a_planned_video_starts_when_the_person_says_so(studio):
+    s = studio.service.store
+    two_series(s)
+    s.fill(T0)
+    s.put("auto_from", "2027-01-20")
+    job = s.jobs()[0]
+    assert s.claim(T0) is None
+    assert studio.post(f"/api/atelier/jobs/{job['id']}/launch").json()["early"] == 1
+    assert studio.post(f"/api/atelier/jobs/{job['id']}/launch").status_code == 200
+    assert s.claim(T0)["id"] == job["id"]
+    assert studio.post(f"/api/atelier/jobs/{job['id']}/launch").status_code == 422
+    other = s.jobs()[1]
+    s.tick(at(5, 23))                                       # not launched: moves on without a word
+    assert s.job(other["id"])["planned_date"] == "2027-01-06"
+    assert not [n for n in s.to_send(at(5, 23)) if other["title"] in n["title"]]
+
+
+def test_the_share_of_the_five_hours(store):
+    job = store.add("Icare", T0)["id"]
+    week = {"week": 10, "resets": "a"}
+    store.usage(T0, {**week, "five": 20, "five_resets": "x"}, {**week, "week": 11, "five": 32, "five_resets": "x"}, job)
+    store.usage(T0, {**week, "five": 90, "five_resets": "x"}, {**week, "five": 6, "five_resets": "y"}, job)
+    assert store.usage_five(job) == 18 and store.usage_of(job) == 1
