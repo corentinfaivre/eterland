@@ -437,10 +437,10 @@ def test_a_pause_stops_between_two_runs(shop, monkeypatch):
 def test_one_maker_keeps_its_conversation(shop):
     conf = shop.home / "pipeline/atelier-settings.yaml"
     conf.write_text(conf.read_text().replace("character_preview: on", "character_preview: off")
-                    .replace("production: {", "production: { one_maker: true,"))
+                    .replace("production: {", "production: { one_maker: true, image_review: true,"))
     shop.beat()
     shop.studio.post("/api/atelier/jobs", json={"title": "Icare", "asap": True})
-    shop.plan(script=[{"words": 3}], drawing=[{"read": 2_000_000}], critique=[{"result": "fix", "text": "plan 4"}])
+    shop.plan(script=[{"words": 3}], drawing=[{"read": 3_000_000}], critique=[{"result": "fix", "text": "plan 4"}])
     for _ in range(4):
         assert shop.once()
     file = shop.home / "videos/icare/sessions.json"
@@ -466,6 +466,21 @@ data = pathlib.Path(sys.argv[1]).read_bytes()
 pathlib.Path("added.json").write_text(json.dumps(sys.argv[2:]))
 print("mesure..."); print(json.dumps({"usable": len(data) > 20000, "text": "82 s à partir de 2:00"}))
 """
+
+
+def test_one_maker_alone_with_the_measures_of_the_code(shop):
+    conf = shop.home / "pipeline/atelier-settings.yaml"
+    conf.write_text(conf.read_text().replace("character_preview: on", "character_preview: off")
+                    .replace("production: {", "production: { one_maker: true,"))
+    shop.beat()
+    shop.studio.post("/api/atelier/jobs", json={"title": "Icare", "asap": True})
+    while shop.once():
+        pass
+    assert shop.state() == "ready"
+    assert shop.calls() == ["script", "factcheck", "voice", "characters", "drawing", "sound"]
+    events = shop.studio.get("/api/atelier/jobs/1").json()["events"]
+    # the fake always answers 1.5 $: the three tasks that go on with the voice's conversation cost nothing more
+    assert sum(e["cost_usd"] or 0 for e in events) == 1.5 * 3
 
 
 def test_a_song_goes_from_the_page_to_the_library(shop):
