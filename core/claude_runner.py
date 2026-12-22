@@ -34,10 +34,14 @@ class Run:
 
 
 def command(binary: str, *, model: str = "", effort: str = "", tools: tuple[str, ...] = (), deny: tuple[str, ...] = (),
-            system_file: str = "", mcp_config: str = "", stream: bool = False, resume: str = "") -> list[str]:
+            system_file: str = "", mcp_config: str = "", stream: bool = False, resume: str = "", lean: bool = False) -> list[str]:
     """The prompt goes on stdin. Only the listed tools can run; anything else is refused without asking.
-    stream: one JSON event per line, for a chat. resume: the session to go on with."""
+    stream: one JSON event per line, for a chat. resume: the session to go on with.
+    lean: only the definitions of the listed tools, and none of the account's skills, plugins and hooks. They are read
+    again at each turn (about 40,000 tokens before the first word on 22/12/2026)."""
     cmd = [binary, "-p", "--output-format", *(["stream-json", "--verbose"] if stream else ["json"]), "--permission-mode", "dontAsk", "--strict-mcp-config"]
+    if lean:
+        cmd += ["--safe-mode", "--tools", ",".join(dict.fromkeys(t.split("(")[0] for t in tools))]
     if mcp_config:
         cmd += ["--mcp-config", mcp_config]
     if model:

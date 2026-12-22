@@ -70,7 +70,9 @@ HEAVY = 90_000              # average tokens read at each turn: beyond, a new co
 THRIFT = """
 
 ÉCONOMIE : chaque action relit toute la conversation. Regroupe les commandes et les écritures, lis seulement les parties
-utiles des fichiers, ne relis pas un fichier que tu viens d'écrire, regroupe les images à contrôler dans une planche.
+utiles des fichiers, ne relis pas un fichier que tu viens d'écrire. N'ouvre jamais en entier le script ou le code d'une
+autre vidéo : un extrait de 80 lignes au plus, trouvé par Grep. Images : des planches de contrôle de 1000 pixels de large
+au plus, jamais image par image.
 Aucun contrôle n'est supprimé pour autant."""
 NEXT_TASK = "SUITE du même travail : tu as déjà lu les règles et les fichiers de cette vidéo, ne les relis pas.\n\n"
 OWN_CHECK = """
@@ -316,7 +318,7 @@ class Step:
 
         def ask(session: str) -> claude_runner.Run:
             cmd = claude_runner.command(CLAUDE, model=chosen.get("model", ""), effort=chosen.get("effort", ""),
-                                        tools=TOOLS[agent], deny=DENY, system_file=rules, resume=session)
+                                        tools=TOOLS[agent], deny=DENY, system_file=rules, resume=session, lean=True)
             said = (NEXT_TASK if session else "") + text + (THRIFT if self.solo and not session else "")
             _, out, err = run(cmd, self.home, env, AGENT_TIMEOUT, said)
             (self.home / "work/agent-logs" / f"{now():%Y%m%d-%H%M%S}-{self.slug}-{task}.json").write_text(out)
@@ -721,7 +723,7 @@ class Worker:
         chosen = model_of(self.home, "calliope")
         cmd = claude_runner.command(CLAUDE, model=chosen.get("model", ""), effort=chosen.get("chat_effort", "medium"),
                                     tools=TOOLS["calliope"], deny=DENY, system_file=str(rules_file(self.home, "calliope")),
-                                    stream=True, resume=session)
+                                    stream=True, resume=session, lean=True)
         env = claude_runner.environment(("ELEVENLABS_", "TIKTOK_", "ATELIER_WORKER"))
         proc = subprocess.Popen(cmd, cwd=self.home, env=env, text=True, errors="replace", start_new_session=True,
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
