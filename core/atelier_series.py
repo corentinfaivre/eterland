@@ -1,6 +1,7 @@
 """Series, the register of stories already told, publishing states, figures and housekeeping of the video workshop.
 
-A series is an ordered list of stories with its own place in the day (a window: the minute changes every day).
+A series is an ordered list of stories with its own place in the day (a window: the minute changes every day). It is
+numbered (episodes that announce the next one) or a plain reserve of independent stories.
 The queue always holds the next days; this module takes the following story by itself. The same table is the
 register: a story told once, here or elsewhere, is refused the second time.
 """
@@ -106,15 +107,17 @@ class SeriesMixin:
 
     # ------------------------------------------------------------------ the series
     def series(self) -> list[dict]:
-        """[{"id", "name", "from": "12:00", "to": "13:30"}], in the order of the day."""
+        """[{"id", "name", "from": "12:00", "to": "13:30", "numbered": True}], in the order of the day."""
         return sorted(self.get("series", []) or [], key=lambda s: s["from"])
 
     @_locked
-    def set_series(self, series_id: str, name: str = "", start: str = "", end: str = "") -> dict:
+    def set_series(self, series_id: str, name: str = "", start: str = "", end: str = "",
+                   numbered: bool | None = None) -> dict:
         from .atelier import AtelierError, slugify
         every = {s["id"]: s for s in self.series()}
         key = slugify(series_id)
-        one = dict(every.get(key) or {"id": key, "name": "", "from": "", "to": ""})
+        one = dict(every.get(key) or {"id": key, "name": "", "from": "", "to": "", "numbered": True})
+        one["numbered"] = one.get("numbered", True) if numbered is None else numbered
         one |= {k: v for k, v in (("name", " ".join(name.split())[:60]), ("from", start), ("to", end)) if v}
         if not key or not one["name"]:
             raise AtelierError("donne un nom à la série")
@@ -161,6 +164,8 @@ class SeriesMixin:
 
     def _number(self, series_id: str) -> None:
         """Episodes follow the calendar. A number already said in a script no longer changes."""
+        if not next((s.get("numbered", True) for s in self.series() if s["id"] == series_id), False):
+            return
         n = 0
         for r in self.conn.execute("SELECT id, episode, state, running_step FROM video_jobs WHERE series = ? AND state != "
                                    "'cancelled' ORDER BY planned_date, id", (series_id,)).fetchall():
@@ -173,7 +178,7 @@ class SeriesMixin:
     def series_brief(self, job: dict) -> dict | None:
         """What the agents must know to link this video to the others of its series."""
         one = next((s for s in self.series() if s["id"] == job["series"]), None)
-        if one is None:
+        if one is None or not one.get("numbered", True):
             return None
         rows = self.conn.execute("SELECT title, episode, planned_date FROM video_jobs WHERE series = ? AND state != 'cancelled' "
                                  "ORDER BY planned_date, id", (one["id"],)).fetchall()

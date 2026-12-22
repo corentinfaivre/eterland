@@ -88,6 +88,7 @@ class SeriesBody(BaseModel):
     name: str = Field(default="", max_length=60)
     start: str = Field(default="", max_length=5)
     end: str = Field(default="", max_length=5)
+    numbered: bool | None = None
 
 
 class SwitchBody(BaseModel):
@@ -416,7 +417,8 @@ class AtelierService:
                 store.drop_story(int(a["id"]))
                 return "✓ Histoire retirée de la série"
             if kind == "series":
-                s = store.set_series(str(a.get("id") or ""), str(a.get("name") or ""), str(a.get("from") or ""), str(a.get("to") or ""))
+                s = store.set_series(str(a.get("id") or ""), str(a.get("name") or ""), str(a.get("from") or ""), str(a.get("to") or ""),
+                                     a["numbered"] if isinstance(a.get("numbered"), bool) else None)
                 return f"✓ Série **{s['name']}**, entre {s['from']} et {s['to']}"
             if kind == "move":
                 job = store.move(int(a["id"]), now, day())
@@ -596,7 +598,7 @@ def router(service: AtelierService, user) -> APIRouter:
 
     @r.put("/series/{series_id}", dependencies=me)
     def series(series_id: str, body: SeriesBody):
-        return do(store.set_series, series_id, body.name, body.start, body.end)
+        return do(store.set_series, series_id, body.name, body.start, body.end, body.numbered)
 
     @r.put("/publish", dependencies=me)
     def auto_publish(body: SwitchBody):

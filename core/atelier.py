@@ -309,11 +309,13 @@ class AtelierStore(atelier_series.SeriesMixin):
     def _asks_to_follow(self, job: dict) -> bool:
         """One video in N, counted on the videos the agents wrote."""
         every = self.settings()["follow_every"]
-        if every < 1:
+        numbered = [s["id"] for s in self.series() if s.get("numbered", True)]
+        if every < 1 or job["series"] in numbered:          # an episode already invites to follow for the next one
             return False
-        rows = self.conn.execute("SELECT follow FROM video_jobs WHERE own = 0 AND id != ? AND state != 'cancelled' AND EXISTS "
+        rows = self.conn.execute("SELECT follow FROM video_jobs WHERE own = 0 AND id != ? AND state != 'cancelled' "
+                                 f"AND series NOT IN ({', '.join('?' * len(numbered))}) AND EXISTS "
                                  "(SELECT 1 FROM job_events e WHERE e.job_id = video_jobs.id AND e.step = 'script') "
-                                 "ORDER BY id DESC LIMIT ?", (job["id"], every - 1)).fetchall()
+                                 "ORDER BY id DESC LIMIT ?", (job["id"], *numbered, every - 1)).fetchall()
         return len(rows) == every - 1 and not any(r["follow"] for r in rows)
 
     def hour_of(self, job: dict) -> str:

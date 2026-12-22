@@ -888,6 +888,7 @@ def test_agents_know_the_series(shop, monkeypatch):
     shop.studio.clock[0] = at(4, 21)
     assert shop.once()
     assert "SÉRIE « La Bible », épisode 1" in asked[0] and "Prochaine histoire : « Récit 2 »" in asked[0]
+    assert "ne demande pas de s'abonner" not in asked[0]
 
 
 def test_zernio_speaks_its_protocol(tmp_path, monkeypatch):
@@ -921,3 +922,14 @@ def test_the_sources_go_with_the_caption():
     assert caption_of("Il tombe. Toutes les sources sont dans le commentaire épinglé.\n#icare", "Ovide, VIII") == "Il tombe.\n\nOvide, VIII\n\n#icare"
     assert caption_of("Il tombe. Sources : Ovide.\n#icare", "Ovide, VIII") == "Il tombe. Sources : Ovide.\n#icare"
     assert caption_of("a" * CAPTION_MAX, "Ovide") == "a" * CAPTION_MAX
+
+
+def test_free_stories_have_no_number_and_ask_to_follow_in_turn(store):
+    two_series(store)
+    store.set_series("mythologie", numbered=False)
+    store.put("settings", {"max_per_day": 2, "follow_every": 1})
+    store.fill(T0)
+    free = next(j for j in store.jobs() if j["series"] == "mythologie")
+    episode = next(j for j in store.jobs() if j["series"] == "bible")
+    assert free["episode"] is None and store.series_brief(free) is None and episode["episode"] == 1
+    assert store._asks_to_follow(free) and not store._asks_to_follow(episode)

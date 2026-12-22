@@ -75,8 +75,8 @@ SERIES = """
 SÉRIE « {name} », épisode {episode}. Une histoire complète : quelqu'un qui n'a vu aucun autre épisode comprend tout, donc
 aucun renvoi obligé à la vidéo d'avant. Écris « Épisode {episode} » dans la légende, et à l'écran, petit, pendant les
 premières secondes. Épisodes d'avant : {before}. {after}"""
-NEXT = """La dernière phrase, après la question finale, annonce la suite en 3 secondes au plus et donne envie sans rien
-révéler. Prochaine histoire : « {title} »."""
+NEXT = """Les derniers mots, après la question finale, annoncent le prochain épisode et invitent à s'abonner pour le voir, en
+4 secondes au plus, sans rien révéler et avec une tournure différente à chaque fois. Prochaine histoire : « {title} »."""
 LAST = "Aucune suite n'est encore prévue : n'en promets pas."
 CHAT = """Tu parles avec la personne qui possède la chaîne, dans la page Studio. Réponds en français, court et franc, sans
 tableau large (elle lit sur un téléphone). Tu es la seule à lui parler pour l'atelier.
@@ -92,7 +92,8 @@ Actions possibles : add (un sujet ; now = fabriquer tout de suite ; sans day = p
 cancel {{id}}, pause {{who: "tout" ou un agent, hours ou null}}, resume {{who}}, feedback {{id, text}} (retour gardé mot pour mot
 dans le journal des règles), start {{day}} (premier jour de la production automatique, null = dès maintenant),
 story {{series, title, angle}} (ajoute une histoire à la fin d'une série), unstory {{id}} (retire une histoire à venir),
-series {{id, name, from, to}} (crée une série ou change son nom et sa tranche horaire, "HH:MM").
+series {{id, name, from, to, numbered}} (crée une série ou change son nom et sa tranche horaire, "HH:MM" ; numbered false =
+simple réserve d'histoires sans épisodes).
 Ne propose jamais une histoire du répertoire (repertoire_deja_raconte), même sous un autre titre. add et story acceptent
 "again": true seulement si elle veut vraiment la refaire.
 N'agis que si la personne le demande ou vient de l'accepter ; sinon propose et demande. Tu ne publies jamais :
@@ -261,7 +262,10 @@ class Step:
         text = (self.home / f"pipeline/tasks/{task}.md").read_text(encoding="utf-8")
         text = re.sub(r"\{(slug|comp|title|angle|note|round)\}", lambda m: values[m.group(1)], text)
         if task in ("script", "script_fix", "wording", "critique"):
-            text += FOLLOW.format(n=self.job.get("follow_every") or 5) if self.job.get("follow") else NO_FOLLOW
+            if self.job.get("follow"):
+                text += FOLLOW.format(n=self.job.get("follow_every") or 5)
+            elif not self.job.get("series_brief"):
+                text += NO_FOLLOW
         about = self.job.get("series_brief")
         if about and task in ("script", "script_fix", "wording", "drawing", "critique"):
             text += SERIES.format(name=about["name"], episode=about["episode"], before=", ".join(about["before"]) or "aucun",

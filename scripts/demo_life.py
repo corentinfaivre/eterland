@@ -613,7 +613,7 @@ def seed_studio(folder: Path, now: datetime):
     store.put("auto_from", (now.date() + timedelta(days=3)).isoformat())
     store.put("settings", {"max_per_day": 2})
     store.set_series("bible", "Récits de la Bible", "12:00", "13:30")
-    store.set_series("mythologie", "Mythologie", "18:30", "20:30")
+    store.set_series("mythologie", "Vidéos libres", "18:30", "20:30", numbered=False)
     for title in ("Adam et Ève", "Caïn et Abel", "Noé et le déluge", "La tour de Babel", "Le sacrifice d'Isaac", "Joseph vendu par ses frères",
                   "Moïse et la mer Rouge", "Les murs de Jéricho", "Daniel dans la fosse aux lions"):
         store.add_story(title, now, "bible")
