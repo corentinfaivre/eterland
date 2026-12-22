@@ -611,7 +611,23 @@ def seed_studio(folder: Path, now: datetime):
     for title, days in (("Prométhée vole le feu", 4), ("La vraie fin de la guerre de Troie", 8)):
         store.add(title, now, day=now.date() + timedelta(days=days))
     store.put("auto_from", (now.date() + timedelta(days=3)).isoformat())
-    service = AtelierService(store, now=lambda: now)
+    store.put("settings", {"max_per_day": 2})
+    store.set_series("bible", "Récits de la Bible", "12:00", "13:30")
+    store.set_series("mythologie", "Mythologie", "18:30", "20:30")
+    for title in ("Adam et Ève", "Caïn et Abel", "Noé et le déluge", "La tour de Babel", "Le sacrifice d'Isaac", "Joseph vendu par ses frères",
+                  "Moïse et la mer Rouge", "Les murs de Jéricho", "Daniel dans la fosse aux lions"):
+        store.add_story(title, now, "bible")
+    for title in ("Cronos dévore ses enfants", "La guerre des Titans", "La boîte de Pandore", "Perséphone enlevée", "Arachné", "Le fil d'Ariane"):
+        store.add_story(title, now, "mythologie")
+    store.add_story("Samson et Dalila", now, made=True)
+    store.fill(now)
+    for day, views, full, follows in ((1, 8400, 0.19, 61), (0, 12100, 0.23, 94)):
+        store.save_stats(done["id"], now - timedelta(days=day), {"views": views, "likes": views // 11, "full": full, "follows": follows, "avg_s": 34})
+    store.put("audience", {"name": "demo", "followers": 1240, "day": now.date().isoformat()})
+    store.put("review", {"week": "demo", "at": now.isoformat(), "text": "**Ce qui a marché :** Icare, dont la question arrive avant la "
+                         "deuxième seconde.\n\n**Ce que je change :** le nom du héros apparaît plus tôt, vers 10 secondes."})
+    store.put("auto_publish", True)
+    service = AtelierService(store, now=lambda: now, outlet=lambda: None)
     if (home / "videos" / ready["slug"] / f"{ready['slug']}.mp4").is_file():
         part = folder / "mine.part"
         shutil.copy(home / "videos" / ready["slug"] / f"{ready['slug']}.mp4", part)

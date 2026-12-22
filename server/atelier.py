@@ -1,5 +1,6 @@
 """Studio page API: /api/atelier/... for the person, /api/atelier/worker/... for the workshop's worker (its own
-token, only what a worker needs). Publishing is not here on purpose: no route sends a video anywhere.
+token, only what a worker needs). A video leaves for TikTok only from AtelierService.publish, when the person has
+turned automatic publishing on: no agent and no worker route can do it.
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ import secrets
 import shutil
 import subprocess
 import time as clock
+import uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -22,7 +24,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from core import agents as agents_mod
-from core import atelier, pauses
+from core import atelier, pauses, publisher
 from core.atelier import AtelierError, AtelierStore
 
 from .coach import CoachError
@@ -58,6 +60,42 @@ class TopicBody(BaseModel):
     day: date | None = None
     slot: str = Field(default="", pattern=r"^$|^([01]\d|2[0-3]):[0-5]\d$")
     asap: bool = False
+    again: bool = False
+
+
+REVIEW = """BILAN DE LA SEMAINE {week}, sans personne pour répondre. Chiffres relevés par le code, à prendre tels quels
+(null = pas encore connu, full = part des spectateurs qui vont au bout, avg_s = secondes regardées) :
+{figures}
+Compte : {audience}
+
+1. Compare les vidéos entre elles : sujet, série, accroche, longueur, heure. Relis les scripts des deux meilleures et des
+   deux moins bonnes. Avec moins de 5 vidéos, dis que c'est une piste, pas une preuve.
+2. Écris les chiffres et tes conclusions dans videos/_stats/weekly-{week}.md.
+3. Pour chaque conclusion solide (3 au plus), une action feedback sur la vidéo concernée : une consigne précise pour la suite.
+4. Si une série a moins de 7 histoires d'avance, ajoute la suite par des actions story (jamais une histoire du répertoire).
+Réponds en 120 mots au plus : ce qui a marché, ce qui n'a pas marché, ce que tu changes. Ne pose pas de question."""
+
+
+class StoryBody(BaseModel):
+    title: str = Field(min_length=2, max_length=140)
+    series: str = Field(default="", max_length=60)
+    angle: str = Field(default="", max_length=2000)
+    made: bool = False              # already told elsewhere: only kept in the register
+    again: bool = False
+
+
+class SeriesBody(BaseModel):
+    name: str = Field(default="", max_length=60)
+    start: str = Field(default="", max_length=5)
+    end: str = Field(default="", max_length=5)
+
+
+class SwitchBody(BaseModel):
+    on: bool
+
+
+class SlugsBody(BaseModel):
+    slugs: list[str] = Field(max_length=200)
 
 
 class PreviewBody(BaseModel):
@@ -169,9 +207,11 @@ def split_actions(text: str) -> tuple[str, list[dict]]:
 
 
 class AtelierService:
-    def __init__(self, store: AtelierStore, push=None, runs=None, registry=agents_mod.registry, now=None):
+    def __init__(self, store: AtelierStore, push=None, runs=None, registry=agents_mod.registry, now=None,
+                 outlet=publisher.from_env):
         self.store, self.push, self.runs, self.registry = store, push, runs, registry   # runs: core.system.SystemStore
         self.now = now or (lambda: datetime.now(PARIS))
+        self.outlet = outlet                            # the publishing service, None while it has no key
         self.asks: asyncio.Queue = asyncio.Queue()      # messages for Calliope, waiting for the worker
         self.talks: dict[str, asyncio.Queue] = {}       # message id -> what the worker says about it
 
@@ -217,6 +257,95 @@ class AtelierService:
                 log.exception("atelier tick failed")
             await asyncio.sleep(every)
 
+    # ------------------------------------------------------------------ publishing, figures, weekly review
+    def publish(self) -> None:
+        """One round for the videos that are leaving: send the file, or ask what became of it."""
+        out = self.outlet()
+        for job in self.store.publishing(self.now()):
+            now, video = self.now(), self.folder(job) / f"{job['slug']}{job['ext']}"
+            try:
+                if out is None:
+                    raise publisher.PublishError("la clé du service de publication manque sur le serveur", False)
+                if job["remote_id"]:
+                    found = out.look(job["remote_id"])
+                    if found["state"] == "published":
+                        self.store.published(job["id"], now, found["url"] if "tiktok.com/" in found["url"] else "", "code")
+                    elif found["state"] == "failed":
+                        self.store.publish_failed(job["id"], now, found["text"], found["again"], refused=True)
+                    elif now - datetime.fromisoformat(job["updated_at"]) > timedelta(hours=3):
+                        self.store.once(f"slow:{job['id']}:{job['remote_id']}", "important", f"TikTok n'a pas répondu : {job['title']}",
+                                        "La vidéo est envoyée mais pas confirmée. Regarde sur ton compte.", now, f"/#studio?v={job['id']}")
+                    continue
+                text = self.caption(job)
+                if not text or len(text) > publisher.CAPTION_MAX:
+                    raise publisher.PublishError("légende vide" if not text else "légende de plus de 2 200 caractères", False)
+                if not self._readable(video):
+                    raise publisher.PublishError("le fichier de la vidéo est introuvable", False)
+                key = uuid.uuid5(uuid.NAMESPACE_URL, f"eterland:{job['slug']}:{job['created_at']}:{job['pub_round']}")
+                self.store.sent(job["id"], now, out.publish(video, text, str(key)))
+            except publisher.PublishError as exc:
+                self.store.publish_failed(job["id"], self.now(), str(exc), exc.again)
+
+    def caption(self, job: dict) -> str:
+        d = self.texts(job)
+        return publisher.caption_of(d["caption"], d["comment"])
+
+    def read_stats(self) -> None:
+        """The figures of every recent video, once every six hours."""
+        out, now = self.outlet(), self.now()
+        last = self.store.get("stats_read")
+        if out is None or last and now - datetime.fromisoformat(last) < timedelta(hours=6):
+            return
+        self.store.put("stats_read", now.isoformat(timespec="seconds"))
+        for job in self.store.measured(now):
+            post = job["remote_id"] or (re.search(r"/video/(\d+)", job["url"]) or [""])[-1]
+            if not post:
+                continue
+            try:
+                self.store.save_stats(job["id"], now, out.stats(post))
+            except publisher.PublishError as exc:
+                log.warning("stats de %s : %s", job["slug"], exc)
+        account = out.account()
+        if account:
+            self.store.put("audience", {"name": account["name"], "followers": account["followers"], "day": now.date().isoformat()})
+
+    def results(self, days: int = 14) -> list[dict]:
+        return [{k: j[k] for k in ("id", "title", "series", "episode", "published_at", "views", "likes", "comments", "shares",
+                                   "saves", "follows", "avg_s", "full")} for j in self.store.stats(self.now() - timedelta(days=days))]
+
+    async def review(self) -> None:
+        """Sunday: Calliope reads the figures, says what to change, and the person is asked what to keep."""
+        now, week = self.now(), self.store.get("review_due")
+        if not week or now < datetime.fromisoformat(self.store.get("review_after") or "2000-01-01T00:00+01:00"):
+            return
+        said = []
+        try:
+            async for event in self.chat(REVIEW.format(week=week, figures=json.dumps(self.results(), ensure_ascii=False),
+                                                       audience=json.dumps(self.store.get("audience")))):
+                if event["type"] == "delta":
+                    said.append(event["text"])
+        except CoachError as exc:
+            self.store.put("review_after", (now + timedelta(hours=1)).isoformat(timespec="seconds"))
+            self.store.once(f"review-late:{week}", "info", "Bilan de la semaine en retard", f"{exc} Je réessaie chaque heure.",
+                            now)
+            return
+        self.store.put("review_due", None)
+        self.store.put("review", {"week": week, "at": now.isoformat(timespec="seconds"), "text": "".join(said).strip()})
+        n = len(self.store.removable())
+        self.store.once(f"review:{week}", "info", "Le bilan de la semaine est prêt",
+                        f"{n} vidéo{'s' if n > 1 else ''} publiée{'s' if n > 1 else ''} à garder ou à retirer du serveur." if n
+                        else "Ce qui a marché, et ce qui change.", now, "/#studio?review=1")
+
+    async def outside(self, every: float = 60.0) -> None:
+        """Everything that waits for another service, away from the clock of the workshop."""
+        while True:
+            for job in (lambda: asyncio.to_thread(self.publish), lambda: asyncio.to_thread(self.read_stats), self.review):
+                try:
+                    await job()
+                except Exception:  # noqa: BLE001 - never stop the loop
+                    log.exception("atelier: outside service failed")
+            await asyncio.sleep(every)
+
     # ------------------------------------------------------------------ the chat with Calliope
     async def chat(self, text: str, images: list[str] | None = None, week: str = ""):
         """Hands the message to the worker (Calliope runs under the workshop's user) and yields what comes back."""
@@ -259,6 +388,10 @@ class AtelierService:
         return {"maintenant": f"{now:%Y-%m-%d %H:%M}", "production_automatique_depuis": first.isoformat() if first else "en marche",
                 "reglages": self.store.settings(), "limite_claude": self.store.usage_view(now),
                 "serveur": self.store.get("health", {}),
+                "series": [{**s, "a_venir": [{"id": t["id"], "titre": t["title"]} for t in self.store.to_tell(s["id"])]}
+                           for s in self.store.series()],
+                "repertoire_deja_raconte": [r["title"] for r in self.store.register()][:200],
+                "publication_automatique": self.store.auto_publish(), "chiffres": self.results(), "compte": self.store.get("audience"),
                 "videos": [{"id": j["id"], "titre": j["title"], "jour": j["planned_date"], "essai": bool(j["asap"]),
                             "etat": j["state"], "etape": j["running_step"], "note": j["score"], "bloque": j["blocker"],
                             "attend": self.store.waiting(j, now), "ajoutee_par_la_personne": bool(j["own"]), "lien": j["url"]}
@@ -266,15 +399,25 @@ class AtelierService:
                 "pauses": pauses.active(self.store.conn, now)}
 
     def do(self, a: dict) -> str:
-        """One action Calliope asks for. Only these; none of them publishes. Returns the line shown in the chat."""
+        """One action Calliope asks for. Only these; none of them publishes or turns publishing on. Returns the line shown in the chat."""
         now, store = self.now(), self.store
         day = lambda: date.fromisoformat(str(a["day"])) if a.get("day") else None  # noqa: E731
         try:
             kind = a.get("do")
             if kind == "add":
                 body = TopicBody(title=a.get("title", ""), angle=a.get("angle") or "", day=day(), asap=bool(a.get("now")))
-                job = store.add(body.title, now, body.angle, body.day, "", body.asap)
+                job = store.add(body.title, now, body.angle, body.day, "", body.asap, again=bool(a.get("again")))
                 return f"✓ Sujet ajouté : **{job['title']}**, {date.fromisoformat(job['planned_date']):%d/%m}"
+            if kind == "story":
+                body = StoryBody(title=a.get("title", ""), series=a.get("series") or "", angle=a.get("angle") or "",
+                                 again=bool(a.get("again")))
+                return f"✓ Dans la série : **{store.add_story(body.title, now, body.series, body.angle, False, body.again)['title']}**"
+            if kind == "unstory":
+                store.drop_story(int(a["id"]))
+                return "✓ Histoire retirée de la série"
+            if kind == "series":
+                s = store.set_series(str(a.get("id") or ""), str(a.get("name") or ""), str(a.get("from") or ""), str(a.get("to") or ""))
+                return f"✓ Série **{s['name']}**, entre {s['from']} et {s['to']}"
             if kind == "move":
                 job = store.move(int(a["id"]), now, day())
                 return f"✓ **{job['title']}** passe au {date.fromisoformat(job['planned_date']):%d/%m}"
@@ -350,22 +493,41 @@ class AtelierService:
         return {k: job[k] for k in ("id", "slug", "title", "angle", "planned_date", "state", "blocker", "note", "score",
                                     "running_step", "running_since", "preview_until", "preview_ok", "url",
                                     "published_at", "early", "own", "follow")} | {
-            "asap": bool(job["asap"]), "slot": job["slot"] or self.store.settings()["slot"],
+            "asap": bool(job["asap"]), "slot": self.store.hour_of(job), "series": job["series"], "episode": job["episode"],
+            "auto": bool(job["remote_id"]), "cleaned": bool(job["cleaned"]),
             "agent": atelier.STEPS[step][1] if step else None, "waiting": self.store.waiting(job, now),
             "cover": next((n for n in ("couverture.jpg", "character-sheet.jpg")
                            if self._readable(self.folder(job) / n)), None)}
 
+    def texts(self, job: dict) -> dict:
+        pub = self._text(self.folder(job) / "publication.md")
+        return {"caption": job["caption"] or block(pub, "Légende"), "comment": job["comment"] or block(pub, "Commentaire")}
+
+    def storage(self) -> list[dict]:
+        """Published videos still on the server, with what they weigh."""
+        out = []
+        for job in self.store.removable():
+            video = self.folder(job) / f"{job['slug']}{job['ext']}"
+            if self._readable(video):
+                out.append({"id": job["id"], "title": job["title"], "published_at": job["published_at"], "file": video.name,
+                            "size": sum(f.stat().st_size for f in self.folder(job).glob("*.mp4")) or video.stat().st_size})
+        return out
+
+    def clean_up(self, ids: list[int]) -> None:
+        for job in self.store.clean_up(ids, self.now()):
+            if job["own"]:
+                (self.folder(job) / f"{job['slug']}{job['ext']}").unlink(missing_ok=True)
+
     def detail(self, job: dict) -> dict:
         folder = self.folder(job)
-        pub = self._text(folder / "publication.md")
         media = {"video": f"{job['slug']}{job['ext']}", "plain": f"{job['slug']}-sans-musique.mp4", "draft": "draft.mp4",
                  "voice": "hook-10s.mp3", "characters": "character-sheet.jpg", "sheet": "contact-sheet.jpg",
                  "cover": "couverture.jpg"}
         return {**self.view(job), "events": self.store.events(job["id"]),
                 "files": {k: n for k, n in media.items() if self._readable(folder / n)},
                 "docs": {k: t for k, n in DOCS.items() if (t := self._text(folder / n))},
-                "usage": self.store.usage_of(job["id"]),
-                "caption": job["caption"] or block(pub, "Légende"), "comment": job["comment"] or block(pub, "Commentaire")}
+                "usage": self.store.usage_of(job["id"]), **self.texts(job),
+                "stats": next((r for r in self.results(3650) if r["id"] == job["id"]), None)}
 
 
 def router(service: AtelierService, user) -> APIRouter:
@@ -397,6 +559,10 @@ def router(service: AtelierService, user) -> APIRouter:
                 "auto_from": first.isoformat() if first and first > now.date() else None,
                 "worker_ok": bool(seen) and now - datetime.fromisoformat(seen) < timedelta(minutes=15),
                 "limit_until": limit if limit and datetime.fromisoformat(limit) > now else None,
+                "series": [{**s, "stories": store.to_tell(s["id"])} for s in store.series()], "register": store.register(),
+                "publish": {"on": store.auto_publish(), "ready": service.outlet() is not None},
+                "storage": service.storage(), "review": store.get("review"), "results": service.results(),
+                "audience": store.get("audience"),
                 "cost_week": store.cost(week), "today": now.date().isoformat(), "steps": atelier.STEP_LABEL,
                 "agents": [{"id": a, "name": crew[a].nom if a in crew else a.capitalize(),
                             "color": crew[a].couleur if a in crew else "#7f8a9c", "steps": roles[a]} for a in roles]}
@@ -416,7 +582,42 @@ def router(service: AtelierService, user) -> APIRouter:
 
     @r.post("/jobs", dependencies=me)
     def add(body: TopicBody):
-        return service.view(do(store.add, body.title, service.now(), body.angle, body.day, body.slot, body.asap))
+        return service.view(do(store.add, body.title, service.now(), body.angle, body.day, body.slot, body.asap,
+                               again=body.again))
+
+    @r.post("/stories", dependencies=me)
+    def story(body: StoryBody):
+        return do(store.add_story, body.title, service.now(), body.series, body.angle, body.made, body.again)
+
+    @r.delete("/stories/{story_id}", dependencies=me)
+    def drop_story(story_id: int):
+        do(store.drop_story, story_id)
+        return {"ok": True}
+
+    @r.put("/series/{series_id}", dependencies=me)
+    def series(series_id: str, body: SeriesBody):
+        return do(store.set_series, series_id, body.name, body.start, body.end)
+
+    @r.put("/publish", dependencies=me)
+    def auto_publish(body: SwitchBody):
+        """The person's agreement to post in their name, until they turn it off."""
+        if body.on:
+            out = service.outlet()
+            if out is None:
+                raise HTTPException(422, "la clé du service de publication manque sur le serveur")
+            try:
+                account = out.account()
+            except publisher.PublishError as exc:
+                raise HTTPException(502, str(exc)) from None
+            if not account:
+                raise HTTPException(422, "aucun compte TikTok n'est relié au service")
+        store.put("auto_publish", body.on)
+        return {"on": body.on}
+
+    @r.post("/clean", dependencies=me)
+    def clean(body: IdsBody):
+        service.clean_up(body.ids)
+        return {"storage": service.storage()}
 
     @r.post("/jobs/{job_id}/preview", dependencies=me)
     def preview(job_id: int, body: PreviewBody):
@@ -551,7 +752,8 @@ def router(service: AtelierService, user) -> APIRouter:
     def next_step():
         caps = {a.id: a.max_par_jour for a in service.registry() if a.max_par_jour}
         job = store.claim(service.now(), service.runs_today, caps)
-        return {"job": job and {**job, "follow_every": store.settings()["follow_every"]}}
+        return {"job": job and {**job, "follow_every": store.settings()["follow_every"],
+                                "series_brief": store.series_brief(job)}}
 
     @r.post("/worker/pulse", dependencies=w)
     def pulse():
@@ -587,7 +789,13 @@ def router(service: AtelierService, user) -> APIRouter:
     def heartbeat(body: BeatBody):
         now = service.now()
         store.usage(now, None, body.usage)
-        return {"feedback": store.heartbeat(now, body.health, body.settings, body.library), "old": store.old_slugs(now)}
+        return {"feedback": store.heartbeat(now, body.health, body.settings, body.library), "old": store.old_slugs(now),
+                "remove": store.to_remove()}
+
+    @r.post("/worker/removed", dependencies=w)
+    def removed(body: SlugsBody):
+        store.removed(body.slugs)
+        return {"ok": True}
 
     @r.post("/worker/chat", dependencies=w)
     async def next_message():

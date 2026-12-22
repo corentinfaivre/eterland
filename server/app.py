@@ -90,7 +90,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         if watch_service is not None and os.environ.get("WATCH_LOOP", "on") != "off":
             loops.append(asyncio.create_task(watch_loop(watch_service)))
         if studio is not None and os.environ.get("ATELIER_LOOP", "on") != "off":
-            loops.append(asyncio.create_task(studio.loop()))
+            loops += [asyncio.create_task(studio.loop()), asyncio.create_task(studio.outside())]
         if monitor is not None and os.environ.get("SYSTEM_LOOP", "on") != "off":
             loops += [asyncio.create_task(monitor.loop()), asyncio.create_task(monitor.backup_loop())]
         yield

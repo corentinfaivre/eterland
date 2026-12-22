@@ -665,3 +665,259 @@ def test_stats_captures(studio):
     r = studio.get(f"/api/atelier/worker/stats/2027-01/{name}", headers=auth())
     assert r.status_code == 200 and r.content == b"\x89PNG...."
     assert studio.get("/api/atelier/worker/stats/..%2F..%2Fx/y", headers=auth()).status_code == 404
+
+
+# ---------------------------------------------------------------------- series, register, publishing, figures
+def two_series(store):
+    store.heartbeat(T0, {}, {"max_per_day": 2})
+    store.set_series("bible", "La Bible", "12:00", "13:30")
+    store.set_series("mythologie", "La mythologie", "18:30", "20:30")
+    for n in range(1, 10):
+        store.add_story(f"Récit {n}", T0, "bible")
+    store.add_story("Cronos dévore ses enfants", T0, "mythologie", "avaler l'avenir")
+    store.add_story("Prométhée vole le feu", T0, "mythologie")
+
+
+def test_each_series_has_its_place_in_the_day(store):
+    two_series(store)
+    store.fill(T0)
+    store.fill(T0)
+    jobs = store.jobs()
+    bible = [j for j in jobs if j["series"] == "bible"]
+    assert [(j["title"], j["planned_date"], j["episode"]) for j in bible[:2]] == [
+        ("Récit 1", "2027-01-05", 1), ("Récit 2", "2027-01-06", 2)]
+    assert len(bible) == 7 and len(jobs) == 9 and [s["title"] for s in store.to_tell("bible")] == ["Récit 8", "Récit 9"]
+    hours = [store.hour_of(j) for j in bible]
+    assert all("12:00" <= h <= "13:30" for h in hours) and len(set(hours)) > 3
+    myth = next(j for j in jobs if j["title"].startswith("Cronos"))
+    assert "18:30" <= store.hour_of(myth) <= "20:30" and myth["angle"] == "avaler l'avenir"
+    brief = store.series_brief(bible[1])
+    assert brief["before"] == ["Récit 1"] and brief["next"] == "Récit 3" and brief["episode"] == 2
+
+
+def test_a_late_episode_pushes_only_its_series_and_numbers_follow(store):
+    two_series(store)
+    store.fill(T0)
+    first, second = [j for j in store.jobs() if j["series"] == "bible"][:2]
+    store.move(first["id"], T0)
+    assert store.job(second["id"])["planned_date"] == "2027-01-07"
+    assert [j["planned_date"] for j in store.jobs() if j["series"] == "mythologie"] == ["2027-01-05", "2027-01-06"]
+    store.cancel(first["id"], T0)
+    store.fill(T0)
+    assert store.job(second["id"])["episode"] == 1                  # not written yet: takes the free number
+    mine = store.add("Jeanne d'Arc", T0, day=date(2027, 1, 7))      # a day I choose moves an episode, not my video
+    assert mine["planned_date"] == "2027-01-07"
+    assert sum(j["planned_date"] == "2027-01-07" for j in store.jobs()) == 2
+
+
+def test_a_story_is_never_told_twice(store):
+    two_series(store)
+    store.add_story("Thésée et le Minotaure", T0, made=True)
+    for title in ("Thésée", "Le Minotaure de Thésée", "Récit 3"):
+        with pytest.raises(AtelierError, match="déjà racontée"):
+            store.add(title, T0)
+    store.add_story("Hercule et l'hydre", T0, "mythologie")
+    with pytest.raises(AtelierError):
+        store.add_story("Héraclès contre l'hydre", T0, "mythologie")
+    assert store.add("Thésée", T0, again=True)["title"] == "Thésée"
+    assert store.add("Ariane abandonnée", T0)
+    assert "Thésée et le Minotaure" in [r["title"] for r in store.register()]
+
+
+class FakeOutlet:
+    def __init__(self):
+        self.sent, self.answers, self.fail = [], [], None
+
+    def account(self):
+        return {"id": "a", "name": "chaine", "followers": 120}
+
+    def publish(self, video, caption, key):
+        self.sent.append((video.name, caption, key))
+        if self.fail:
+            raise self.fail
+        return f"p{len(self.sent)}"
+
+    def look(self, remote_id):
+        return self.answers.pop(0)
+
+    def stats(self, remote_id):
+        return {"views": 900, "likes": 80, "follows": 12, "avg_s": 31.5, "full": None}
+
+
+@pytest.fixture
+def outlet(studio):
+    studio.service.outlet = lambda box=FakeOutlet(): box
+    return studio.service.outlet()
+
+
+def my_video(studio, title="Icare", caption="Il vole trop haut.\n#mythologie #icare", day="2027-01-04"):
+    token = "a" * 20
+    studio.post(f"/api/atelier/upload/{token}?at=0", content=b"\0\0\0\x18ftypmp42" + b"0" * 3000)
+    r = studio.post("/api/atelier/own", json={"upload": token, "name": "i.mp4", "title": title, "day": day, "slot": "19:00",
+                                              "caption": caption, "comment": "Sources : Ovide, Métamorphoses, VIII"})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_nothing_leaves_while_publishing_is_off(studio, outlet):
+    job = my_video(studio)
+    studio.clock[0] = at(4, 19, 1)
+    studio.service.store.tick(studio.clock[0])
+    studio.service.publish()
+    assert outlet.sent == [] and studio.service.store.job(job)["state"] == "notified"
+
+
+def test_a_ready_video_is_published_at_its_hour(studio, outlet):
+    s = studio.service.store
+    job = my_video(studio)
+    assert studio.put("/api/atelier/publish", json={"on": True}).json() == {"on": True}
+    s.tick(at(4, 18, 59))
+    assert s.job(job)["state"] == "ready"
+    studio.clock[0] = at(4, 19)
+    s.tick(studio.clock[0])
+    studio.service.publish()
+    name, caption, _ = outlet.sent[0]
+    assert name == "icare.mp4" and "Ovide" in caption and caption.endswith("#mythologie #icare")
+    outlet.answers = [{"state": "waiting"}, {"state": "published", "url": "https://www.tiktok.com/@x/video/7"}]
+    studio.service.publish()
+    studio.service.publish()
+    done = s.job(job)
+    assert done["state"] == "published" and done["url"].endswith("/7") and len(outlet.sent) == 1
+    s.tick(at(4, 19, 30))
+    assert not [n for n in s.to_send(at(4, 19, 31)) if n["level"] != "info" or "Épingle" in n["title"] or "heure" in n["title"]]
+    studio.service.read_stats()
+    assert s.stats()[0]["views"] == 900 and studio.get("/api/atelier").json()["audience"]["followers"] == 120
+
+
+def test_a_failed_publication_tries_again_with_the_same_key_then_calls_the_person(studio, outlet):
+    s = studio.service.store
+    job = my_video(studio)
+    s.put("auto_publish", True)
+    outlet.fail = api.publisher.PublishError("coupure")
+    for minute in (0, 10, 30, 59):
+        studio.clock[0] = at(4, 19, minute) + timedelta(minutes=1 if minute == 59 else 0)
+        s.tick(studio.clock[0])
+        studio.service.publish()
+    assert len(outlet.sent) == 4 and len({k for *_, k in outlet.sent}) == 1
+    assert s.job(job)["state"] == "notified"
+    assert any(n["level"] == "urgent" and "impossible" in n["title"] for n in s.to_send(studio.clock[0]))
+
+
+def test_a_refused_video_is_a_new_post_and_a_bad_account_stops_at_once(studio, outlet):
+    s = studio.service.store
+    job = my_video(studio)
+    s.put("auto_publish", True)
+    studio.clock[0] = at(4, 19)
+    s.tick(studio.clock[0])
+    studio.service.publish()
+    outlet.answers = [{"state": "failed", "text": "traitement impossible", "again": True}]
+    studio.service.publish()
+    studio.clock[0] = at(4, 19, 10)
+    studio.service.publish()
+    assert len({k for *_, k in outlet.sent}) == 2
+    outlet.answers = [{"state": "failed", "text": "compte délié", "again": False}]
+    studio.service.publish()
+    assert s.job(job)["state"] == "notified"
+
+
+def test_never_more_than_the_day_s_number_and_never_at_night(studio, outlet):
+    s = studio.service.store
+    s.put("auto_publish", True)
+    one = my_video(studio)
+    s.tick(at(5, 1))                                                    # the server was off: not at one in the morning
+    assert s.job(one)["state"] == "ready" and s.job(one)["planned_date"] > "2027-01-05"
+    s._set(one, T0, planned_date="2027-01-04")
+    s.add("Orphée", T0, day=date(2027, 1, 6), own=True)
+    s.conn.execute("UPDATE video_jobs SET planned_date = '2027-01-04'")
+    s.tick(at(4, 20))
+    assert sum(j["state"] == "publishing" for j in s.jobs()) == 1
+
+
+def test_publishing_needs_a_linked_account(studio):
+    assert studio.put("/api/atelier/publish", json={"on": True}).status_code == 422
+    assert not studio.service.store.auto_publish()
+
+
+def test_the_week_ends_with_a_review_and_a_choice_about_the_files(studio, outlet):
+    import asyncio
+    s = studio.service.store
+    job = my_video(studio)
+    s.put("auto_publish", True)
+    studio.clock[0] = at(4, 19)
+    s.tick(studio.clock[0])
+    studio.service.publish()
+    outlet.answers = [{"state": "published", "url": ""}]
+    studio.service.publish()
+    studio.service.read_stats()
+    studio.clock[0] = at(10, 17)
+    s.tick(studio.clock[0])
+    assert s.get("review_due") == "2027-01"
+
+    async def answer(text, *_):
+        assert "900" in text
+        yield {"type": "delta", "text": "Icare a bien marché."}
+    studio.service.chat = answer
+    asyncio.run(studio.service.review())
+    page = studio.get("/api/atelier").json()
+    assert page["review"]["text"].startswith("Icare") and [v["id"] for v in page["storage"]] == [job]
+    assert any("bilan" in n["title"] for n in s.to_send(studio.clock[0]))
+    folder = studio.service.folder(s.job(job))
+    assert studio.post("/api/atelier/clean", json={"ids": [job]}).json() == {"storage": []}
+    assert not (folder / "icare.mp4").exists()
+
+
+def test_the_worker_removes_what_the_person_let_go(shop):
+    s = shop.studio.service.store
+    job = s.add("Icare", T0, asap=True)
+    folder = shop.home / "videos/icare"
+    folder.mkdir(parents=True)
+    for name in ("icare.mp4", "icare-sans-musique.mp4", "publication.md"):
+        (folder / name).write_text("x")
+    s._set(job["id"], T0, state="published", published_at=T0.isoformat())
+    shop.studio.post("/api/atelier/clean", json={"ids": [job["id"]]})
+    shop.beat()
+    assert [p.name for p in folder.iterdir()] == ["publication.md"] and s.to_remove() == []
+
+
+def test_agents_know_the_series(shop, monkeypatch):
+    s, asked, real = shop.studio.service.store, [], worker.run
+    two_series(s)
+    s.put("settings", {"max_per_day": 2, "music_min": 0})
+    s.fill(T0)
+    monkeypatch.setattr(worker, "run", lambda cmd, cwd, env, timeout, text=None: asked.append(text or "") or real(cmd, cwd, env, timeout, text))
+    shop.studio.clock[0] = at(4, 21)
+    assert shop.once()
+    assert "SÉRIE « La Bible », épisode 1" in asked[0] and "Prochaine histoire : « Récit 2 »" in asked[0]
+
+
+def test_zernio_speaks_its_protocol(tmp_path, monkeypatch):
+    from core import publisher
+    calls = []
+    z = publisher.Zernio("k")
+    answers = {"accounts?platform=tiktok": {"accounts": [{"_id": "a1", "platform": "tiktok", "username": "x", "isActive": True}]},
+               "media/presign": {"uploadUrl": "https://up.example/x", "publicUrl": "https://m.example/x.mp4"},
+               "posts": {"post": {"_id": "p1"}},
+               "posts/p1": {"post": {"platforms": [{"platform": "tiktok", "status": "failed", "errorMessage": "non",
+                                                    "errorCategory": "auth_expired"}]}},
+               "analytics?postId=p1": {"analytics": {"views": 5, "igReelsAvgWatchTime": 31500, "completionRate": 0.2}}}
+    monkeypatch.setattr(z, "_call", lambda method, path, body=None, headers=None: calls.append((method, path, body, headers)) or answers[path])
+
+    class Put:
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+    monkeypatch.setattr(publisher.urllib.request, "urlopen", lambda req, timeout: Put())
+    video = tmp_path / "x.mp4"
+    video.write_bytes(b"0" * 50)
+    assert z.publish(video, "salut #a", "key-1") == "p1"
+    method, path, body, headers = calls[-1]
+    assert headers == {"Idempotency-Key": "key-1"} and body["tiktokSettings"]["privacy_level"] == "PUBLIC_TO_EVERYONE"
+    assert not [k for k in body["tiktokSettings"] if "ai" in k.split("_")]       # the person does not want the AI label
+    assert z.look("p1") == {"state": "failed", "text": "non", "again": False}
+    assert z.stats("p1")["avg_s"] == 31.5 and z.stats("p1")["full"] == 0.2
+
+
+def test_the_sources_go_with_the_caption():
+    from core.publisher import CAPTION_MAX, caption_of
+    assert caption_of("Il tombe. Toutes les sources sont dans le commentaire épinglé.\n#icare", "Ovide, VIII") == "Il tombe.\n\nOvide, VIII\n\n#icare"
+    assert caption_of("Il tombe. Sources : Ovide.\n#icare", "Ovide, VIII") == "Il tombe. Sources : Ovide.\n#icare"
+    assert caption_of("a" * CAPTION_MAX, "Ovide") == "a" * CAPTION_MAX

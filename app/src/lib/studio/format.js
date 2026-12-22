@@ -15,6 +15,7 @@ export const STATE = {
   produced: { label: 'Brouillon animé', tone: 'run', done: 5 },
   accepted: { label: 'Critique passée', tone: 'run', done: 6 },
   ready: { label: 'Prête', tone: 'good', done: 7 },
+  publishing: { label: 'En train de partir', tone: 'run', done: 7 },
   notified: { label: 'À publier', tone: 'you', done: 7 },
   held: { label: 'À toi de décider', tone: 'you', done: 5 },
   blocked: { label: 'Bloquée', tone: 'bad', done: 0 },

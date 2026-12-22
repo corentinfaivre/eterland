@@ -12,7 +12,7 @@
   <span class="day">{job.asap ? 'Essai' : dayName(job.planned_date, today)}<small>{job.asap ? '' : job.slot.replace(':', ' h ')}</small></span>
   <span class="screen" class:art={job.cover}>
     {#if job.cover}<img src={api.studio.file(job.id, job.cover)} alt="" loading="lazy" />{/if}
-    <span class="title">{job.title}</span>
+    <span class="title">{#if job.episode}<small>Épisode {job.episode}</small>{/if}{job.title}</span>
     <span class="foot">
       <span class="state">{l.label}{#if job.score !== null && ['ready', 'notified', 'held', 'published'].includes(job.state)}<b>{job.score}</b>{/if}</span>
       {#if !job.own}<Steps {job} />{/if}
@@ -35,6 +35,7 @@
   img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .title { position: relative; font: 400 1.32rem/1.08 var(--font-display); letter-spacing: -0.015em; text-wrap: balance; overflow-wrap: anywhere;
     display: -webkit-box; -webkit-line-clamp: 6; line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+  .title small { display: block; margin-bottom: 0.2rem; font: 500 0.76rem/1.2 var(--font-ui); letter-spacing: 0; opacity: 0.8; }
   .today .title { color: var(--on-peach); }
   .foot { position: relative; display: flex; flex-direction: column; gap: 0.4rem; }
   .state { display: flex; justify-content: space-between; gap: 0.4rem; font-size: 0.76rem; font-weight: 500; }

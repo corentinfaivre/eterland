@@ -19,26 +19,27 @@
   let busy = $state(false);
   let sent = $state(0);
   let error = $state('');
+  let twin = $state(false);         // already told once: only on purpose
   const before = $derived(!!autoFrom && !!day && day < autoFrom);
-  $effect(() => { if (open) { day = asked; error = ''; } });
+  $effect(() => { if (open) { day = asked; error = ''; twin = false; } });
 
   function choose(e) {
     file = e.currentTarget.files?.[0] ?? null;
     error = file && file.size > 600e6 ? 'Cette vidéo dépasse 600 Mo.' : '';
     if (file && !title) title = file.name.replace(/\.[^.]+$/, '').replaceAll(/[_-]+/g, ' ');
   }
-  async function save(e) {
-    e.preventDefault();
+  async function save(e, again = false) {
+    e?.preventDefault();
     busy = true; error = ''; sent = 0;
     try {
       const job = mine
         ? await api.studio.addVideo(file, { title, day: day || null, caption, comment }, (p) => (sent = p))
-        : await api.studio.add({ title, angle, day: day || null, asap: now });
+        : await api.studio.add({ title, angle, day: day || null, asap: now, again });
       title = angle = day = caption = comment = '';
       now = open = false;
       file = null;
       onadded?.(job);
-    } catch (err) { error = err.message; } finally { busy = false; }
+    } catch (err) { error = err.message; twin = err.message.startsWith('déjà'); } finally { busy = false; }
   }
 </script>
 
@@ -53,7 +54,7 @@
       <label class="drop" class:full={file}><input type="file" accept="video/mp4,video/quicktime,.mp4,.mov" onchange={choose} disabled={busy} />
         <Icon name="film" size={22} /><span>{file ? file.name : 'Choisir la vidéo'}<small>{file ? `${Math.round(file.size / 1e6)} Mo` : 'mp4 ou mov, 600 Mo au plus'}</small></span></label>
     {/if}
-    <label>{mine ? 'Titre' : 'Sujet'}<input bind:value={title} required minlength="2" maxlength="140" placeholder="Œdipe et le Sphinx" /></label>
+    <label>{mine ? 'Titre' : 'Sujet'}<input bind:value={title} oninput={() => (twin = false)} required minlength="2" maxlength="140" placeholder="Œdipe et le Sphinx" /></label>
     {#if !mine}<label>Angle, si tu en as un<textarea bind:value={angle} rows="3" maxlength="2000" placeholder="Ce qui surprend, la source à suivre, ce qu'il faut éviter"></textarea></label>{/if}
     <label>Jour de publication<input type="date" bind:value={day} min={today} /><small>{!day && now && !mine ? 'Sans date, c’est un essai : il ne prend la place de personne.' : 'Laisse vide pour le prochain jour libre.'}</small></label>
     {#if mine}<Texts bind:caption bind:comment />
@@ -62,6 +63,7 @@
         <Switch checked={now} label="Lancer tout de suite" onchange={(v) => (now = v)} /></div>
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
+    {#if twin}<button type="button" class="again" disabled={busy} onclick={() => save(null, true)}>La refaire quand même</button>{/if}
     {#if busy && mine}<progress value={sent} max="1" aria-label="Envoi de la vidéo"></progress>{/if}
     <button class="main" disabled={busy || title.trim().length < 2 || (mine && (!file || file.size > 600e6))}>{busy ? (mine ? `Envoi ${Math.round(sent * 100)} %, garde la page ouverte` : 'Ajout…') : mine ? 'Ajouter la vidéo' : now ? 'Lancer la vidéo' : 'Ajouter le sujet'}</button>
   </form>
@@ -85,5 +87,6 @@
   .row b { font-weight: 500; font-size: 0.92rem; }
   p { margin: 0; color: var(--bad); }
   progress { width: 100%; height: 0.4rem; accent-color: var(--accent); }
+  .again { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 0.7rem; }
   .main { border: none; border-radius: 999px; padding: 0.8rem; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 </style>

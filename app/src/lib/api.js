@@ -110,6 +110,10 @@ export const api = {
     seen: (id) => request('POST', `/api/atelier/notes/${id}/seen`),
     texts: (id, body) => request('POST', `/api/atelier/jobs/${id}/texts`, body),
     start: (day) => request('PUT', '/api/atelier/start', { day }),
+    addStory: (body) => request('POST', '/api/atelier/stories', body),
+    dropStory: (id) => request('DELETE', `/api/atelier/stories/${id}`),
+    autoPublish: (on) => request('PUT', '/api/atelier/publish', { on }),
+    clean: (ids) => request('POST', '/api/atelier/clean', { ids }),
     song: (file) => `/api/atelier/library/${encodeURIComponent(file)}`,
     // A finished video, sent in pieces so that a cut of the network only costs one of them.
     addVideo: async (file, body, onprogress) => {

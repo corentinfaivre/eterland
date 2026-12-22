@@ -12,6 +12,9 @@
   import AgentPanel from '../agent/AgentPanel.svelte';
   import sprites from '../monde/sprites.json';
   import { spriteOf } from '../monde/roster.js';
+  import Series from './Series.svelte';
+  import Week from './Week.svelte';
+  import Switch from '../settings/Switch.svelte';
   import Songs from './Songs.svelte';
   import VideoSheet from './VideoSheet.svelte';
   import TopicSheet from './TopicSheet.svelte';
@@ -30,6 +33,11 @@
   let draft = $state('');
   let images = [];                  // captures that go with the next message
   let captures = $state();
+  let week = $state();
+  async function autoPublish(on) {
+    try { await api.studio.autoPublish(on); error = ''; } catch (e) { error = `Publication automatique : ${e.message}.`; }
+    load();
+  }
   const SUGGEST = ['Propose-moi 7 sujets pour la semaine', 'Où en est la prochaine vidéo ?', 'Qu’est-ce qui te bloque ?', 'Passe la demande d’abonnement à une vidéo sur quatre'];
   const TOOLS = { Read: 'relit ses dossiers', Glob: 'cherche dans l’atelier', Grep: 'cherche dans l’atelier', WebSearch: 'cherche sur le web', WebFetch: 'lit une source', Edit: 'note un changement' };
   const calliope = sprites.agents[spriteOf('calliope')]?.south?.src;
@@ -57,7 +65,7 @@
       if (e instanceof ApiError && e.status === 401) onunauthorized?.(); else error = e.message;
     }
   }
-  const fromHash = () => { const v = Number(new URLSearchParams(location.hash.split('?')[1] ?? '').get('v')); if (v) video = v; if (location.hash.includes('chat=1')) talk(); if (location.hash.includes('stats=1')) setTimeout(() => captures?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 600); };
+  const fromHash = () => { const v = Number(new URLSearchParams(location.hash.split('?')[1] ?? '').get('v')); if (v) video = v; if (location.hash.includes('chat=1')) talk(); if (location.hash.includes('stats=1')) setTimeout(() => captures?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 600); if (location.hash.includes('review=1')) setTimeout(() => week?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 600); };
   onMount(() => {
     load();
     fromHash();
@@ -80,7 +88,7 @@
     const out = of(coming.filter((j) => j.asap || j.planned_date < data.today));
     const done = new Set(data.jobs.filter((j) => j.state === 'published' && !j.asap).map((j) => j.planned_date));
     for (let day = data.today; day <= last; day = nextDay(day)) {
-      const here = coming.filter((j) => !j.asap && j.planned_date === day);
+      const here = coming.filter((j) => !j.asap && j.planned_date === day).sort((a, b) => a.slot.localeCompare(b.slot));
       if (here.length) out.push(...of(here)); else if (!done.has(day)) out.push({ key: day, day });
     }
     return [...out, ...of(coming.filter((j) => !j.asap && j.planned_date > last))];
@@ -92,7 +100,7 @@
   const targets = $derived(data ? [
     { scope: 'pole', target: data.pole, name: "Tout l'atelier", about: 'Plus aucune étape ne démarre' },
     ...data.agents.filter((a) => a.id !== 'calliope').map((a) => ({ scope: 'agent', target: a.id, name: a.name, about: a.steps.map((s) => data.steps[s]).join(', ') })),
-    { scope: 'step', target: 'publish_notify', name: 'Notification du soir', about: "L'heure de publier" },
+    { scope: 'step', target: 'publish_notify', name: 'Publication', about: 'Plus rien ne part et plus aucune notification de publication' },
   ] : []);
   const status = $derived.by(() => {
     if (!data) return '';
@@ -136,6 +144,10 @@
       <p class="start"><span>Les agents prennent la suite tout seuls à partir de la vidéo de <b>{dayName(data.auto_from, data.today).toLowerCase()}</b>.</span>
         <button onclick={() => (starting = true)}>Changer</button></p>
     {/if}
+    {#if data.publish.ready || data.publish.on}
+      <div class="start"><span>{data.publish.on ? 'Les vidéos prêtes partent toutes seules sur TikTok, à leur heure.' : 'Publication automatique coupée : tu publies toi-même à chaque notification.'}</span>
+        <Switch checked={data.publish.on} label="Publication automatique sur TikTok" onchange={autoPublish} /></div>
+    {/if}
     <div class="strip">
       {#each cells as c (c.key)}
         <div class="cell">
@@ -160,9 +172,11 @@
           {/each}
         </ul>
       </section>
+      <section><Series series={data.series} register={data.register} today={data.today} onchanged={load} onopen={(id) => (video = id)} /></section>
+      <section bind:this={week}><Week results={data.results} review={data.review} storage={data.storage} audience={data.audience} today={data.today} onchanged={load} onopen={(id) => (video = id)} /></section>
       <section><Songs songs={data.songs} library={data.library} count={h.music ?? null} min={data.settings.music_min} onadded={load} /></section>
       <section><Left usage={data.usage} health={h} settings={data.settings} cost={data.cost_week} /></section>
-      <section bind:this={captures}><Captures onread={(names) => talk('Voici mes stats de la semaine.', names)} /></section>
+      {#if !data.publish.on}<section bind:this={captures}><Captures onread={(names) => talk('Voici mes stats de la semaine.', names)} /></section>{/if}
     </div>
     {#if published.length}
       <section><h3>Déjà publiées</h3>
@@ -171,7 +185,7 @@
   {/if}
 </div>
 
-<VideoSheet bind:open={() => video !== null, (v) => { if (!v) closeVideo(); }} id={video} today={data?.today} agents={data?.agents} steps={data?.steps} onchanged={load} />
+<VideoSheet bind:open={() => video !== null, (v) => { if (!v) closeVideo(); }} id={video} today={data?.today} agents={data?.agents} steps={data?.steps} auto={data?.publish.on} onchanged={load} />
 <TopicSheet bind:open={adding} day={addDay} autoFrom={data?.auto_from} today={data?.today} onadded={(j) => { load(); video = j.id; }} />
 <PauseSheet bind:open={() => pausing !== null, (v) => { if (!v) pausing = null; }} targets={pausing ?? []} pauses={data?.pauses ?? []} onchanged={(p) => { data.pauses = p; load(); }} />
 <StartSheet bind:open={starting} today={data?.today} autoFrom={data?.auto_from} onchanged={load} />
@@ -202,6 +216,7 @@
   .strip { display: grid; grid-auto-flow: column; grid-auto-columns: 11rem; gap: 0.9rem; overflow-x: auto; scroll-snap-type: x proximity; margin: 0 -1rem; padding: 0.3rem 1rem 0.6rem; scroll-padding: 1rem; }
   .cell { scroll-snap-align: start; display: flex; flex-direction: column; gap: 0.5rem; }
   .start { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; border-radius: 16px; background: var(--surface); padding: 0.55rem 0.6rem 0.55rem 1rem; font-size: 0.92rem; }
+  .start > span { min-width: 0; }
   .start b { font-weight: 600; }
   .start button { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 0.4rem 0.85rem; font-size: 0.86rem; flex: none; }
   .small-strip { grid-auto-columns: 8rem; }
