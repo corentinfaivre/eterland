@@ -60,7 +60,9 @@ def due(checkin: Checkin, now: datetime, last_run: str | None) -> bool:
 
 
 class Checkins:
-    def __init__(self, store: WebStore, coach: CoachClient, push: Push | None, checkins=CHECKINS, journal=None):
+    def __init__(self, store: WebStore, coach: CoachClient, push: Push | None, checkins=CHECKINS, journal=None,
+                 paused=None):
+        self.paused = paused or (lambda agent: False)
         self.journal = journal      # server.system.RunJournal: each check-in is a "planifié" run of Milon
         self.store = store
         self.coach = coach
@@ -81,7 +83,7 @@ class Checkins:
         now = now or datetime.now(PARIS)
         ran = []
         for checkin in self.checkins:
-            if due(checkin, now, self._last(checkin)):
+            if due(checkin, now, self._last(checkin)) and not self.paused("coach"):
                 self._mark(checkin, now.date().isoformat())   # before running: never twice, even on a crash
                 await self.run(checkin, now)
                 ran.append(checkin.id)

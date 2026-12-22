@@ -6,7 +6,6 @@ instead. A push notification follows at the chosen hour (Réglages > Notificatio
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import shutil
@@ -15,7 +14,7 @@ from datetime import date, datetime, time, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from core import briefing, home, review, settings
+from core import briefing, claude_runner, home, review, settings
 
 from .coach import CoachClient, CoachError
 from .gym import LOCK
@@ -32,31 +31,29 @@ class ArgosClient:
         self.binary = binary if binary is not None else (os.environ.get("CLAUDE_BIN") or shutil.which("claude"))
         self.coach = coach
 
-    def command(self, text: str) -> list[str]:
-        return [self.binary, "-p", text, "--output-format", "json", "--strict-mcp-config",
-                "--permission-mode", "dontAsk", "--allowedTools", "WebSearch", "WebFetch",
-                "--disallowedTools", "Bash", "Edit", "Write", "Read", "Glob", "Grep", "NotebookEdit", "Task",
-                "--model", os.environ.get("ARGOS_MODEL", "sonnet")]
+    def command(self) -> list[str]:
+        return claude_runner.command(self.binary, model=os.environ.get("ARGOS_MODEL", "sonnet"),
+                                     tools=("WebSearch", "WebFetch"),
+                                     deny=("Bash", "Edit", "Write", "Read", "Glob", "Grep", "NotebookEdit", "Task"))
 
     async def _claude(self, text: str) -> str:
         workdir = home.data_dir() / "argos"
         workdir.mkdir(parents=True, exist_ok=True)
-        env = {**os.environ}
-        env.pop("ANTHROPIC_API_KEY", None)     # always the person's plan, never an API key by accident
-        proc = await asyncio.create_subprocess_exec(*self.command(text), cwd=workdir, env=env,
-                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        proc = await asyncio.create_subprocess_exec(*self.command(), cwd=workdir, env=claude_runner.environment(),
+                                                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                                    stderr=asyncio.subprocess.PIPE)
         try:
-            out, err = await asyncio.wait_for(proc.communicate(), TIMEOUT)
+            out, err = await asyncio.wait_for(proc.communicate(text.encode()), TIMEOUT)
         except asyncio.TimeoutError:
             proc.kill()
             raise CoachError("claude -p : trop long")
         try:
-            data = json.loads(out)
-        except ValueError:
-            raise CoachError(f"claude -p : {err.decode(errors='replace')[-300:] or 'réponse illisible'}")
-        if data.get("is_error") or not data.get("result"):
-            raise CoachError(f"claude -p : {str(data.get('result') or data.get('subtype'))[:300]}")
-        return data["result"]
+            answer = claude_runner.parse(out, err, datetime.now())
+        except claude_runner.ClaudeError as exc:
+            raise CoachError(f"claude -p : {exc}") from exc
+        if not answer.text:
+            raise CoachError("claude -p : réponse vide")
+        return answer.text
 
     async def _hermes(self, text: str, day: date) -> str:
         if self.coach is None:
@@ -79,7 +76,8 @@ class ArgosClient:
 
 
 class BriefingService:
-    def __init__(self, life: LifeService, argos: ArgosClient, push=None, journal=None):
+    def __init__(self, life: LifeService, argos: ArgosClient, push=None, journal=None, paused=None):
+        self.paused = paused or (lambda agent: False)
         self.life, self.argos, self.push, self.journal = life, argos, push, journal
         self.running = False
 
@@ -118,7 +116,7 @@ class BriefingService:
             today = briefing.get(self.db, day)
             tried = self.db.get_state(f"argos_tried:{day}")
         start = datetime.combine(day, WRITE_AT, tzinfo=now.tzinfo)
-        if today is None and start <= now <= start + LATE and tried is None:
+        if today is None and start <= now <= start + LATE and tried is None and not self.paused("argos"):
             with LOCK:
                 self.db.set_state(f"argos_tried:{day}", now.isoformat(timespec="minutes"))
             today = await self.run(day)

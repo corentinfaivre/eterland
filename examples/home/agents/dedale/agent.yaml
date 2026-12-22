@@ -1,0 +1,11 @@
+nom: Dédale
+pole: Atelier des Muses
+role: "Voix, animation, sons et rendu"
+origine: "L'artisan inventeur du labyrinthe"
+couleur: "#8a6ad8"
+description: "Fabrique la vidéo la nuit : voix, personnages, animation en code, musique calée et mixage."
+moteur: claude
+modele: "réglé dans atelier-settings.yaml"
+page: studio
+actif: true
+max_par_jour: 16

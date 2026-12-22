@@ -35,9 +35,9 @@ def test_prompt_has_no_notion():
 
 
 def test_argos_tools_are_web_only():
-    cmd = ArgosClient(binary="claude").command("x")
-    allowed = cmd[cmd.index("--allowedTools") + 1: cmd.index("--disallowedTools")]
-    assert allowed == ["WebSearch", "WebFetch"] and "Bash" in cmd and "--mcp-config" not in cmd
+    cmd = ArgosClient(binary="claude").command()
+    assert cmd[cmd.index("--allowedTools") + 1] == "WebSearch,WebFetch"
+    assert "Bash" in cmd[cmd.index("--disallowedTools") + 1].split(",") and "--mcp-config" not in cmd
 
 
 def test_falls_back_to_hermes_without_claude():

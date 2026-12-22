@@ -17,6 +17,8 @@ from contextlib import asynccontextmanager
 
 from .auth import COOKIE, PasswordFile, Throttle
 from .checkins import Checkins
+from .atelier import AtelierService, pauses_router
+from .atelier import router as atelier_router
 from .agenda import AgendaService, agenda_router, alerts_loop, sync_loop
 from .briefing import ArgosClient, BriefingService
 from .briefing import router as briefing_router
@@ -71,7 +73,7 @@ class SubscriptionBody(BaseModel):
 def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dist: Path = DIST,
                push: Push | None = None, checkins: Checkins | None = None,
                life: LifeService | None = None, themis: ThemisClient | None = None,
-               monitor: Monitor | None = None) -> FastAPI:
+               monitor: Monitor | None = None, studio: AtelierService | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         loops = [asyncio.create_task(checkins.loop())] if checkins else []
@@ -83,6 +85,8 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
             loops.append(asyncio.create_task(briefing_service.loop()))
         if watch_service is not None and os.environ.get("WATCH_LOOP", "on") != "off":
             loops.append(asyncio.create_task(watch_loop(watch_service)))
+        if studio is not None and os.environ.get("ATELIER_LOOP", "on") != "off":
+            loops.append(asyncio.create_task(studio.loop()))
         if monitor is not None and os.environ.get("SYSTEM_LOOP", "on") != "off":
             loops += [asyncio.create_task(monitor.loop()), asyncio.create_task(monitor.backup_loop())]
         yield
@@ -94,7 +98,8 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     throttle = Throttle()
     journal = RunJournal(monitor.store) if monitor is not None else None
-    briefing_service = BriefingService(life, ArgosClient(coach=coach), push, journal) if life is not None else None
+    briefing_service = BriefingService(life, ArgosClient(coach=coach), push, journal,
+                                       paused=studio.paused if studio else None) if life is not None else None
     tasks: set[asyncio.Task] = set()
 
     @app.middleware("http")
@@ -176,6 +181,9 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         """Stores `shown` as the user's message in `agent`'s conversation, streams what `produce()` yields
         (delta / tool events) as server-sent events, and stores the answer. `finish(text)`, when given, turns
         the answer into data for the page (the `done` event carries it as `result`, or `result_error`)."""
+        refused = studio.refuse(agent) if studio is not None else None
+        if refused:
+            raise HTTPException(423, refused)
         sid = sid or session_id()
         now = datetime.now().isoformat(timespec="seconds")
         sent = store.add_message(agent, "user", shown, sid) if keep else {"id": None, "created_at": now}
@@ -253,6 +261,10 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
                                            themis or ThemisClient(sessions=StateSessions(life.db))))
     if monitor is not None:
         app.include_router(system_router(monitor, user))
+
+    if studio is not None:
+        app.include_router(atelier_router(studio, user))
+        app.include_router(pauses_router(studio, user))
 
     # ------------------------------------------------------------------ push
     def need_push() -> Push:

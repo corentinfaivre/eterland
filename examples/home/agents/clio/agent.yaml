@@ -1,0 +1,11 @@
+nom: Clio
+pole: Atelier des Muses
+role: "Vérifie chaque fait et sa source"
+origine: "La muse de l'histoire"
+couleur: "#3f7d8c"
+description: "Relit le script ligne par ligne et renvoie tout ce qui n'a pas de source solide."
+moteur: claude
+modele: "réglé dans atelier-settings.yaml"
+page: studio
+actif: true
+max_par_jour: 6

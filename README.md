@@ -61,6 +61,7 @@ examples/home/
 core/         cœur Python : base SQLite, planificateur, rappels, bilans, salle (core/home.py : les chemins)
 server/       FastAPI : login, chat Coach, web push, bilans du soir
 app/          Svelte 5 + Vite (bun) : la PWA, style Papier clair et sombre (app/src/lib/look/)
+atelier/      ouvrier de l'Atelier des Muses (page Studio) : service sous son propre utilisateur Linux
 mcp_server/   outils MCP de Coach
 mcp_config/   outils MCP de Réglages (lire et modifier la config, avec validation)
 reglages/     dossier de travail de Claude Code pour Réglages (permissions)
