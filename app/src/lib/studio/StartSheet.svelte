@@ -15,7 +15,7 @@
 
 <Sheet bind:open label="Production automatique">
   {#snippet head()}<h2>Production automatique</h2>{/snippet}
-  <p>Les agents font une vidéo par nuit, à partir des sujets de la file. Avant ce jour, ils ne commencent que ce que tu lances toi-même.</p>
+  <p>Les agents fabriquent seuls les vidéos de la file. Avant ce jour, ils ne commencent que ce que tu lances toi-même.</p>
   <label>Première vidéo faite toute seule<input type="date" bind:value={day} min={today} /><small>Son script s'écrit la veille au soir.</small></label>
   {#if error}<p class="bad" role="alert">{error}</p>{/if}
   <button class="main" disabled={busy || !day} onclick={() => save(day)}>Enregistrer</button>

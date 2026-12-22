@@ -8,7 +8,8 @@ is due, when, how many times it may be tried, and what the result changes. The m
     -> render (draft) -> produced -> critique -> accepted -> final -> ready -> (at the hour) notified -> published
 
 A refused step goes back once or twice (needs_fix: the script, needs_rework: the pictures), then the job is
-blocked (script) or held (finished video under the bar: the person decides). Nothing here can publish.
+blocked (script) or held (finished video under the bar: the person decides). When the person turned automatic publishing
+on, a ready video goes through "publishing" instead of "notified" (core/atelier_series.py, core/publisher.py).
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ import unicodedata
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
-from . import pauses
+from . import atelier_series, pauses
 from .system import _locked
 
 POLE = "Atelier des Muses"
@@ -105,7 +106,15 @@ ADDED = {
     "caption": "TEXT NOT NULL DEFAULT ''",      # the person's text, instead of the agents' publication.md
     "comment": "TEXT NOT NULL DEFAULT ''",
     "follow": "INTEGER NOT NULL DEFAULT 0",     # this one asks the viewers to follow
+    "series": "TEXT NOT NULL DEFAULT ''",
+    "episode": "INTEGER",
+    "remote_id": "TEXT NOT NULL DEFAULT ''",    # its id at the publishing service
+    "pub_tries": "INTEGER NOT NULL DEFAULT 0",
+    "pub_round": "INTEGER NOT NULL DEFAULT 0",  # a new number = a new post, not the same one sent again
+    "cleaned": "INTEGER NOT NULL DEFAULT 0",    # 1 = its video must leave the server, 2 = done
 }
+
+USAGE_ADDED = {"five": "REAL"}      # share of the 5-hour limit taken by this step
 
 # step -> (states it starts from, agent)
 STEPS = {
@@ -123,7 +132,7 @@ STEP_LABEL = {"script": "Script", "factcheck": "Vérification des faits", "scrip
               "preview": "Voix et personnages", "render": "Animation", "critique": "Critique", "final": "Rendu final",
               "publish_notify": "Heure de publier"}
 DONE = ("published", "cancelled")
-FINISHED = ("ready", "notified", "held", *DONE)     # the video exists: a late hour no longer moves it
+FINISHED = ("ready", "publishing", "notified", "held", *DONE)     # the video exists: a late hour no longer moves it
 LEVELS = ("info", "important", "urgent")
 
 # Used until the worker sends the values of atelier-settings.yaml (the one place where they are changed).
@@ -131,6 +140,7 @@ DEFAULTS = {
     "slot": "19:30", "script_at": "21:00", "render_at": "00:30", "preview": True, "max_per_day": 1,
     "fix_rounds": 2, "rework_rounds": 2, "music_min": 3, "credits_warn": 5000, "credits_stop": 2500,
     "disk_min_gb": 3, "pin_after_min": 10, "late_after_min": 120, "follow_every": 5, "stats_at": "17:00",
+    "ahead_days": 1,
 }
 MAX_TRIES = 3
 SONGS = (".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac")
@@ -158,7 +168,7 @@ def clean(text: str, size: int = 2000) -> str:
     return SECRETS.sub("[masqué]", str(text or ""))[:size]
 
 
-class AtelierStore:
+class AtelierStore(atelier_series.SeriesMixin):
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -167,12 +177,14 @@ class AtelierStore:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA busy_timeout=5000")
         self.conn.execute("PRAGMA foreign_keys=ON")
-        self.conn.executescript(SCHEMA)
+        self.conn.executescript(SCHEMA + atelier_series.SCHEMA)
         pauses.ensure(self.conn)
-        have = {r["name"] for r in self.conn.execute("PRAGMA table_info(video_jobs)")}
-        for name, kind in ADDED.items():
-            if name not in have:
-                self.conn.execute(f"ALTER TABLE video_jobs ADD COLUMN {name} {kind}")
+        for table, columns in (("video_jobs", ADDED), ("usage_log", USAGE_ADDED)):
+            have = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            for name, kind in columns.items():
+                if name not in have:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        self._keep_register()
         self.inbox = path.parent / "atelier-music"
         self.own_videos = path.parent / "atelier-videos"
         self.captures = path.parent / "atelier-stats"
@@ -243,8 +255,10 @@ class AtelierStore:
 
     @_locked
     def add(self, title: str, now: datetime, angle: str = "", day: date | None = None, slot: str = "",
-            asap: bool = False, own: bool = False, ext: str = ".mp4") -> dict:
-        """asap alone: a trial, outside the calendar. asap with a day: made at once, published that day."""
+            asap: bool = False, own: bool = False, ext: str = ".mp4", series: str = "", story: int = 0,
+            again: bool = False) -> dict:
+        """asap alone: a trial, outside the calendar. asap with a day: made at once, published that day.
+        story: the line of the register it comes from. again: the person wants a story already told."""
         title = " ".join(title.split())
         slug = slugify(title)
         if not slug:
@@ -253,6 +267,9 @@ class AtelierStore:
             time.fromisoformat(slot)
         if day is not None and day < now.date():
             raise AtelierError("cette date est passée")
+        twin = None if story or own or again else self.told(title)
+        if twin:
+            raise AtelierError(f"déjà racontée : « {twin} »")
         base, n = slug, 2
         while self.conn.execute("SELECT 1 FROM video_jobs WHERE slug = ?", (slug,)).fetchone():
             slug, n = f"{base}-{n}", n + 1
@@ -263,14 +280,22 @@ class AtelierStore:
             first = now.date() + timedelta(days=1)
             day = self._free_day(first if own else max(first, self.auto_from() or first))
         elif self._taken(day.isoformat()):
-            raise AtelierError("ce jour a déjà sa vidéo")
+            # a day asked by the person comes first: a story of a series that has not started makes room
+            room = self.conn.execute("SELECT id FROM video_jobs WHERE planned_date = ? AND series != '' AND state = 'planned' "
+                                     "AND running_step IS NULL ORDER BY id DESC LIMIT 1", (day.isoformat(),)).fetchone()
+            if room is None or series:
+                raise AtelierError("ce jour a déjà ses vidéos")
+            self.move(room["id"], now, day + timedelta(days=1), "code")
         at = now.isoformat(timespec="seconds")
         cur = self.conn.execute(
-            "INSERT INTO video_jobs (slug, title, angle, planned_date, slot, asap, early, own, ext, state, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (slug, title[:140], angle.strip()[:2000], day.isoformat(), slot, int(asap), int(early), int(own), ext,
+            "INSERT INTO video_jobs (slug, title, angle, planned_date, slot, asap, early, own, ext, series, state, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (slug, title[:140], angle.strip()[:2000], day.isoformat(), slot, int(asap), int(early), int(own), ext, series,
              "ready" if own else "planned", at, at))
         self.log(cur.lastrowid, now, "moi", "planned", "info", "Vidéo ajoutée" if own else "Sujet validé")
+        if story:
+            self.conn.execute("UPDATE stories SET job_id = ? WHERE id = ?", (cur.lastrowid, story))
+        self._keep_register()
         return self.job(cur.lastrowid)
 
     def auto_from(self) -> date | None:
@@ -287,16 +312,21 @@ class AtelierStore:
     def _asks_to_follow(self, job: dict) -> bool:
         """One video in N, counted on the videos the agents wrote."""
         every = self.settings()["follow_every"]
-        if every < 1:
+        numbered = [s["id"] for s in self.series() if s.get("numbered", True)]
+        if every < 1 or job["series"] in numbered:          # an episode already invites to follow for the next one
             return False
-        rows = self.conn.execute("SELECT follow FROM video_jobs WHERE own = 0 AND id != ? AND state != 'cancelled' AND EXISTS "
+        rows = self.conn.execute("SELECT follow FROM video_jobs WHERE own = 0 AND id != ? AND state != 'cancelled' "
+                                 f"AND series NOT IN ({', '.join('?' * len(numbered))}) AND EXISTS "
                                  "(SELECT 1 FROM job_events e WHERE e.job_id = video_jobs.id AND e.step = 'script') "
-                                 "ORDER BY id DESC LIMIT ?", (job["id"], every - 1)).fetchall()
+                                 "ORDER BY id DESC LIMIT ?", (job["id"], *numbered, every - 1)).fetchall()
         return len(rows) == every - 1 and not any(r["follow"] for r in rows)
+
+    def hour_of(self, job: dict) -> str:
+        return job["slot"] or self._window(job) or self.settings()["slot"]
 
     def slot_at(self, job: dict, tz) -> datetime:
         return datetime.combine(date.fromisoformat(job["planned_date"]),
-                                time.fromisoformat(job["slot"] or self.settings()["slot"]), tzinfo=tz)
+                                time.fromisoformat(self.hour_of(job)), tzinfo=tz)
 
     # ------------------------------------------------------------------ what is due
     def _early(self, job: dict, step: str, now: datetime) -> str:
@@ -304,18 +334,19 @@ class AtelierStore:
         s, day, at_once = self.settings(), date.fromisoformat(job["planned_date"]), job["asap"] or job["early"]
         if job["retry_at"] and now < datetime.fromisoformat(job["retry_at"]):
             return "nouvel essai plus tard"
+        ahead = timedelta(days=max(1, s["ahead_days"]))
         if step == "render" and job["state"] == "voiced":
             if job["preview_until"] and not job["preview_ok"] and now < datetime.fromisoformat(job["preview_until"]):
                 return "aperçu en attente de ta réponse"
-            night = datetime.combine(day, time.fromisoformat(s["render_at"]), tzinfo=now.tzinfo)
+            night = datetime.combine(day - ahead + timedelta(days=1), time.fromisoformat(s["render_at"]), tzinfo=now.tzinfo)
             if not at_once and not job["preview_ok"] and now < night:
                 return "rendu cette nuit"
         first = self.auto_from()
         if not at_once and first and day < first:
             return f"production automatique à partir du {first:%d/%m}"
-        if not at_once and now < datetime.combine(day - timedelta(days=1), time.fromisoformat(s["script_at"]),
+        if not at_once and now < datetime.combine(day - ahead, time.fromisoformat(s["script_at"]),
                                                       tzinfo=now.tzinfo):
-            return "commence la veille"
+            return "commence la veille" if ahead.days == 1 else f"commence le {day - ahead:%d/%m}"
         return ""
 
     def _missing(self, job: dict, step: str) -> tuple[str, str, str, str] | None:
@@ -426,8 +457,8 @@ class AtelierStore:
         elif result == "ok":
             new |= {"tries": 0, "note": "", "blocker": "", "state": AFTER[step]}
             if step == "preview":
-                night = datetime.combine(date.fromisoformat(job["planned_date"]), time.fromisoformat(s["render_at"]),
-                                         tzinfo=now.tzinfo)
+                night = datetime.combine(date.fromisoformat(job["planned_date"]) - timedelta(days=max(1, s["ahead_days"]) - 1),
+                                         time.fromisoformat(s["render_at"]), tzinfo=now.tzinfo)
                 until = now + timedelta(hours=2) if job["asap"] or job["early"] else max(night, now + timedelta(minutes=30))
                 new |= {"preview_ok": 0, "preview_until": until.isoformat(timespec="minutes") if s["preview"] else None}
         else:
@@ -494,6 +525,16 @@ class AtelierStore:
         return self.job(job_id)
 
     @_locked
+    def launch(self, job_id: int, now: datetime) -> dict:
+        """Lancer maintenant: made at once, still published on its day."""
+        job = self.job(job_id)
+        if job["state"] != "planned" or job["running_step"]:
+            raise AtelierError("cette vidéo est déjà commencée")
+        self._set(job_id, now, early=1)
+        self.log(job_id, now, "moi", "planned", "info", "Lancée tout de suite")
+        return self.job(job_id)
+
+    @_locked
     def accept(self, job_id: int, now: datetime) -> dict:
         """Publier quand même: a held video goes to its final render, whatever the measures say."""
         if self.job(job_id)["state"] != "held":
@@ -522,8 +563,8 @@ class AtelierStore:
     def move(self, job_id: int, now: datetime, day: date | None = None, who: str = "moi", why: str = "") -> dict:
         """Décaler: this video to `day` (default: the day after); the next ones move on only if they collide."""
         job = self.job(job_id)
-        if job["state"] in DONE:
-            raise AtelierError("cette vidéo est déjà terminée")
+        if job["state"] in (*DONE, "publishing"):
+            raise AtelierError("cette vidéo part ou est déjà partie")
         given = day is not None
         day = day or max(date.fromisoformat(job["planned_date"]), now.date()) + timedelta(days=1)
         if day < now.date():
@@ -534,21 +575,27 @@ class AtelierStore:
         while True:
             self._set(job["id"], now, planned_date=day.isoformat())
             self.log(job["id"], now, who, "planned", "info", why or f"Décalée au {day:%d/%m}")
+            same = job["series"] and self.conn.execute(
+                "SELECT 1 FROM video_jobs WHERE planned_date = ? AND id != ? AND series = ? AND state NOT IN ('published', 'cancelled')",
+                (day.isoformat(), job["id"], job["series"])).fetchone()
             other = self.conn.execute(
                 "SELECT * FROM video_jobs WHERE planned_date = ? AND id != ? AND asap = 0 "
-                "AND state NOT IN ('published', 'cancelled') ORDER BY id LIMIT 1", (day.isoformat(), job["id"])).fetchone()
-            if other is None or job["asap"] or not self._taken(day.isoformat(), job["id"]):
+                "AND state NOT IN ('published', 'cancelled') ORDER BY series != ?, id LIMIT 1",
+                (day.isoformat(), job["id"], job["series"])).fetchone()
+            if other is None or job["asap"] or not (same or self._taken(day.isoformat(), job["id"])):
                 break
             job, day, who, why = dict(other), day + timedelta(days=1), "code", ""
         if self.job(job_id)["state"] == "notified":
             self._set(job_id, now, state="ready")
+        for s in self.series():
+            self._number(s["id"])
         return self.job(job_id)
 
     @_locked
     def cancel(self, job_id: int, now: datetime) -> dict:
         job = self.job(job_id)
-        if job["state"] in DONE:
-            raise AtelierError("cette vidéo est déjà terminée")
+        if job["state"] in (*DONE, "publishing"):
+            raise AtelierError("cette vidéo part ou est déjà partie")
         if job["running_step"]:
             raise AtelierError("une étape est en cours : mets l'agent en pause ou attends sa fin")
         self._set(job_id, now, state="cancelled")
@@ -556,14 +603,14 @@ class AtelierStore:
         return self.job(job_id)
 
     @_locked
-    def published(self, job_id: int, now: datetime, url: str = "") -> dict:
-        """The person says they published it themselves."""
-        if self.job(job_id)["state"] not in ("ready", "notified"):
+    def published(self, job_id: int, now: datetime, url: str = "", who: str = "moi") -> dict:
+        """Online: the person says so (they published it themselves), or the publishing service does ("code")."""
+        if self.job(job_id)["state"] not in ("ready", "notified", "publishing"):
             raise AtelierError("cette vidéo n'est pas prête")
         if url and not re.match(r"https://([a-z]+\.)?tiktok\.com/", url):
             raise AtelierError("lien TikTok attendu")
         self._set(job_id, now, state="published", published_at=now.isoformat(timespec="seconds"), url=url[:300])
-        self.log(job_id, now, "moi", "publish_notify", "ok", "Publiée")
+        self.log(job_id, now, who, "publish_notify", "ok", "Publiée")
         return self.job(job_id)
 
     # ------------------------------------------------------------------ the clock (once a minute)
@@ -577,17 +624,26 @@ class AtelierStore:
         week = f"{now:%G-%V}"
         if now.weekday() == 6 and now.time() >= time.fromisoformat(s["stats_at"]) and self.get("stats_week") != week \
                 and self.conn.execute("SELECT 1 FROM video_jobs WHERE state = 'published' LIMIT 1").fetchone():
-            self.once(f"stats:{week}", "info", "Tes stats de la semaine", "Envoie tes captures de TikTok Studio : Calliope "
-                      "en tire ce qui marche pour les prochaines vidéos.", now, "/#studio?stats=1")
+            if self.stats(now - timedelta(days=7)):         # read by the code: Calliope draws the conclusions alone
+                self.put("review_due", week)
+                self.put("stats_week", week)
+            else:
+                self.once(f"stats:{week}", "info", "Tes stats de la semaine", "Envoie tes captures de TikTok Studio : Calliope "
+                          "en tire ce qui marche pour les prochaines vidéos.", now, "/#studio?stats=1")
+        self.fill(now)
+        auto = self.auto_publish()
         for job in self.jobs(5):
             url, at = f"/#studio?v={job['id']}", self.slot_at(job, now.tzinfo)
             if job["state"] == "published":
                 since = now - datetime.fromisoformat(job["published_at"])
-                if timedelta(minutes=s["pin_after_min"]) <= since < timedelta(hours=6):
+                if not job["remote_id"] and timedelta(minutes=s["pin_after_min"]) <= since < timedelta(hours=6):
                     self.once(f"pin:{job['id']}", "info", "Épingle le commentaire des sources",
                               f"Le texte de « {job['title']} » est prêt à copier.", now, url)
             elif stopped or job["asap"] and job["state"] != "ready":
                 continue
+            elif job["state"] == "ready" and auto and not job["asap"]:
+                if now >= at:
+                    self.publish_due(job, now, at)
             elif job["state"] == "ready" and (job["asap"] or now >= at):
                 self._set(job["id"], now, state="notified")
                 self.log(job["id"], now, "code", "publish_notify", "info", "Notification envoyée")
@@ -600,7 +656,9 @@ class AtelierStore:
             elif job["state"] not in FINISHED and now >= at:
                 paused = pauses.find(self.conn, now, pole=POLE)
                 self.move(job["id"], now, who="code", why="Pas prête à l'heure, décalée d'un jour")
-                if not paused:
+                first = self.auto_from()
+                idle = job["state"] == "planned" and not job["early"] and first and date.fromisoformat(job["planned_date"]) < first
+                if not paused and not idle:         # nobody was supposed to make it yet: nothing to say
                     self.note("code", "important", f"Vidéo décalée : {job['title']}",
                               job["blocker"] or "Elle n'était pas prête à l'heure. Les suivantes gardent leur ordre.",
                               f"late:{job['id']}", now, url, planned=True)
@@ -664,8 +722,13 @@ class AtelierStore:
             self.put("usage", {**keep, "at": now.isoformat(timespec="seconds")})
             if job_id and before and isinstance(before.get("week"), (int, float)) and before.get("resets") == after.get("resets") \
                     and after["week"] >= before["week"]:
-                self.conn.execute("INSERT INTO usage_log (at, job_id, before, after) VALUES (?, ?, ?, ?)",
-                                  (now.isoformat(timespec="seconds"), job_id, before["week"], after["week"]))
+                was, left = before.get("five"), after.get("five")
+                five = None
+                if isinstance(was, (int, float)) and isinstance(left, (int, float)):
+                    # a new 5-hour window during the step starts from zero: at least what it already holds
+                    five = left - was if left >= was else left
+                self.conn.execute("INSERT INTO usage_log (at, job_id, before, after, five) VALUES (?, ?, ?, ?, ?)",
+                                  (now.isoformat(timespec="seconds"), job_id, before["week"], after["week"], five))
 
     @_locked
     def usage_view(self, now: datetime) -> dict:
@@ -675,6 +738,11 @@ class AtelierStore:
                                  "WHERE j.state IN ('ready', 'notified', 'published') GROUP BY j.id").fetchall()
         return {**(self.get("usage", {}) or {}), "studio_7d": None if week is None else round(week, 1),
                 "per_video": round(sum(r["n"] for r in rows) / len(rows), 1) if rows else None, "videos": len(rows)}
+
+    @_locked
+    def usage_five(self, job_id: int) -> float | None:
+        n = self.conn.execute("SELECT SUM(five) FROM usage_log WHERE job_id = ?", (job_id,)).fetchone()[0]
+        return None if n is None else round(n, 1)
 
     @_locked
     def usage_of(self, job_id: int) -> float | None:
