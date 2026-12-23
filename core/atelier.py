@@ -187,7 +187,7 @@ class AtelierStore(atelier_series.SeriesMixin):
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript(SCHEMA + atelier_series.SCHEMA)
         pauses.ensure(self.conn)
-        for table, columns in (("video_jobs", ADDED), ("usage_log", USAGE_ADDED)):
+        for table, columns in (("video_jobs", ADDED), ("usage_log", USAGE_ADDED), ("video_stats", atelier_series.STATS_ADDED)):
             have = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
             for name, kind in columns.items():
                 if name not in have:
@@ -667,8 +667,9 @@ class AtelierStore(atelier_series.SeriesMixin):
                       now, planned=True)
         stopped = pauses.find(self.conn, now, pole=POLE, agent="pheme", step="publish_notify")
         week = f"{now:%G-%V}"
-        if now.weekday() == 6 and now.time() >= time.fromisoformat(s["stats_at"]) and self.get("stats_week") != week \
-                and self.conn.execute("SELECT 1 FROM video_jobs WHERE state = 'published' LIMIT 1").fetchone():
+        # videos made elsewhere are reviewed over there, on Sunday night (server/weekly.py)
+        if not self.outside() and now.weekday() == 6 and now.time() >= time.fromisoformat(s["stats_at"]) \
+                and self.get("stats_week") != week and self.conn.execute("SELECT 1 FROM video_jobs WHERE state = 'published' LIMIT 1").fetchone():
             if self.stats(now - timedelta(days=7)):         # read by the code: Calliope draws the conclusions alone
                 self.put("review_due", week)
                 self.put("stats_week", week)
