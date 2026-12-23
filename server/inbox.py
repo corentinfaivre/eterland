@@ -91,8 +91,10 @@ def take(service: AtelierService, box: Box, name: str, sha: str, about: dict, no
     """One delivered video: checked, then put in the calendar. Raises AtelierError with the reason when it is refused."""
     store, title = service.store, " ".join(str(about["title"]).split())
     states = ("planned", "ready") if about.get("replace") is True else ("planned",)
-    same = store.conn.execute(f"SELECT * FROM video_jobs WHERE slug = ? AND running_step IS NULL AND state IN ({','.join('?' * len(states))})",
-                              (slugify(title), *states)).fetchone()
+    rows = store.conn.execute(f"SELECT * FROM video_jobs WHERE running_step IS NULL AND state IN ({','.join('?' * len(states))}) "
+                              "ORDER BY planned_date, id", states).fetchall()
+    # by title: the internal name of a video replaced once already ends with a number
+    same = next((r for r in rows if slugify(r["title"]) == slugify(title)), None)
     caption = str(about.get("caption") or "").strip() or (service.texts(dict(same))["caption"] if same else "")
     store.own_videos.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=store.own_videos, suffix=".part", delete=False) as part:
