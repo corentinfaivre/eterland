@@ -1,8 +1,9 @@
 // Small JSON client. Cookies are HttpOnly: the page never sees the session token.
 export class ApiError extends Error {
-  constructor(status, message) {
+  constructor(status, message, data = null) {
     super(message);
     this.status = status;
+    this.data = data;       // the whole answer, for the pages that need more than the message
   }
 }
 
@@ -22,7 +23,7 @@ async function request(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(response.status, data.detail || `Erreur ${response.status}`);
+  if (!response.ok) throw new ApiError(response.status, data.detail || `Erreur ${response.status}`, data);
   return data;
 }
 
@@ -148,6 +149,25 @@ export const api = {
     },
     addCapture: (file) => raw('/api/atelier/stats', file),
     addSong: (file, title, note) => raw(`/api/atelier/music?${new URLSearchParams({ name: file.name, title, note })}`, file),
+  },
+  // Notes: the page lists excerpts, `get` reads one text. A change names the version it was made on (`rev`).
+  notes: {
+    page: () => request('GET', '/api/notes'),
+    summary: () => request('GET', '/api/notes/summary'),
+    search: (q) => request('GET', `/api/notes/search?${new URLSearchParams({ q })}`),
+    get: (id) => request('GET', `/api/notes/${id}`),
+    add: (body) => request('POST', '/api/notes', body),
+    edit: (id, body) => request('PUT', `/api/notes/${id}`, body),
+    pin: (id, on) => request('POST', `/api/notes/${id}/pin`, { on }),
+    remove: (id, forever = false) => request('DELETE', `/api/notes/${id}${forever ? '?forever=true' : ''}`),
+    restore: (id) => request('POST', `/api/notes/${id}/restore`),
+    versions: (id) => request('GET', `/api/notes/${id}/versions`),
+    addFolder: (body) => request('POST', '/api/notes/folders', body),
+    editFolder: (id, body) => request('PUT', `/api/notes/folders/${id}`, body),
+    removeFolder: (id) => request('DELETE', `/api/notes/folders/${id}`),
+    picture: (blob) => raw('/api/notes/files', blob),
+    look: (file) => raw(`/api/notes/import/look?${new URLSearchParams({ name: file.name })}`, file),
+    bringIn: (file, groups) => raw(`/api/notes/import?${new URLSearchParams([['name', file.name], ...groups.map((g) => ['group', g])])}`, file),
   },
   // Finance: every change answers with the whole page.
   finance: {
@@ -280,6 +300,11 @@ export function sendCalliope(text, images, onEvent) {
 // A message to Joseph, with the state of the Finance page added by the server.
 export function sendJoseph(text, onEvent) {
   return streamPost('/api/finance/joseph', { text }, onEvent);
+}
+
+// A message to Mnémosyne; `note` is the id of the note open on the page, if any.
+export function sendMnemosyne(text, note, onEvent) {
+  return streamPost('/api/notes/mnemosyne', { text, note }, onEvent);
 }
 
 // A message to Iris, with the sorted mail added by the server.

@@ -65,3 +65,8 @@ by Ron Klinkien and contributors. It is not affiliated with Garmin; it signs in 
 - Crypto prices: CoinGecko public API, credited on the page, https://www.coingecko.com
 - ETF and share prices: Yahoo Finance's chart feed, which is not an official API and may stop working.
 - Exchange rates: European Central Bank reference rates, through https://frankfurter.dev
+
+## Notes: editor and formulas (MIT License)
+- [Tiptap](https://tiptap.dev) 3 and its Markdown, table, list, image and mathematics extensions (Copyright © Tiptap GmbH), on
+  [ProseMirror](https://prosemirror.net).
+- [KaTeX](https://katex.org) (Copyright © Khan Academy and other contributors) draws the formulas. Both load only when a note opens.

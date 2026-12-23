@@ -31,6 +31,7 @@ from .finance import FinanceService, finance_router
 from .health import health_router
 from .watches import WatchService, watch_loop, watches_router
 from .life import LifeService, life_router
+from .notes import notes_router
 from .nutrition import nutrition_router
 from .push import Push
 from .coach import CoachClient, CoachError, session_id
@@ -169,7 +170,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     # ------------------------------------------------------------------ chat
     @app.get("/api/chat/{agent}", dependencies=[Depends(user)])
     def history(agent: str, before: int | None = None):
-        if agent not in ("coach", "themis", "athena", "calliope", "joseph", "iris"):
+        if agent not in ("coach", "themis", "athena", "calliope", "joseph", "mnemosyne", "iris"):
             raise HTTPException(404)
         return {"messages": store.messages(agent, before=before)}
 
@@ -281,6 +282,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         app.include_router(nutrition_router(life, user, stream_coach))
         app.include_router(health_router(life, user, gym_service))
         app.include_router(finance_router(money or FinanceService(life), user, stream_agent))
+        app.include_router(notes_router(life, coach, user, stream_agent))
         app.include_router(watches_router(watch_service, user))
         app.include_router(agenda_router(agenda_service, user, stream_coach))
         app.include_router(briefing_router(briefing_service, user))

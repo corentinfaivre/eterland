@@ -20,6 +20,7 @@
   import { spriteOf } from './monde/roster.js';
   import AgendaModule from './agenda/AgendaModule.svelte';
   import FinanceModule from './finance/FinanceModule.svelte';
+  import NotesModule from './notes/NotesModule.svelte';
   import BriefingSheet from './briefing/BriefingSheet.svelte';
   import MailModule from './mail/MailModule.svelte';
   import MailSheet from './mail/MailSheet.svelte';
@@ -72,6 +73,8 @@
     { id: 'avenir', label: 'À venir', w: 1 },
     { id: 'finance-mois', label: 'Finance', w: 1 },
     { id: 'finance-avenir', label: 'Prélèvements', w: 1 },
+    { id: 'notes', label: 'Notes', w: 1 },
+    { id: 'notes-relire', label: 'À relire', w: 1 },
     { id: 'activite', label: 'Activité récente', w: 2 },
     { id: 'mondes', label: 'Mondes', w: 2 },
     { id: 'systeme', label: 'Système', w: 1 },
@@ -95,7 +98,7 @@
 
   const poles = [
     { name: 'Life', live: true }, { name: 'Salle', live: true }, { name: 'Nutrition', live: true }, { name: 'Calendrier', live: true },
-    { name: 'Notes' }, { name: 'Finance', live: true }, { name: 'Monde', live: true },
+    { name: 'Notes', live: true }, { name: 'Finance', live: true }, { name: 'Monde', live: true },
   ];
 
   function ago(iso) {
@@ -143,7 +146,7 @@
     { id: 'reglages', name: 'Thémis', letter: 'T', color: '#e8a33a', status: 'on' },
     { name: 'Athéna', letter: 'A', color: '#d9773b', status: 'soon' },
     { name: 'Argos', letter: 'A', color: '#38a8d6', status: 'soon' },
-    { name: 'Mnémosyne', letter: 'M', color: '#3fb58a', status: 'soon' },
+    { id: 'notes', name: 'Mnémosyne', letter: 'M', color: '#3fb58a', status: 'on' },
     { name: 'Iris', letter: 'I', color: '#e06a92', status: 'soon' },
     { id: 'finance', name: 'Joseph', letter: 'J', color: '#9a7af0', status: 'on' },
     { name: 'Heimdall', letter: 'H', color: '#7f8a9c', status: 'soon' },
@@ -319,6 +322,8 @@
           </Module>
         {:else if id.startsWith('finance-')}
           {#if money}<FinanceModule kind={id.slice(8)} data={money} {go} />{/if}
+        {:else if id === 'notes' || id === 'notes-relire'}
+          <NotesModule kind={id === 'notes' ? 'notes' : 'relire'} {go} />
         {:else if id.startsWith('agenda-')}
           {#if agendaData}<AgendaModule kind={id.slice(7)} data={agendaData} onchanged={loadAgenda} />{/if}
         {:else if id === 'sommeil'}
