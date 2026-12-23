@@ -207,7 +207,9 @@ class SystemStore:
 
     @_locked
     def unexplained(self, since: int) -> list[dict]:
-        return [dict(r) for r in self.conn.execute("SELECT * FROM sys_alerts WHERE why = '' AND last_at >= ? ORDER BY id", (since,))]
+        """The open alerts nobody explained yet. One that is already over is not worth a call nor a notification."""
+        return [dict(r) for r in self.conn.execute(
+            "SELECT * FROM sys_alerts WHERE why = '' AND resolved_at IS NULL AND last_at >= ? ORDER BY id", (since,))]
 
     @_locked
     def explained(self, key: str, level: str, since: int) -> sqlite3.Row | None:

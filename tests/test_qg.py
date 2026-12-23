@@ -239,6 +239,14 @@ def test_heimdall_always_has_something_to_say(guard, answer, key, refuse, asked)
     assert len(sent) == 1 and heimdall_mod.known(key)[0] in sent[0][1] and len(calls) == asked
 
 
+def test_heimdall_says_nothing_of_an_alert_already_over(guard):
+    make, sent, calls = guard
+    monitor, watch = make()
+    raise_it(monitor)
+    monitor.store.resolve_alert("disk", int(time.time()))
+    assert asyncio.run(watch.tick()) == 0 and sent == [] and calls == []
+
+
 def test_old_database_gets_the_new_columns(tmp_path):
     store = SystemStore(tmp_path / "old.db")
     store.conn.execute("ALTER TABLE sys_alerts DROP COLUMN why")
