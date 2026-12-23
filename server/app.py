@@ -26,6 +26,7 @@ from .settings import StateSessions, settings_router
 from .themis import ThemisClient
 from . import athena
 from .gym import GymService, gym_router
+from .finance import FinanceService, finance_router
 from .health import health_router
 from .watches import WatchService, watch_loop, watches_router
 from .life import LifeService, life_router
@@ -77,7 +78,8 @@ class SubscriptionBody(BaseModel):
 def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dist: Path = DIST,
                push: Push | None = None, checkins: Checkins | None = None,
                life: LifeService | None = None, themis: ThemisClient | None = None,
-               monitor: Monitor | None = None, studio: AtelierService | None = None) -> FastAPI:
+               monitor: Monitor | None = None, studio: AtelierService | None = None,
+               money: FinanceService | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         loops = [asyncio.create_task(checkins.loop())] if checkins else []
@@ -157,7 +159,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     # ------------------------------------------------------------------ chat
     @app.get("/api/chat/{agent}", dependencies=[Depends(user)])
     def history(agent: str, before: int | None = None):
-        if agent not in ("coach", "themis", "athena", "calliope"):
+        if agent not in ("coach", "themis", "athena", "calliope", "joseph"):
             raise HTTPException(404)
         return {"messages": store.messages(agent, before=before)}
 
@@ -268,6 +270,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         app.include_router(gym_router(gym_service, user, stream_coach))
         app.include_router(nutrition_router(life, user, stream_coach))
         app.include_router(health_router(life, user, gym_service))
+        app.include_router(finance_router(money or FinanceService(life), user, stream_agent))
         app.include_router(watches_router(watch_service, user))
         app.include_router(agenda_router(agenda_service, user, stream_coach))
         app.include_router(briefing_router(briefing_service, user))

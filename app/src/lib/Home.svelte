@@ -19,6 +19,7 @@
   import sprites from './monde/sprites.json';
   import { spriteOf } from './monde/roster.js';
   import AgendaModule from './agenda/AgendaModule.svelte';
+  import FinanceModule from './finance/FinanceModule.svelte';
   import BriefingSheet from './briefing/BriefingSheet.svelte';
   import Gauge from './system/Gauge.svelte';
   import { pct, euro, ago as agoTs } from './system/format.js';
@@ -37,6 +38,7 @@
   let brief = $state(null);
   let briefOpen = $state(false);
   let sleepData = $state(null);
+  let money = $state(null);
   const loadSleep = () => api.health.page().then((d) => (sleepData = d.sleep)).catch(() => {});
   onMount(() => { window.addEventListener('eterland:sleep', loadSleep); return () => window.removeEventListener('eterland:sleep', loadSleep); });
   const hm = (m) => (m == null ? '—' : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`);
@@ -55,6 +57,8 @@
     { id: 'bilan', label: 'Bilan du soir', w: 1 },
     { id: 'sommeil', label: 'Sommeil', w: 1 },
     { id: 'avenir', label: 'À venir', w: 1 },
+    { id: 'finance-mois', label: 'Finance', w: 1 },
+    { id: 'finance-avenir', label: 'Prélèvements', w: 1 },
     { id: 'activite', label: 'Activité récente', w: 2 },
     { id: 'mondes', label: 'Mondes', w: 2 },
     { id: 'systeme', label: 'Système', w: 1 },
@@ -78,7 +82,7 @@
 
   const poles = [
     { name: 'Life', live: true }, { name: 'Salle', live: true }, { name: 'Nutrition', live: true }, { name: 'Calendrier', live: true },
-    { name: 'Notes' }, { name: 'Finance' }, { name: 'Monde', live: true },
+    { name: 'Notes' }, { name: 'Finance', live: true }, { name: 'Monde', live: true },
   ];
 
   function ago(iso) {
@@ -107,6 +111,7 @@
     loadAgenda();
     loadBrief();
     loadSleep();
+    api.finance.summary().then((d) => (money = d)).catch(() => {});
     api.system.overview().then((d) => (sys = d)).catch(() => {});
     loaded = true;
   });
@@ -126,7 +131,7 @@
     { name: 'Argos', letter: 'A', color: '#38a8d6', status: 'soon' },
     { name: 'Mnémosyne', letter: 'M', color: '#3fb58a', status: 'soon' },
     { name: 'Iris', letter: 'I', color: '#e06a92', status: 'soon' },
-    { name: 'Joseph', letter: 'J', color: '#9a7af0', status: 'soon' },
+    { id: 'finance', name: 'Joseph', letter: 'J', color: '#9a7af0', status: 'on' },
     { name: 'Heimdall', letter: 'H', color: '#7f8a9c', status: 'soon' },
   ]);
   const SYS = { ok: 'Tout va bien', warn: 'À surveiller', crit: 'Problème' };
@@ -295,6 +300,8 @@
               {#if spend?.available}<p class="sub">Hermes ce mois, plafond {euro(spend.budget_eur, 0)}</p>{/if}
             {/if}
           </Module>
+        {:else if id.startsWith('finance-')}
+          {#if money}<FinanceModule kind={id.slice(8)} data={money} {go} />{/if}
         {:else if id.startsWith('agenda-')}
           {#if agendaData}<AgendaModule kind={id.slice(7)} data={agendaData} onchanged={loadAgenda} />{/if}
         {:else if id === 'sommeil'}

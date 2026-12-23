@@ -1,0 +1,45 @@
+/* Finance: the pieces its tabs share (cards, buttons, form fields). The rest is in each component. */
+.fcard { background: var(--surface-strong); border: 1px solid var(--line); border-radius: 22px; padding: 1.05rem 1.15rem; min-width: 0;
+  animation: enter 0.7s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 55ms); }
+.fcard > h2, .fhead h2 { margin: 0; font: 500 1rem/1.25 var(--font-ui); letter-spacing: -0.005em; }
+.fcard > h2 { display: flex; align-items: center; min-height: 1.9rem; }
+.fhead { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 1.9rem; }
+.fhead p { margin: 0.1rem 0 0; font-size: 0.8rem; color: var(--muted); }
+.fnum { font: 400 1.9rem/1.05 var(--font-display); letter-spacing: -0.02em; }
+.fnote { margin: 0; font-size: 0.8rem; line-height: 1.45; color: var(--muted); }
+
+.fbtn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 2.4rem; padding: 0.45rem 1rem; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface-strong); color: var(--text); font-size: 0.86rem; font-weight: 500; text-decoration: none;
+  white-space: nowrap; transition: transform 0.25s var(--spring), background 0.2s, border-color 0.2s; }
+.fbtn:hover { background: var(--hover); }
+.fbtn:active { transform: scale(0.97); }
+.fbtn.main { background: var(--fin); color: var(--fin-ink); border-color: transparent; }
+.fbtn.main:hover { background: color-mix(in srgb, var(--fin) 88%, #000); }
+.fbtn.small { min-height: 2rem; padding: 0.25rem 0.8rem; font-size: 0.8rem; }
+.fbtn.danger { color: var(--bad); }
+.fbtn:focus-visible, .fform :is(input, select, textarea):focus-visible { outline: 2px solid var(--fin); outline-offset: 2px; }
+
+.fform { display: flex; flex-direction: column; gap: 0.95rem; }
+.fform label, .fform .field { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; font-size: 0.8rem; color: var(--muted); }
+.fform .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; align-items: end; }
+.fform :is(input:not([type='checkbox']), select, textarea) { width: 100%; min-height: 2.75rem; padding: 0.55rem 0.8rem; border: 1px solid var(--line); border-radius: 13px;
+  background-color: var(--surface); color: var(--text); font: 400 1rem var(--font-ui); }
+.fform select { appearance: none; padding-right: 2rem; background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 0.8rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a867e' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); }
+.fform textarea { min-height: 4.5rem; resize: vertical; }
+.fform .tick { flex-direction: row; align-items: center; gap: 0.6rem; font-size: 0.88rem; color: var(--text); cursor: pointer; }
+.fform .tick input { width: 1.2rem; height: 1.2rem; accent-color: var(--fin); }
+.fform .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
+.fform .actions .left { margin-right: auto; }
+.fform .bad { margin: 0; color: var(--bad); font-size: 0.85rem; }
+.ftitle { margin: 0; font: 400 1.6rem/1.1 var(--font-display); letter-spacing: -0.02em; }
+
+.fseg { display: flex; gap: 0.2rem; padding: 0.2rem; border-radius: 14px; background: var(--surface); overflow-x: auto; scrollbar-width: none; }
+.fseg button { flex: 1; min-height: 2.2rem; padding: 0.3rem 0.8rem; border: none; border-radius: 11px; background: none; color: var(--muted); font-size: 0.84rem;
+  white-space: nowrap; transition: background 0.2s, color 0.2s; }
+.fseg button:hover { color: var(--text); }
+.fseg button.on { background: var(--surface-strong); color: var(--text); font-weight: 500; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.09); }
+[data-mode='dark'] .fbtn:not(.main) { background: #35322d; }
+[data-mode='dark'] .fbtn:not(.main):hover { background: #403c36; }
+[data-mode='dark'] .fseg button.on { background: #35322d; }
+@media (prefers-reduced-motion: reduce) { .fcard { animation: none; } }

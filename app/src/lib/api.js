@@ -138,6 +138,23 @@ export const api = {
     addCapture: (file) => raw('/api/atelier/stats', file),
     addSong: (file, title, note) => raw(`/api/atelier/music?${new URLSearchParams({ name: file.name, title, note })}`, file),
   },
+  // Finance: every change answers with the whole page.
+  finance: {
+    page: () => request('GET', '/api/finance'),
+    summary: () => request('GET', '/api/finance/summary'),
+    refresh: () => request('POST', '/api/finance/refresh'),
+    // kind: subs | cards | projects | moves | assets
+    add: (kind, body) => request('POST', `/api/finance/${kind}`, body),
+    edit: (kind, id, body) => request('PUT', `/api/finance/${kind}/${id}`, body),
+    remove: (kind, id) => request('DELETE', `/api/finance/${kind}/${id}`),
+    end: (id, endOn, confirmed) => request('POST', `/api/finance/subs/${id}/end`, { end_on: endOn, confirmed }),
+    // name: confirm | keep | charged
+    act: (id, name) => request('POST', `/api/finance/subs/${id}/${name}`),
+    search: (q) => request('GET', `/api/finance/search?${new URLSearchParams({ q })}`),
+    price: (id, price) => request('PUT', `/api/finance/assets/${id}/price`, { price }),
+    trade: (id, body) => request('POST', `/api/finance/assets/${id}/trades`, body),
+    removeTrade: (id) => request('DELETE', `/api/finance/trades/${id}`),
+  },
   pauses: {
     all: () => request('GET', '/api/pauses'),
     pause: (scope, target, hours, reason = '') => request('POST', '/api/pauses', { scope, target, hours, reason }),
@@ -247,6 +264,11 @@ export function sendChat(agent, text, onEvent) {
 // A message to Calliope, with the names of the captures already sent (api.studio.addCapture).
 export function sendCalliope(text, images, onEvent) {
   return streamPost('/api/chat/calliope', { text, images }, onEvent);
+}
+
+// A message to Joseph, with the state of the Finance page added by the server.
+export function sendJoseph(text, onEvent) {
+  return streamPost('/api/finance/joseph', { text }, onEvent);
 }
 
 // A meal from the Life page (text and/or photo as a data: URL): Coach answers like in the chat.

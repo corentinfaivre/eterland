@@ -29,7 +29,7 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Web Push: { title, body, url, tag } sent by server/push.py.
+// Web Push: { title, body, url, tag, urgent } sent by server/push.py.
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -44,6 +44,8 @@ self.addEventListener('push', (event) => {
         tag: data.tag || 'eterland',
         icon: '/icons/icon-192.png',
         data: { url: data.url || '/' },
+        // urgent: rings again even if it replaces an earlier one, and stays until touched (where supported)
+        ...(data.urgent ? { requireInteraction: true, renotify: true, vibrate: [200, 80, 200, 80, 400] } : {}),
       }),
       // An open app reloads its chat right away.
       self.clients.matchAll({ type: 'window' }).then((clients) => clients.forEach((c) => c.postMessage({ type: 'push' }))),

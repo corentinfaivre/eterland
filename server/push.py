@@ -79,15 +79,17 @@ class Push:
         return self.store.conn.execute("SELECT count(*) FROM push_subscriptions").fetchone()[0]
 
     # ------------------------------------------------------------------ send
-    def notify(self, title: str, body: str, url: str = "/", tag: str = "eterland") -> int:
-        """Sends to every subscribed device. Returns how many accepted it. Never raises."""
+    def notify(self, title: str, body: str, url: str = "/", tag: str = "eterland", urgent: bool = False) -> int:
+        """Sends to every subscribed device. Returns how many accepted it. Never raises.
+        urgent: stays on the screen until it is touched, where the system allows it (computers, Android)."""
         if not self.subject:
             log.warning("WEB_PUBLIC_URL missing in .env: push skipped")
             return 0
         sender = self.sender
         if sender is None:
             from pywebpush import webpush as sender  # imported late: heavy (requests, aiohttp)
-        payload = json.dumps({"title": title, "body": body[:240], "url": url, "tag": tag}, ensure_ascii=False)
+        payload = json.dumps({"title": title, "body": body[:240], "url": url, "tag": tag,
+                              **({"urgent": True} if urgent else {})}, ensure_ascii=False)
         sent = 0
         rows = self.store.conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions").fetchall()
         for row in rows:

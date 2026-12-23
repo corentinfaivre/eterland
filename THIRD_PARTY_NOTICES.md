@@ -58,3 +58,10 @@ Santé page.
 
 The Garmin connection (Réglages > Montres) uses [python-garminconnect](https://github.com/cyberjunky/python-garminconnect)
 by Ron Klinkien and contributors. It is not affiliated with Garmin; it signs in like the Garmin Connect app.
+
+## Finance: logos and prices
+- Service logos in `app/src/lib/finance/services.js` and `networks.js`: Simple Icons (CC0 1.0), https://simpleicons.org.
+  The names and logos belong to their owners and are only used to identify a subscription.
+- Crypto prices: CoinGecko public API, credited on the page, https://www.coingecko.com
+- ETF and share prices: Yahoo Finance's chart feed, which is not an official API and may stop working.
+- Exchange rates: European Central Bank reference rates, through https://frankfurter.dev
