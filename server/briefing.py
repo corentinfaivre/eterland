@@ -76,8 +76,8 @@ class ArgosClient:
 
 
 class BriefingService:
-    def __init__(self, life: LifeService, argos: ArgosClient, push=None, journal=None, paused=None):
-        self.paused = paused or (lambda agent: False)
+    def __init__(self, life: LifeService, argos: ArgosClient, push=None, journal=None, refuse=None):
+        self.refuse = refuse or (lambda agent: None)        # why Argos must not run now: paused, or his daily limit
         self.life, self.argos, self.push, self.journal = life, argos, push, journal
         self.running = False
 
@@ -116,7 +116,7 @@ class BriefingService:
             today = briefing.get(self.db, day)
             tried = self.db.get_state(f"argos_tried:{day}")
         start = datetime.combine(day, WRITE_AT, tzinfo=now.tzinfo)
-        if today is None and start <= now <= start + LATE and tried is None and not self.paused("argos"):
+        if today is None and start <= now <= start + LATE and tried is None and self.refuse("argos") is None:
             with LOCK:
                 self.db.set_state(f"argos_tried:{day}", now.isoformat(timespec="minutes"))
             today = await self.run(day)
@@ -179,6 +179,9 @@ def router(service: BriefingService, user) -> APIRouter:
     async def run_now():
         if service.running:
             return {"started": False, "running": True}
+        refused = service.refuse("argos")
+        if refused:
+            raise HTTPException(423, refused)
         asyncio.get_running_loop().create_task(service.run(review.current_day(service.life.now())))
         return {"started": True}
 

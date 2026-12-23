@@ -67,7 +67,8 @@ def system_router(monitor: Monitor, user, registry=agents_mod.registry) -> APIRo
     def agents(now: int) -> list[dict]:
         month = monitor.month_start(now)
         stats = store.run_stats(month)
-        day = store.run_stats(now - 86400)
+        midnight = datetime.fromtimestamp(now, system.PARIS).replace(hour=0, minute=0, second=0, microsecond=0)
+        day = store.run_stats(int(midnight.timestamp()))       # same count as the daily limit (max_par_jour)
         out = []
         for a in registry():
             st, d = stats.get(a.id, {}), day.get(a.id, {})

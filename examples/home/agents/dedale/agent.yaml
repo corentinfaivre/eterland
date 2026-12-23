@@ -9,3 +9,5 @@ modele: "réglé dans atelier-settings.yaml"
 page: studio
 actif: true
 max_par_jour: 16
+planning:
+  - {quoi: "Rend la vidéo de la nuit", heure: "00:30"}

@@ -9,3 +9,4 @@ modele: haiku
 chat: athena
 page: home
 actif: true
+max_par_jour: 60

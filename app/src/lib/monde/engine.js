@@ -53,9 +53,16 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
 
   // ======================= Le monde =======================
   // Une île : image posée en (ox, oy) ; un point p de l'image d'origine (512 × 608) est en ox + p·s dans le monde.
-  const islands = ISLANDS.map((d) => {
+  // `up` : lignes ajoutées en haut de l'image (pixels de l'image d'origine), sans déplacer l'île ni ses coordonnées.
+  const raise = (d) => {
+    if (!d.up) return d;
+    const p = ([x, y, ...rest]) => [x, y + d.up, ...rest];
+    return { ...d, plateau: d.plateau.map(p), foot: d.foot.map(p), work: d.work.map(p), lights: d.lights.map(p),
+      occ: d.occ.map(([poly, base, solid]) => [poly.map(p), base + d.up, solid]) };
+  };
+  const islands = ISLANDS.map(raise).map((d) => {
     const isl = { ...(poles.find((p) => p.id === d.id) || {}), ...d, x: d.at[0], y: d.at[1] };
-    isl.ox = Math.round(isl.x - CENTER[0] * isl.s); isl.oy = Math.round(isl.y - CENTER[1] * isl.s);
+    isl.ox = Math.round(isl.x - CENTER[0] * isl.s); isl.oy = Math.round(isl.y - CENTER[1] * isl.s) - Math.round((d.up || 0) * isl.s);
     isl.W = (p) => [isl.ox + p[0] * isl.s, isl.oy + p[1] * isl.s];
     isl.poly = d.plateau.map(isl.W);
     isl.cx = isl.poly.reduce((a, p) => a + p[0], 0) / isl.poly.length;
@@ -475,11 +482,12 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
     });
   }
   function setDir(o, dx, dy) { o.dir = dy >= 0 ? 'se' : 'ne'; if (Math.abs(dx) > 0.01) o.flip = dx < 0; }
+  const pace = (o) => SPEED * o.k * (o.errand ? 2.4 : 1); // en mission, on se dépêche
   function step(dt) {
     for (const o of actors) {
       const a = o.a, isl = byId[o.home];
       if (o.bridge) { // traversée d'un pont : on suit les planches (et leur creux)
-        const b = o.bridge; b.u += (dt * SPEED * o.k) / b.L; o.moving = true;
+        const b = o.bridge; b.u += (dt * pace(o)) / b.L; o.moving = true;
         const u = Math.min(1, b.u), dir = b.rev ? 1 - u : u;
         o.x = b.from[0] + (b.to[0] - b.from[0]) * u; o.y = b.from[1] + (b.to[1] - b.from[1]) * u + sagAt(b.br, dir);
         o.k = b.k0 + (b.k1 - b.k0) * u;
@@ -487,15 +495,22 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
         if (b.u >= 1) { o.bridge = null; o.home = b.dest; o.k = byId[b.dest].s; o.path = [b.after]; o.goal = 'stroll'; }
         continue;
       }
-      const working = a.st === 'travail' || a.st === 'attente';
+      const errand = o.errand;
+      if (errand && o.home === errand.dest && (!o.path || !o.path.length)) { // arrivé : il transmet, puis reprend sa vie
+        o.moving = false; errand.stay -= dt;
+        if (errand.stay > 0) continue;
+        o.errand = null; o.wait = 0.5;
+      }
+      const working = !o.errand && (a.st === 'travail' || a.st === 'attente');
       if (working && o.home === homeOf(a) && o.atDesk) { o.moving = false; continue; }
       if (!o.path || !o.path.length) {
-        if (o.wait > 0 && !working) { // pause : de temps en temps il se retourne
+        if (o.wait > 0 && !working && !o.errand) { // pause : de temps en temps il se retourne
           o.wait -= dt; o.moving = false; o.look -= dt;
           if (o.look <= 0) { o.look = 1.2 + Math.random() * 2.5; if (Math.random() < 0.5) o.flip = !o.flip; if (Math.random() < 0.3) o.dir = o.dir === 'se' ? 'ne' : 'se'; }
           continue;
         }
-        if (working) {
+        if (o.errand) { o.atDesk = false; planCrossing(o, o.errand.dest); }
+        else if (working) {
           if (o.home === homeOf(a)) { const p = route(isl, [o.x, o.y], nearestFree(isl, o.seat[0], o.seat[1])); o.path = p ? [...p, o.seat] : [o.seat]; o.goal = 'desk'; }
           else planCrossing(o, homeOf(a));
         } else if ((a.courier && Math.random() < 0.45) || Math.random() < (o.home === homeOf(a) ? 0.1 : 0.35)) planCrossing(o, o.home === homeOf(a) ? null : homeOf(a));
@@ -506,7 +521,7 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
         }
         if (!o.path || !o.path.length) { o.path = null; o.wait = 0.8 + Math.random(); continue; }
       }
-      const tg = o.path[0], dx = tg[0] - o.x, dy = tg[1] - o.y, d = Math.hypot(dx, dy), v = SPEED * o.k;
+      const tg = o.path[0], dx = tg[0] - o.x, dy = tg[1] - o.y, d = Math.hypot(dx, dy), v = pace(o);
       if (d < 0.8) {
         o.path.shift();
         if (!o.path.length) {
@@ -700,6 +715,8 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
     zoom(d) { const v = view(); tween = null; zoomAt(d > 0 ? 1.35 : 1 / 1.35, v.cx, v.cy); },
     setInsets(i) { Object.assign(INS, i); },
     highlight(id) { hoverId = id; },
+    // un agent va porter une demande sur l'île d'un pôle (Athéna qui confie une mission), puis revient
+    visit(id, dest) { const o = actors.find((x) => x.a.id === id); if (!o || !byId[dest] || o.home === dest) return; o.errand = { dest, stay: 3 }; if (!o.bridge) { o.path = null; o.wait = 0; } },
     debugCam(x, y, z) { tween = null; cam.x = x; cam.y = y; cam.z = z; },
     update(list) {
       for (const n of list) { const o = actors.find((x) => x.a.id === n.id); if (o) { const was = o.a.st; Object.assign(o.a, n); if (was !== n.st) { o.path = null; o.wait = 0; } } }

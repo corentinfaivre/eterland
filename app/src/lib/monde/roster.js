@@ -33,11 +33,17 @@ export function activity(a) {
   return 'Au calme';
 }
 
-export function roster(agents) {
+// alerts: open alerts of Système (Heimdall raises his hand); missions: those given to Athéna (an agent that asked
+// something waits for the person).
+export function roster(agents, { alerts = [], missions = [] } = {}) {
+  const alert = alerts.find((a) => a.resolved_at === null && !a.seen);
+  const asking = new Set(missions.filter((m) => m.state === 'question').flatMap((m) => m.steps.filter((s) => s.state === 'question').map((s) => s.agent)));
   return (agents ?? []).map((a) => {
     const sprite = SPRITE[a.id] ?? (CHARACTERS.includes(a.id) ? a.id : 'athena');
+    const live = a.state !== 'off' && a.state !== 'run';
+    const why = live && (asking.has(a.id) ? 'Te pose une question' : a.id === 'heimdall' && alert ? `Alerte : ${alert.title}` : '');
     return { id: a.id, sprite, nom: a.name, color: a.color || '#888', pole: ISLAND[(a.pole || '').toLowerCase()] ?? 'olympe',
-      st: ST[a.state] ?? 'repos', need: a.state === 'error', act: activity(a), off: a.state === 'off',
+      st: why ? 'attente' : ST[a.state] ?? 'repos', need: !!why || a.state === 'error', act: why || activity(a), off: a.state === 'off', chat: a.chat,
       // the messengers cross the bridges when they are free: Iris between the islands, Phémé with the videos
       courier: a.id === 'iris' || a.id === 'pheme' };
   });
