@@ -1,0 +1,12 @@
+nom: Mnémosyne
+pole: Archives
+role: "Notes : retrouver, relier, ranger"
+origine: Titanide de la mémoire, mère des Muses
+couleur: "#3fb58a"
+description: "Retrouve ce que tu as écrit, résume, relie tes notes entre elles et range celles que tu lui confies. Elle n'efface jamais rien."
+moteur: hermes
+modele: haiku
+chat: mnemosyne
+page: notes
+actif: true
+max_par_jour: 40

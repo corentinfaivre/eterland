@@ -14,7 +14,10 @@ Adding an agent = adding a folder; nothing in the app changes.
     chat: coach             # id of its conversation in the app, if it has one
     page: salle             # page that opens its chat
     actif: true             # false = planned, not running yet
-    max_par_jour: 40
+    max_par_jour: 40        # runs a day; past it the agent answers again tomorrow (the planned reviews always run)
+    planning:               # what it does by itself, for the QG calendar (the hours the code knows are added alone)
+      - {quoi: Relevé, heure: "09:00", jours: [lun, jeu]}
+      - {quoi: Récupère les vidéos, toutes_les: 20}
 """
 from __future__ import annotations
 
@@ -47,6 +50,7 @@ class Agent:
     actif: bool = True
     max_par_jour: int | None = None
     outils: tuple[str, ...] = field(default_factory=tuple)
+    planning: tuple[dict, ...] = field(default_factory=tuple)
 
     @property
     def engine_label(self) -> str:
@@ -71,7 +75,7 @@ def _load(folder: Path) -> Agent | None:
         return None
     if not isinstance(data, dict) or not data.get("nom"):
         return None
-    known = {f for f in Agent.__dataclass_fields__} - {"id", "outils"}
+    known = {f for f in Agent.__dataclass_fields__} - {"id", "outils", "planning"}
     values = {k: data[k] for k in known if k in data and data[k] is not None}
     values["actif"] = bool(values.get("actif", True))
     if "max_par_jour" in values:
@@ -83,7 +87,9 @@ def _load(folder: Path) -> Agent | None:
         if key in values:
             values[key] = str(values[key]).strip()
     tools = data.get("outils") or []
-    return Agent(id=folder.name, outils=tuple(str(t) for t in tools if t), **values)
+    planning = data.get("planning")
+    return Agent(id=folder.name, outils=tuple(str(t) for t in tools if t),
+                 planning=tuple(p for p in planning if isinstance(p, dict)) if isinstance(planning, list) else (), **values)
 
 
 def registry(root: Path | None = None) -> list[Agent]:

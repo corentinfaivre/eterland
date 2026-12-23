@@ -15,6 +15,7 @@ import Sante from './lib/health/Sante.svelte';
 import Studio from './lib/studio/Studio.svelte';
 import Sport from './lib/sport/Sport.svelte';
 import Finance from './lib/finance/Finance.svelte';
+import Notes from './lib/notes/Notes.svelte';
 
 export const tabs = [
   { id: 'home', label: 'Accueil', icon: 'home', group: 'main', component: Home, props: {} },
@@ -27,6 +28,7 @@ export const tabs = [
   { id: 'nutrition', label: 'Nutrition', icon: 'food', group: 'life', component: Nutrition, props: {} },
   { id: 'calendrier', label: 'Calendrier', icon: 'calendar', group: 'life', component: Agenda, props: {} },
   { id: 'sante', label: 'Santé', icon: 'heart', group: 'life', component: Sante, props: {} },
+  { id: 'notes', label: 'Notes', icon: 'note', group: 'life', component: Notes, props: {} },
   { id: 'coach', label: 'Milon', icon: 'chat', group: 'hidden', component: Chat, props: { agent: 'coach', title: 'Milon',
     placeholder: 'Repas, poids, séance…', empty: 'Écris à Milon : un repas, ton poids, une séance, une question.' } },
   { id: 'reglages', label: 'Réglages', icon: 'sliders', group: 'system', component: Reglages, props: {} },
@@ -37,13 +39,14 @@ export const aliases = { rappels: 'calendrier', todo: 'calendrier', journal: 'ca
   qg: 'monde', health: 'sante', sommeil: 'sante', settings: 'reglages', system: 'systeme', monitoring: 'systeme',
   business: 'studio', atelier: 'studio',
   activite: 'sport', course: 'sport',
-  abonnements: 'finance', joseph: 'finance' };
+  abonnements: 'finance', joseph: 'finance',
+  mnemosyne: 'notes', archives: 'notes' };
 
-// Pages of the plan not built yet, greyed in the menu so the map of the app is visible (plan v2: Notes under
-// Life; Business starts with its first page, Studio). Research, Learn, the agent workshop and
+// Pages of the plan not built yet, greyed in the menu so the map of the app is visible (plan v2: Business
+// starts with its first page, Studio). Research, Learn, the agent workshop and
 // Dev are agents or other apps, not pages.
 export const upcoming = {
   main: [],
-  life: [{ label: 'Notes', icon: 'note' }],
+  life: [],
   system: [],
 };

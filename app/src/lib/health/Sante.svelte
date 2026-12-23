@@ -40,7 +40,12 @@
     load();
     const again = () => load();
     window.addEventListener('eterland:sleep', again);
-    return () => window.removeEventListener('eterland:sleep', again);
+    // a notification touched while the page is open (#sante?t=meditation)
+    const follow = () => {
+      if (location.hash.startsWith('#sante')) tab = new URLSearchParams(location.hash.split('?')[1] ?? '').get('t') ?? 'apercu';
+    };
+    window.addEventListener('hashchange', follow);
+    return () => { window.removeEventListener('eterland:sleep', again); window.removeEventListener('hashchange', follow); };
   });
 
   const sleep = $derived(page?.sleep);

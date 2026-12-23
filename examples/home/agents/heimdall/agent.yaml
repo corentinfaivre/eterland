@@ -1,0 +1,11 @@
+nom: Heimdall
+pole: Forge
+role: Surveille serveur, sauvegardes et agents
+origine: Le gardien du pont Bifröst, qui voit et entend tout
+description: Quand Système lève une alerte, il t'explique en une phrase ce qui se passe et quoi faire. Sans alerte, il ne consomme rien.
+couleur: "#7f8a9c"
+moteur: hermes
+modele: haiku
+page: systeme
+actif: true
+max_par_jour: 10

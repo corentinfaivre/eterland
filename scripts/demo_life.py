@@ -474,6 +474,23 @@ def fake_milon():
             await asyncio.sleep(5)
             answer = "```json\n" + json.dumps(estimate, ensure_ascii=False) + "\n```"
             tool = 'event: hermes.tool.progress\ndata: {"tool": "search_foods"}\n\n'
+        elif "[Mission — consigne" in text:
+            await asyncio.sleep(3)
+            task = text.rsplit("[Fin de la consigne]", 1)[-1].strip()
+            steps = [{"agent": "joseph", "tache": "Fais le point sur mes abonnements et dis-moi quoi arrêter"}]
+            if "séance" in task or "salle" in task:
+                steps = [{"agent": "coach", "tache": "Quelle séance ce soir, et quoi manger avant ?"}]
+            answer = "Je confie ça.\n```confier\n" + json.dumps(steps, ensure_ascii=False) + "\n```"
+            tool = 'event: hermes.tool.progress\ndata: {"tool": "get_today"}\n\n'
+        elif text.startswith("[Mission confiée"):
+            await asyncio.sleep(5)
+            answer, tool = "Ce soir **Upper B** à 18 h. Avant, vers 16 h 30 : une banane et un bol de flocons d'avoine.", ""
+        elif text.startswith("[Mnémosyne"):
+            await asyncio.sleep(1.2)
+            answer = ("Tu en parles dans trois notes :\n\n- [[Le sommeil en trois idées]] : la régularité compte plus que la durée.\n"
+                      "- [[Pourquoi nous dormons]] : la caféine reste active 5 à 6 heures.\n- [[Routine du soir]] : écran coupé à 22:30.\n\n"
+                      "**En bref** : même heure de lever chaque jour, pas de café après 14:00.").replace("[[", "**").replace("]]", "**")
+            tool = 'event: hermes.tool.progress\ndata: {"tool": "notes_search"}\n\n'
         elif text.startswith("[Athéna"):
             answer = ("C'est noté : to-do **Appeler la banque** demain, priorité normale, avec une notif. "
                       "Pour ta séance de ce soir, c'est Milon qui s'en occupe (page Salle).")
@@ -585,6 +602,36 @@ def seed_system(folder: Path, now: datetime):
     ]
     from core import agents as agents_mod
     return Monitor(store, config, sampler=DemoSampler(), agents=agents_mod.registry)
+
+
+def seed_qg(folder: Path, now: datetime):
+    """The QG: two missions, a few memories, and an alert explained by Heimdall."""
+    from core.qg import Memory, QGStore
+    from core.system import SystemStore
+    store = QGStore(folder / "demo.db")
+    ago = lambda **k: now - timedelta(**k)  # noqa: E731
+    m = store.add_mission("Passe mon objectif d'eau à 10 verres par jour", ago(minutes=25))
+    store.set_mission(m["id"], "cours", ago(minutes=25), "Je confie ça à Thémis, elle tient les réglages.")
+    store.add_step(m["id"], "reglages", "Passe l'objectif d'eau à 10 verres par jour", ago(minutes=24), "question",
+                   "Ton objectif passerait de **8** à **10 verres** par jour, dès demain. Tu confirmes ?")
+    store.settle(m["id"], ago(minutes=24))
+    m = store.add_mission("Ajoute « rendre le projet réseaux » vendredi, en priorité haute", ago(hours=3))
+    store.add_step(m["id"], "athena", m["text"], ago(hours=3), "livre", "C'est noté : **Rendre le projet réseaux**, vendredi, priorité haute.")
+    store.settle(m["id"], ago(hours=3))
+    for text, kind, scope in (("Cours du lundi au vendredi, libre après 17 h 30 la plupart du temps", "fait", ""),
+                              ("Allergique aux noix de cajou", "fait", ""), ("Réponds-moi en trois phrases au plus", "preference", ""),
+                              ("Tutoiement, sans emoji", "preference", ""), ("Ne déplace jamais un cours sans me demander", "regle", ""),
+                              ("Le vendredi soir reste libre", "regle", ""), ("Un plan trop chargé, je ne le tiens pas", "lecon", ""),
+                              ("Genou droit fragile : pas de squat bulgare", "fait", "coach"), ("Séances de moins de 75 minutes", "preference", "coach"),
+                              ("Budget abonnements : 40 € par mois au plus", "regle", "joseph")):
+        store.remember(text, ago(days=2), kind, scope)
+    store.remember("Il dort mieux quand il lit avant de se coucher", ago(hours=9), "lecon", source="coach")
+    alerts = SystemStore(folder / "demo.db")
+    ts = int(ago(minutes=12).timestamp())
+    alerts.raise_alert("disk", "warn", "Disque presque plein", "87 % du disque utilisé (seuil 85 %).", ts)
+    alerts.explain_alert(alerts.open_alert("disk")["id"], "Le disque est plein à 87 %, surtout à cause des vidéos déjà publiées.",
+                         "Ouvre le Studio et fais le ménage des vidéos publiées.")
+    return Memory(store)
 
 
 DEMO_BRIEFING = """# Briefing de démonstration
@@ -754,11 +801,107 @@ class DemoJoseph:
         import asyncio
         t = brief["totaux"]
         fr = lambda v: f"{v:.2f} €".replace(".", ",")  # noqa: E731
-        await asyncio.sleep(0.8)
+        await asyncio.sleep(7 if "[Mission" in text else 0.8)
         yield {"type": "delta", "text": (
             f"Ce mois te coûte **{fr(t['month'])}**, dont {fr(t['paid'])} déjà prélevés.\n\n"
             "Deux choses à regarder :\n\n- **Canva** : tu m'as dit t'en servir rarement.\n"
             "- **YouTube Premium** devient payant dans 10 jours.")}
+
+
+DEMO_NOTES = [  # folder, sub-folder, title, tags, fields, days ago, pinned, text
+    ("Culture", None, "Le sommeil en trois idées", ["sommeil", "santé"], {}, 1, True, """Résumé de mes lectures, à garder sous la main.
+
+## Ce qui compte
+
+1. **La régularité** passe avant la durée : même heure de lever, week-end compris.
+2. La lumière du matin règle l'horloge, 10 minutes dehors suffisent.
+3. La caféine reste active 5 à 6 heures.
+
+> [!tip] À tester cette semaine
+> Pas de café après 14:00, et le téléphone hors de la chambre.
+
+## Ma liste
+
+- [x] Acheter un vrai réveil
+- [x] Sortir le chargeur de la chambre
+- [ ] Une semaine de lever à 6:40, sans exception
+
+Voir aussi [[Pourquoi nous dormons]] et ma [[Routine du soir]]."""),
+    ("Idées", None, "Routine du soir", ["sommeil", "habitudes"], {}, 3, False, """- [x] Écran coupé à 22:30
+- [x] Sac prêt pour demain
+- [ ] Dix pages de lecture
+
+Liée à [[Le sommeil en trois idées]]."""),
+    ("Livres", None, "Pourquoi nous dormons", ["sommeil"], {"auteur": "Matthew Walker", "statut": "Lu", "note": 4, "genre": "Sciences"}, 12, False,
+     "Le livre qui m'a fait changer d'heure de coucher. Certains chiffres sont discutés : à croiser avec d'autres sources.\n\n> Le sommeil est la chose la plus efficace que nous puissions faire chaque jour.\n\nRepris dans [[Le sommeil en trois idées]]."),
+    ("Livres", None, "Pensées pour moi-même", ["stoïcisme"], {"auteur": "Marc Aurèle", "statut": "En cours", "note": 5, "genre": "Philosophie"}, 5, False,
+     "Un carnet privé, jamais écrit pour être lu.\n\n> Ce qui fait obstacle à l'action fait avancer l'action.\n\nÀ relier à [[Le stoïcisme]]."),
+    ("Livres", None, "L'Étranger", [], {"auteur": "Albert Camus", "statut": "Lu", "note": 4, "genre": "Roman"}, 40, False, "Lu d'une traite."),
+    ("Livres", None, "Sapiens", [], {"auteur": "Yuval Noah Harari", "statut": "À lire", "genre": "Histoire"}, 60, False, "Conseillé deux fois ce mois-ci."),
+    ("Livres", None, "Deep Work", ["travail"], {"auteur": "Cal Newport", "statut": "À lire", "genre": "Méthode"}, 33, False, ""),
+    ("À voir", None, "Le Tombeau des lucioles", [], {"type": "Film", "statut": "À voir"}, 9, False, ""),
+    ("À voir", None, "Le Voyage de Chihiro", [], {"type": "Film", "statut": "Vu", "note": 5}, 21, False, "À revoir en version originale."),
+    ("À voir", None, "Cosmos", ["sciences"], {"type": "Série", "statut": "En cours"}, 15, False, ""),
+    ("Culture", None, "Le stoïcisme", ["stoïcisme", "philosophie"], {}, 8, False, """Une école née à Athènes, vers 300 avant notre ère.
+
+## L'idée centrale
+
+Séparer ce qui dépend de nous de ce qui n'en dépend pas.
+
+| Dépend de moi | Ne dépend pas de moi |
+| --- | --- |
+| Mes jugements | L'avis des autres |
+| Mes actions | Le résultat |
+| Mon attention | Le passé |
+
+## Les auteurs
+
+- Épictète, ancien esclave
+- Sénèque, conseiller de Néron
+- Marc Aurèle, empereur : [[Pensées pour moi-même]]"""),
+    ("Culture", None, "Pourquoi le ciel est bleu", ["sciences"], {}, 25, False, """La lumière bleue est bien plus déviée par l'air que la rouge.
+
+L'intensité diffusée varie comme $\\lambda^{-4}$ :
+
+$$
+I \\propto \\frac{1}{\\lambda^4}
+$$
+
+Le soir, la lumière traverse plus d'air : le bleu est parti, il reste le rouge."""),
+    ("Cours", "Bases de données", "Les jointures SQL", ["sql"], {}, 2, True, """Relier deux tables par une colonne commune.
+
+## INNER JOIN
+
+```sql
+SELECT c.nom, f.total
+FROM clients c
+JOIN factures f ON f.client_id = c.id;
+```
+
+Seules les lignes présentes **des deux côtés** restent.
+
+## LEFT JOIN
+
+> [!warning] Le piège
+> Un filtre dans le `WHERE` sur la table de droite retire les lignes sans correspondance.
+
+Suite : [[Formes normales]]."""),
+    ("Cours", "Bases de données", "Formes normales", ["sql"], {}, 4, False, "1FN, 2FN, 3FN : une donnée ne s'écrit qu'à un seul endroit.\n\nVoir [[Les jointures SQL]]."),
+    ("Cours", "Maths", "Arithmétique modulaire", ["maths"], {}, 6, False, "Deux nombres sont congrus modulo $n$ si leur différence est un multiple de $n$."),
+    ("Cours", "Réseaux", "Le modèle TCP/IP", ["réseau"], {}, 11, False, "Quatre couches : accès réseau, internet, transport, application."),
+    ("Idées", None, "Un marque-page qui relit avec moi", ["projet"], {}, 0, False, "Une note ancienne revient chaque matin. Si elle sert encore, elle remonte ; sinon elle dort plus longtemps."),
+    ("Idées", None, "Recette : riz sauté du dimanche", ["cuisine"], {}, 18, False, "Riz de la veille, œufs, petits pois, sauce soja. Feu très fort, dix minutes.")]
+
+
+def seed_notes(db: Database, now: datetime) -> None:
+    from core import notes
+    notes.ensure(db)
+    for folder, sub, title, tags, props, ago, pinned, body in DEMO_NOTES:
+        home = notes.folder_named(db, folder)
+        if sub:
+            home = notes.folder_named(db, sub, parent=home, view="list", color="ciel")
+        day = (now - timedelta(days=ago, minutes=37 * ago)).replace(tzinfo=None).isoformat(timespec="seconds")
+        notes.add(db, {"title": title, "body": body, "folder": home, "tags": tags, "props": props, "pinned": pinned}, now, created=day)
 
 
 class DemoMailbox:
@@ -944,7 +1087,9 @@ def main() -> None:
     passwords = PasswordFile(folder / "web_auth.json")
     passwords.set("demo")
     monitor = seed_system(folder, now)
+    memory = seed_qg(folder, now)
     service = LifeService(db, EXAMPLE_HOME / "config", clock=clock)
+    seed_notes(db, now)
     if not args.empty_finance:
         seed_finance(db, now.date(), now)
     from server.finance import FinanceService
@@ -952,8 +1097,8 @@ def main() -> None:
     mails = seed_mail(db, service, folder, now)
     app = create_app(WebStore(folder / "demo.db"), passwords,
                      CoachClient(base_url="http://milon.demo", key="demo", transport=fake_milon()), life=service,
-                     monitor=monitor, studio=seed_studio(folder, now), money=money, mail=mails)
-    print(f"Démo : http://127.0.0.1:{args.port}/#life, /#salle, /#finance  (mot de passe : demo)")
+                     monitor=monitor, studio=seed_studio(folder, now), money=money, mail=mails, memory=memory)
+    print(f"Démo : http://127.0.0.1:{args.port}/#life, /#salle, /#finance, /#notes  (mot de passe : demo)")
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 

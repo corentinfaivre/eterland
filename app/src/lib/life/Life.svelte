@@ -21,6 +21,7 @@
   import Icon from '../look/Icon.svelte';
   import AgendaModule from '../agenda/AgendaModule.svelte';
   import SportModule from '../sport/SportModule.svelte';
+  import NotesModule from '../notes/NotesModule.svelte';
 
   let { onunauthorized, go } = $props();
   let coach = $state(false);
@@ -47,6 +48,8 @@
     { id: 'rappels', label: 'Rappels', w: 1 },
     { id: 'habitudes', label: 'Habitudes', w: 1 },
     { id: 'note', label: 'Note du jour', w: 1 },
+    { id: 'notes', label: 'Notes', w: 1 },
+    { id: 'notes-relire', label: 'À relire', w: 1, hidden: true },
     { id: 'agenda-journal', label: 'Journal', w: 1 },
     { id: 'agenda-jour', label: "Agenda du jour", w: 2, hidden: true },
     { id: 'agenda-semaine', label: 'Charge de la semaine', w: 2, hidden: true },
@@ -176,6 +179,7 @@
       <div class="titles">
         <p class="eyebrow">Life · {data.day_is}</p>
         <h1>{title}</h1>
+        {#if data.starts_on}<p class="muted">Le suivi commence {data.starts_on}. Rien n'est demandé ni compté d'ici là.</p>{/if}
         {#if data.warnings.length}<p class="warn">{data.warnings.join(' · ')}</p>{/if}
       </div>
       <div class="weeknav">
@@ -312,6 +316,8 @@
           </Module>
         {:else if id.startsWith('sport-')}
           <SportModule kind={id.slice(6)} {go} />
+        {:else if id === 'notes' || id === 'notes-relire'}
+          <NotesModule kind={id === 'notes' ? 'notes' : 'relire'} {go} />
         {:else if id.startsWith('agenda-')}
           {#if agendaData}<AgendaModule kind={id.slice(7)} data={agendaData} onchanged={loadAgenda} />{/if}
         {:else if id === 'note'}

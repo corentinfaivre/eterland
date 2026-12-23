@@ -21,6 +21,7 @@
   import AgendaModule from './agenda/AgendaModule.svelte';
   import SportModule from './sport/SportModule.svelte';
   import FinanceModule from './finance/FinanceModule.svelte';
+  import NotesModule from './notes/NotesModule.svelte';
   import BriefingSheet from './briefing/BriefingSheet.svelte';
   import MailModule from './mail/MailModule.svelte';
   import MailSheet from './mail/MailSheet.svelte';
@@ -76,6 +77,8 @@
     { id: 'avenir', label: 'À venir', w: 1 },
     { id: 'finance-mois', label: 'Finance', w: 1 },
     { id: 'finance-avenir', label: 'Prélèvements', w: 1 },
+    { id: 'notes', label: 'Notes', w: 1 },
+    { id: 'notes-relire', label: 'À relire', w: 1 },
     { id: 'activite', label: 'Activité récente', w: 2 },
     { id: 'mondes', label: 'Mondes', w: 2 },
     { id: 'systeme', label: 'Système', w: 1 },
@@ -99,7 +102,7 @@
 
   const poles = [
     { name: 'Life', live: true }, { name: 'Salle', live: true }, { name: 'Sport', live: true }, { name: 'Nutrition', live: true }, { name: 'Calendrier', live: true },
-    { name: 'Notes' }, { name: 'Finance', live: true }, { name: 'Monde', live: true },
+    { name: 'Notes', live: true }, { name: 'Finance', live: true }, { name: 'Monde', live: true },
   ];
 
   function ago(iso) {
@@ -147,7 +150,7 @@
     { id: 'reglages', name: 'Thémis', letter: 'T', color: '#e8a33a', status: 'on' },
     { name: 'Athéna', letter: 'A', color: '#d9773b', status: 'soon' },
     { name: 'Argos', letter: 'A', color: '#38a8d6', status: 'soon' },
-    { name: 'Mnémosyne', letter: 'M', color: '#3fb58a', status: 'soon' },
+    { id: 'notes', name: 'Mnémosyne', letter: 'M', color: '#3fb58a', status: 'on' },
     { name: 'Iris', letter: 'I', color: '#e06a92', status: 'soon' },
     { id: 'finance', name: 'Joseph', letter: 'J', color: '#9a7af0', status: 'on' },
     { name: 'Heimdall', letter: 'H', color: '#7f8a9c', status: 'soon' },
@@ -160,7 +163,7 @@
   const share = $derived(day ? day.progress.done / Math.max(day.progress.total, 1) : 0);
   const kcal = $derived(day ? Math.round((day.nutrition.kcal[0] + day.nutrition.kcal[1]) / 2) : 0);
   const nextLine = $derived(day ? day.schedule.find((e) => e.time > day.now && e.kind !== 'class') : null);
-  const summary = $derived(
+  const summary = $derived(day?.starts_on ? `Le suivi commence ${day.starts_on}.` :
     (day ? `${day.progress.done} sur ${day.progress.total} de ta journée faits. ` : '') +
     `Bilan ${reviewToday ? 'ce soir à 21:30' : 'demain à 21:30'}.`);
   const nf = (n) => Math.round(n).toLocaleString('fr-FR');
@@ -250,7 +253,7 @@
         {:else if id === 'bilan'}
           <Module title="Bilan du soir" icon="moon" tone="ink">
             <p class="big">21:30</p>
-            <p class="sub">{reviewToday ? "aujourd'hui" : 'demain'} avec Milon. Revue de la semaine le dimanche : tes jours de salle s'y décident.</p>
+            <p class="sub">{day?.starts_on ? `Le premier : ${day.starts_on},` : reviewToday ? "aujourd'hui" : 'demain'} avec Milon. Revue de la semaine le dimanche : tes jours de salle s'y décident.</p>
           </Module>
         {:else if id === 'avenir'}
           <Module title="À venir" icon="calendar" to="calendrier" {go} linkLabel="ouvrir le calendrier">
@@ -325,6 +328,8 @@
           {#if money}<FinanceModule kind={id.slice(8)} data={money} {go} />{/if}
         {:else if id.startsWith('sport-')}
           <SportModule kind={id.slice(6)} {go} />
+        {:else if id === 'notes' || id === 'notes-relire'}
+          <NotesModule kind={id === 'notes' ? 'notes' : 'relire'} {go} />
         {:else if id.startsWith('agenda-')}
           {#if agendaData}<AgendaModule kind={id.slice(7)} data={agendaData} onchanged={loadAgenda} />{/if}
         {:else if id === 'sommeil'}

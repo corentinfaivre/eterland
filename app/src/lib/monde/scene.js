@@ -7,6 +7,7 @@
 //   occ     : structures [polygone, ligne du pied, plein] ; un agent dont les pieds sont au-dessus de la ligne
 //             du pied (plus loin) passe derrière ; plein = bâtiment, on ne marche pas dedans ;
 //   foot    : emprises au sol [cx, cy, rx, ry] où l'on ne marche pas (troncs, socles, gradins) ;
+//   up      : pixels ajoutés en haut de l'image (les coordonnées restent celles de l'image d'origine) ;
 //   work    : bureaux (là où l'agent se tient quand il travaille) ; lights : lumières la nuit [x, y, rayon].
 // Images : /qg/v5/iles (Olympe en taille réelle, les autres réduites : Olympe est la plus grande).
 
@@ -54,10 +55,10 @@ export const ISLANDS = [
     ],
     foot: [[180, 290, 42, 16], [216, 294, 24, 10], [212, 350, 8, 4], [259, 380, 8, 4], [178, 344, 8, 4], [320, 330, 10, 5]],
     work: [[300, 300]], lights: [[220, 118, 22], [216, 290, 16], [320, 300, 18]] },
-  { id: 'archives', at: [630, 290], s: 0.76, anim: 'eau',
+  { id: 'archives', at: [630, 290], s: 0.76, anim: 'eau', up: 68, // l'arbre a une couronne plus haute que l'image d'origine
     plateau: [[30, 270], [110, 248], [180, 255], [250, 300], [340, 292], [420, 262], [480, 272], [480, 300], [400, 350], [300, 380], [200, 385], [110, 360], [40, 320]],
     occ: [
-      [[[40, 40], [150, 0], [350, 0], [480, 30], [470, 80], [430, 140], [370, 175], [372, 232], [366, 318], [330, 345], [300, 348], [220, 350], [190, 320], [190, 260], [170, 200], [110, 150], [60, 120], [40, 80]], 346, true],
+      [[[40, 40], [70, -20], [130, -52], [220, -68], [300, -68], [390, -50], [450, -20], [484, 40], [470, 80], [430, 140], [370, 175], [372, 232], [366, 318], [330, 345], [300, 348], [220, 350], [190, 320], [190, 260], [170, 200], [110, 150], [60, 120], [40, 80]], 346, true],
       [[[108, 150], [180, 152], [186, 250], [160, 262], [110, 250], [80, 262], [78, 212]], 262],
       [[[372, 170], [440, 195], [440, 272], [415, 275], [380, 250]], 274],
       [[[366, 268], [412, 268], [418, 320], [372, 318]], 318],

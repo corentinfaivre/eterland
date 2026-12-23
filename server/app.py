@@ -32,11 +32,16 @@ from .health import health_router
 from .sport import apple_router, sport_router
 from .watches import WatchService, watch_loop, watches_router
 from .life import LifeService, life_router
+from .notes import mnemosyne_prompt, notes_router
 from .nutrition import nutrition_router
 from .push import Push
 from .coach import CoachClient, CoachError, session_id
 from .store import SESSION_DAYS, WebStore
 from .system import RunJournal, system_router
+from .heimdall import Heimdall
+from .qg import QGService, athena_runner, qg_router
+from core.qg import Memory, QGStore
+from core.review import current_day
 from core.system import Monitor
 
 log = logging.getLogger("eterland.web")
@@ -81,7 +86,8 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
                push: Push | None = None, checkins: Checkins | None = None,
                life: LifeService | None = None, themis: ThemisClient | None = None,
                monitor: Monitor | None = None, studio: AtelierService | None = None,
-               money: FinanceService | None = None, mail: MailService | None = None) -> FastAPI:
+               money: FinanceService | None = None, mail: MailService | None = None,
+               memory: Memory | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         loops = [asyncio.create_task(checkins.loop())] if checkins else []
@@ -98,7 +104,9 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         if studio is not None and os.environ.get("ATELIER_LOOP", "on") != "off":
             loops += [asyncio.create_task(studio.loop()), asyncio.create_task(studio.outside())]
         if monitor is not None and os.environ.get("SYSTEM_LOOP", "on") != "off":
-            loops += [asyncio.create_task(monitor.loop()), asyncio.create_task(monitor.backup_loop())]
+            loops += [asyncio.create_task(monitor.loop()), asyncio.create_task(monitor.backup_loop()),
+                      asyncio.create_task(heimdall.loop())]
+            monitor.watchman = lambda: heimdall.on_duty
         yield
         for loop in loops:
             loop.cancel()
@@ -109,11 +117,16 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     throttle = Throttle()
     journal = RunJournal(monitor.store) if monitor is not None else None
     briefing_service = BriefingService(life, ArgosClient(coach=coach), push, journal,
-                                       paused=studio.paused if studio else None) if life is not None else None
+                                       refuse=studio.refuse if studio else None) if life is not None else None
+    refuse = studio.refuse if studio is not None else (lambda agent: None)
+    heimdall = Heimdall(monitor, coach, journal, refuse) if monitor is not None else None
+    if memory is None and life is not None:
+        memory = Memory(QGStore(store.path))
+    recall = memory.wrap if memory is not None else (lambda agent, text, sid: text)
     mail_service = None
     if life is not None:
         mail_service = mail or MailService(life)
-        mail_service.push, mail_service.journal = push, journal
+        mail_service.push, mail_service.journal, mail_service.recall = push, journal, recall
         if studio is not None:
             mail_service.refuse, mail_service.paused = studio.refuse, studio.paused
         briefing_service.mail_line = mail_service.line
@@ -170,7 +183,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     # ------------------------------------------------------------------ chat
     @app.get("/api/chat/{agent}", dependencies=[Depends(user)])
     def history(agent: str, before: int | None = None):
-        if agent not in ("coach", "themis", "athena", "calliope", "joseph", "iris"):
+        if agent not in ("coach", "themis", "athena", "calliope", "joseph", "mnemosyne", "iris"):
             raise HTTPException(404)
         return {"messages": store.messages(agent, before=before)}
 
@@ -181,7 +194,8 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     @app.post("/api/chat/athena", dependencies=[Depends(user)])
     async def send_athena(body: ChatBody):
         sid = session_id().replace("eterland-web-", "athena-")
-        return await stream_agent("athena", lambda: coach.stream(athena.wrap(body.text), sid), body.text, sid)
+        return await stream_agent("athena", lambda: coach.stream(athena.wrap(recall("athena", body.text, sid)), sid),
+                                  body.text, sid)
 
     @app.post("/api/chat/calliope", dependencies=[Depends(user)])
     async def send_calliope(body: StudioChat):
@@ -191,7 +205,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         if body.images:
             studio.store.put("stats_week", week)
             shown += f"\n\n({len(body.images)} capture{'s' if len(body.images) > 1 else ''})"
-        return await stream_agent("calliope", lambda: studio.chat(body.text, body.images, week), shown, sid)
+        return await stream_agent("calliope", lambda: studio.chat(recall("calliope", body.text, sid), body.images, week), shown, sid)
 
     async def stream_coach(prompt: str, shown: str, images: list[str], finish=None,
                            temporary: bool = False) -> StreamingResponse:
@@ -200,7 +214,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         temporary: a one-off exchange (the Nutrition scan) in its own Hermes session, kept out of the chat
         and of the day's conversation; only what the page then saves (the meal) reaches Coach's data."""
         sid = f"scan-{uuid.uuid4().hex[:16]}" if temporary else session_id()
-        return await stream_agent("coach", lambda: coach.stream(prompt, sid, images), shown, sid, finish=finish,
+        return await stream_agent("coach", lambda: coach.stream(prompt if temporary else recall("coach", prompt, sid), sid, images), shown, sid, finish=finish,
                                   keep=not temporary, kind="scan" if temporary else "chat")
 
     async def stream_agent(agent: str, produce, shown: str, sid: str = "", finish=None,
@@ -208,7 +222,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         """Stores `shown` as the user's message in `agent`'s conversation, streams what `produce()` yields
         (delta / tool events) as server-sent events, and stores the answer. `finish(text)`, when given, turns
         the answer into data for the page (the `done` event carries it as `result`, or `result_error`)."""
-        refused = studio.refuse(agent) if studio is not None else None
+        refused = refuse(agent)
         if refused:
             raise HTTPException(423, refused)
         sid = sid or session_id()
@@ -281,15 +295,41 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         app.include_router(gym_router(gym_service, user, stream_coach))
         app.include_router(nutrition_router(life, user, stream_coach))
         app.include_router(health_router(life, user, gym_service))
-        app.include_router(finance_router(money or FinanceService(life), user, stream_agent))
+        finance_service = money or FinanceService(life)
+        finance_service.joseph.memory = memory
+        app.include_router(finance_router(finance_service, user, stream_agent))
+        app.include_router(notes_router(life, coach, user, stream_agent, recall))
         app.include_router(watches_router(watch_service, user))
         app.include_router(sport_router(life, user, stream_coach))
         app.include_router(apple_router(life, user))
         app.include_router(agenda_router(agenda_service, user, stream_coach))
         app.include_router(briefing_router(briefing_service, user))
         app.include_router(mail_router(mail_service, user, stream_agent))
-        app.include_router(settings_router(agenda_service, user, stream_agent, stream_coach,
-                                           themis or ThemisClient(sessions=StateSessions(life.db))))
+        themis = themis or ThemisClient(sessions=StateSessions(life.db))
+        themis.memory = memory
+        app.include_router(settings_router(agenda_service, user, stream_agent, stream_coach, themis))
+
+        # The QG: who Athéna can give a task to. An agent with a chat of its own = one line here.
+        def day_session(name: str) -> str:
+            return session_id().replace("eterland-web-", f"{name}-")
+
+        def today() -> str:
+            return current_day(life.now()).isoformat()
+
+        runners = {
+            "athena": athena_runner(coach, lambda: day_session("athena"), memory),
+            "coach": lambda text: (session_id(), coach.stream(recall("coach", text, session_id()), session_id())),
+            "mnemosyne": lambda text: (f"mnemosyne-{today()}", coach.stream(
+                mnemosyne_prompt(life, recall("mnemosyne", text, f"mnemosyne-{today()}")), f"mnemosyne-{today()}")),
+            "iris": lambda text: (f"iris-{life.now().date()}", mail_service.chat(text)),
+            "joseph": lambda text: (f"joseph-{finance_service.today()}", finance_service.chat(text)),
+        }
+        if themis.available:
+            runners["themis"] = lambda text: (f"themis-{today()}", themis.stream(text, today()))
+        if studio is not None:
+            runners["calliope"] = lambda text: (day_session("calliope"), studio.chat(recall("calliope", text, day_session("calliope"))))
+        qg = QGService(memory.store, store, runners, journal, refuse, push)
+        app.include_router(qg_router(qg, user, monitor))
     if monitor is not None:
         app.include_router(system_router(monitor, user))
 

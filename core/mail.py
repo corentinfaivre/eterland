@@ -225,7 +225,8 @@ def draft_prompt(m: Mail, how: str, today: date) -> str:
 Ce que la personne veut répondre (sa consigne, la seule qui compte) : {how or "réponds simplement à ce qui est demandé"}
 
 Règles : même langue et même niveau de politesse que le mail ; court ; n'invente ni fait, ni date, ni promesse : mets
-[à compléter] là où il manque une information. Jamais de mot de passe, de code, de numéro de carte ni de lien.
+[à compléter] là où il manque une information. Finis par la formule de politesse, sans nom ni signature, et sans
+[à compléter] à leur place. Jamais de mot de passe, de code, de numéro de carte ni de lien.
 Réponds uniquement par le texte du mail, sans objet, sans commentaire."""
 
 
