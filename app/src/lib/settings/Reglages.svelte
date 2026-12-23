@@ -1,6 +1,6 @@
 <script>
   // Réglages: linked accounts, agenda sync (read or both ways, writing off until the person turns it on),
-  // mail and files providers (used by Iris later), appearance (liquid glass), goals, and Thémis, the agent
+  // mail and files providers (mail/MailSettings.svelte), appearance (liquid glass), goals, and Thémis, the agent
   // that changes settings in plain words. Each option comes from the server's registry (core/settings.py),
   // so a new option or provider shows up here without a new page.
   import AgentButton from '../look/AgentButton.svelte';
@@ -12,6 +12,7 @@
   import Icon from '../look/Icon.svelte';
   import AppleSante from './AppleSante.svelte';
   import Switch from './Switch.svelte';
+  import MailSettings from '../mail/MailSettings.svelte';
   import { enablePush, pushState, testPush } from '../notifications.js';
   import { modes, look, setMode, setGlass, setGlassLevel, qgStyles, setQgStyle } from '../theme.svelte.js';
 
@@ -20,7 +21,7 @@
   const SECTIONS = [
     { id: 'comptes', label: 'Comptes liés', hint: 'iCloud, Google, liens', icon: 'link' },
     { id: 'agendas', label: 'Agendas', hint: 'Synchro, sens, écriture', icon: 'calendar' },
-    { id: 'mail', label: 'Mail et fichiers', hint: 'Pour Iris', icon: 'mail' },
+    { id: 'mail', label: 'Mail et fichiers', hint: 'Gmail, Drive, Iris', icon: 'mail' },
     { id: 'montres', label: 'Montres', hint: 'Garmin, Apple Santé', icon: 'watch' },
     { id: 'apparence', label: 'Apparence', hint: 'Thème, liquid glass', icon: 'sun' },
     { id: 'notifs', label: 'Notifications', hint: 'Téléphone, habits, salle, journal', icon: 'bell' },
@@ -89,11 +90,14 @@
     const g = params().get('google');
     if (g) {
       section = 'comptes';
-      say({ ok: 'Google est connecté. Choisis ses calendriers dans Agendas.', refuse: 'Connexion Google annulée.',
+      say({ ok: 'Google est connecté. Choisis ses calendriers dans Agendas, et Gmail ou Drive dans Mail et fichiers.', refuse: 'Connexion Google annulée.',
         expire: 'Le lien de connexion a expiré : recommence.', erreur: 'Google a refusé la connexion : vérifie l’identifiant, le secret et l’URI de redirection.' }[g] ?? '');
       history.replaceState(null, '', '#reglages');
     }
     load();
+    const accounts = () => open('comptes');
+    window.addEventListener('eterland:accounts', accounts);
+    return () => window.removeEventListener('eterland:accounts', accounts);
   });
   function open(id) {
     section = id;
@@ -194,7 +198,7 @@
           <div class="sectionbody" in:fly={{ y: 10, duration: 320, easing: cubicOut }}>
             {#if section === 'comptes'}
               <h2>Comptes liés</h2>
-              <p class="lead">Les services d’où Eterland lit ton agenda, et plus tard tes mails et tes fichiers. Mots de passe et jetons restent sur ton serveur.</p>
+              <p class="lead">Les services d’où Eterland lit ton agenda, tes mails et tes fichiers. Mots de passe et jetons restent sur ton serveur.</p>
 
               <div class="group glass">
                 {#each data.accounts as acc (acc.id)}
@@ -223,16 +227,16 @@
                 <div class="group glass">
                   <div class="row">
                     <span class="mark google" aria-hidden="true">G</span>
-                    <div class="main"><strong>Google</strong><small>Agenda maintenant, Gmail et Drive avec Iris. Une seule connexion.</small></div>
+                    <div class="main"><strong>Google</strong><small>Agenda, Gmail et Drive. Une seule connexion.</small></div>
                     {#if !google.open}<button class="solid" onclick={() => (google.open = true)}>Connecter</button>{/if}
                   </div>
                   {#if google.open}
                     <ol class="steps" transition:fly={{ y: -6, duration: 220 }}>
-                      <li>Dans <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">Google Cloud</a>, crée un client OAuth de type « Application Web » et active l’API Google Calendar.</li>
+                      <li>Dans <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">Google Cloud</a>, crée un client OAuth de type « Application Web » et active les API Google Calendar, Gmail et Google Drive.</li>
                       <li>Ajoute cette URI de redirection autorisée :
                         <span class="uri"><code>{redirectUri}</code><button class="ghost tiny" onclick={() => copy(redirectUri)}>{copied ? 'Copiée' : 'Copier'}</button></span></li>
                       <li>Dans « Audience », passe l’app en production. En mode test, Google coupe l’accès au bout de 7 jours.</li>
-                      <li>Colle l’identifiant et le secret, puis connecte-toi. Google prévient que l’app n’est pas vérifiée : c’est la tienne, continue.</li>
+                      <li>Colle l’identifiant et le secret, puis connecte-toi. Google prévient que l’app n’est pas vérifiée : c’est la tienne, continue, et coche les accès que tu veux donner.</li>
                     </ol>
                     <div class="fields">
                       <label>Identifiant du client<input bind:value={google.client_id} placeholder={data.google.client_set ? 'déjà enregistré' : '…apps.googleusercontent.com'} autocomplete="off" /></label>
@@ -363,21 +367,7 @@
               <p class="foot">Les Rappels d’Apple ne passent pas par CalDAV : tes to-do restent dans Eterland. Une série avec une règle qu’Eterland ne sait pas éditer (ex. « le dernier vendredi du mois ») reste en lecture seule.</p>
 
             {:else if section === 'mail'}
-              <h2>Mail et fichiers</h2>
-              <p class="lead">Iris, la messagère, triera tes mails et rangera tes pièces jointes. Choisis où elle travaille : ton choix est gardé pour son arrivée.</p>
-              {#each [['mail.provider', 'mail', 'Boîte mail'], ['drive.provider', 'drive', 'Fichiers']] as [key, kind, title] (key)}
-                <h3>{title}</h3>
-                <div class="group glass" role="radiogroup" aria-label={title}>
-                  {#each data.catalog[kind] as p (p.id)}
-                    <button class="row pick" role="radio" aria-checked={opt(key) === p.id} onclick={() => setOption(key, p.id)}>
-                      <span class="radio" class:on={opt(key) === p.id} aria-hidden="true"></span>
-                      <div class="main"><strong>{p.name}</strong><small>{p.detail}{#if p.account === 'google' && data.google.connected}, {data.google.email || 'compte lié'}{/if}</small></div>
-                      {#if !p.ready}<span class="tag">Avec Iris</span>{/if}
-                    </button>
-                  {/each}
-                </div>
-              {/each}
-              <p class="foot">Jamais d’envoi de mail sans ton accord. Tes mails ne passent jamais par un modèle gratuit qui apprend sur les données.</p>
+              <MailSettings {data} {setOption} onsay={say} />
 
             {:else if section === 'montres'}
               <h2>Montres</h2>
@@ -737,11 +727,6 @@
     padding: 0.42rem 0.8rem; max-width: 13rem; }
   .spin { display: inline-flex; animation: turn 1s linear infinite; }
 
-  .pick { border: none; background: none; text-align: left; color: var(--text); }
-  .pick:hover { background: var(--hover); }
-  .radio { flex: none; width: 1.15rem; height: 1.15rem; border-radius: 50%; border: 1.5px solid var(--muted); display: grid; place-items: center; transition: border-color 0.2s; }
-  .radio.on { border-color: var(--text); }
-  .radio.on::after { content: ''; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--text); animation: pop 0.3s var(--spring); }
   @keyframes pop { from { transform: scale(0); } }
   .tag { font-size: 0.72rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0.1rem 0.5rem; white-space: nowrap; }
 

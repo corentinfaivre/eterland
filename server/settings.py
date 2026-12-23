@@ -10,12 +10,13 @@ import asyncio
 import secrets
 import time
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
-from core import agenda, life, settings, sync
+from core import agenda, life, mail, settings, sync
 from core.providers import CATALOG, ProviderError, build
 from core.providers import google
 from core.review import current_day
@@ -53,6 +54,7 @@ class AccountBody(BaseModel):
 
 
 class GoogleStart(BaseModel):
+    scopes: list[Literal["calendar", "mail", "drive"]] = Field(default=["calendar", "mail", "drive"], min_length=1, max_length=3)
     client_id: str = Field(default="", max_length=200)
     client_secret: str = Field(default="", max_length=200)
 
@@ -100,7 +102,8 @@ def settings_router(service: AgendaService, user, stream_agent, stream_coach, th
             "sync": last,
             "google": {"client_set": bool(google_acc and google_acc["data"].get("client_id")),
                        "connected": bool(google_acc and google_acc["data"].get("refresh_token")),
-                       "email": google_acc["data"].get("email", "") if google_acc else ""},
+                       "email": google_acc["data"].get("email", "") if google_acc else "",
+                       **{s: bool(google_acc and mail.google_has(google_acc["data"], s)) for s in ("mail", "drive")}},
             "themis": {"engine": "claude" if themis.available else "coach"},
             "goals": {"water": goals_water},
             "today": service.today().isoformat(),
@@ -179,7 +182,7 @@ def settings_router(service: AgendaService, user, stream_agent, stream_coach, th
             pending_states.pop(key, None)
         state = secrets.token_urlsafe(24)
         pending_states[state] = now + STATE_TTL
-        return {"url": google.auth_url(data["client_id"], _redirect(request), state, ["calendar"]),
+        return {"url": google.auth_url(data["client_id"], _redirect(request), state, body.scopes),
                 "redirect_uri": _redirect(request)}
 
     @router.get("/google/callback")
@@ -200,7 +203,7 @@ def settings_router(service: AgendaService, user, stream_agent, stream_coach, th
             return RedirectResponse("/#reglages?google=erreur", status_code=303)
         data.update(refresh_token=tokens["refresh_token"], access_token=tokens.get("access_token", ""),
                     expires_at=int(time.time()) + int(tokens.get("expires_in", 3600)),
-                    email=_email(tokens.get("id_token", "")))
+                    scope=tokens.get("scope", ""), email=_email(tokens.get("id_token", "")))
         with LOCK:
             settings.save_account(db, "google", "google", data["email"] or "Google", data, service.now())
         service.sync_in_background(*_window(service), force=True)

@@ -2,9 +2,10 @@
   // Argos' morning briefing, full text. Opening it marks it read (and ticks "Lire le briefing" today).
   import Sheet from '../salle/Sheet.svelte';
   import { api } from '../api.js';
+  import MailDigest from '../mail/MailDigest.svelte';
   import { renderMarkdown } from '../markdown.js';
 
-  let { open = $bindable(false), item = null, onread } = $props();
+  let { open = $bindable(false), item = null, onread, mail = null, onmail } = $props();
   let marked = $state('');
 
   $effect(() => {
@@ -24,6 +25,7 @@
     <h3>Briefing du {label}</h3>
   {/snippet}
   {#if item}
+    {#if mail}<MailDigest page={mail} onopen={onmail} />{/if}
     <article class="rich brief">{@html renderMarkdown(body)}</article>
     <p class="foot">{item.items} points · écrit à {item.created_at.slice(11, 16)}{item.engine === 'hermes' ? ' (moteur de secours)' : ''}</p>
   {/if}

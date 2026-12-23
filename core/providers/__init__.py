@@ -1,7 +1,7 @@
 """Providers (adapters) for calendars, mail and files. One interface per kind, one adapter per service.
 
-`CATALOG` is what the Réglages page offers. Mail and Drive adapters arrive with Iris (step 12): the choice
-is already saved, so nothing changes in the page then.
+`CATALOG` is what the Réglages page offers. `build` makes the calendar adapters; the mail and files ones are
+made by core/mail.py from the choice saved in Réglages.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ CATALOG = {
     "calendar": [
         {"id": "icloud", "name": "iCloud", "detail": "Agenda Apple, par CalDAV avec un mot de passe pour app",
          "fields": ["username", "password"], "two_way": True, "ready": True},
-        {"id": "google", "name": "Google Agenda", "detail": "Connexion Google une seule fois (agenda, puis Gmail "
+        {"id": "google", "name": "Google Agenda", "detail": "Connexion Google une seule fois (agenda, Gmail "
          "et Drive)", "fields": ["client_id", "client_secret"], "two_way": True, "ready": True},
         {"id": "caldav", "name": "Autre CalDAV", "detail": "Nextcloud, Fastmail, Baïkal, Proton Bridge…",
          "fields": ["url", "username", "password"], "two_way": True, "ready": True},
@@ -19,19 +19,19 @@ CATALOG = {
          "fields": ["url", "name"], "two_way": False, "ready": True},
     ],
     "mail": [
-        {"id": "gmail", "name": "Gmail", "detail": "Avec le compte Google lié", "account": "google", "ready": False},
+        {"id": "gmail", "name": "Gmail", "detail": "Avec le compte Google lié", "account": "google", "ready": True},
         {"id": "icloud_mail", "name": "iCloud Mail", "detail": "IMAP avec le mot de passe pour app iCloud",
-         "account": "icloud", "ready": False},
+         "account": "icloud", "ready": True},
         {"id": "imap", "name": "Autre boîte (IMAP)", "detail": "Fastmail, Proton Bridge, OVH, Outlook…",
-         "ready": False},
+         "ready": True},
         {"id": "none", "name": "Aucun", "detail": "Iris ne lit pas tes mails", "ready": True},
     ],
     "drive": [
         {"id": "gdrive", "name": "Google Drive", "detail": "Avec le compte Google lié", "account": "google",
-         "ready": False},
-        {"id": "rclone", "name": "Autre (rclone)", "detail": "Dropbox, OneDrive, Nextcloud, S3…", "ready": False},
+         "ready": True},
+        {"id": "rclone", "name": "Autre (rclone)", "detail": "Dropbox, OneDrive, Nextcloud, S3…", "ready": True},
         {"id": "server", "name": "Dossier du serveur", "detail": "Un dossier sur ton serveur, sans compte",
-         "ready": False},
+         "ready": True},
         {"id": "none", "name": "Aucun", "detail": "Les agents ne rangent rien", "ready": True},
     ],
 }

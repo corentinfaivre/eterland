@@ -34,6 +34,7 @@
   let spend = $state(null);
   let unseen = $state(0);
   let accounts = $state([]);
+  let linked = $state({ mail: false, drive: false });   // what the Google account lets Iris read
   let studio = $state(null); // the video pole, for the state of its connections
   let error = $state('');
   let hover = $state(null);
@@ -95,8 +96,8 @@
     { id: 'icloud', logo: LOGOS.icloud, name: 'iCloud Calendrier', who: 'Thémis, Milon (synchro de l\'agenda)', on: has('icloud') || has('caldav') },
     { id: 'off', mono: 'OF', bg: '#e86a2a', name: 'Open Food Facts', who: 'Milon (codes-barres)', on: true },
     { id: 'ciqual', mono: 'CQ', bg: '#3a8f5a', name: 'Ciqual', who: 'Milon (valeurs nutritionnelles)', on: true },
-    { id: 'gmail', logo: LOGOS.gmail, name: 'Gmail', who: 'Iris, à venir', on: false },
-    { id: 'drive', logo: LOGOS.googledrive, name: 'Google Drive', who: 'Mnémosyne, à venir', on: false },
+    { id: 'gmail', logo: LOGOS.gmail, name: 'Gmail', who: 'Iris (tri et brouillons)', on: linked.mail },
+    { id: 'drive', logo: LOGOS.googledrive, name: 'Google Drive', who: 'Iris, Athéna, Milon (fichiers)', on: linked.drive },
     { id: 'notion', logo: LOGOS.notion, name: 'Notion', who: 'Mnémosyne, à venir', on: false },
     { id: 'eb', mono: 'EB', bg: '#5a6ad8', name: 'Enable Banking', who: 'Joseph, à venir', on: false },
   ].sort((a, b) => b.on - a.on));
@@ -121,7 +122,7 @@
   async function load() {
     try {
       const [o, r, s, v] = await Promise.all([api.system.overview(), api.system.runs(30), api.settings.all().catch(() => null), api.studio.page().catch(() => null)]);
-      agents = o.agents; alerts = o.alerts; runs = r.runs; spend = o.spend; unseen = o.unseen ?? 0; accounts = s?.accounts ?? []; studio = v; error = '';
+      agents = o.agents; alerts = o.alerts; runs = r.runs; spend = o.spend; unseen = o.unseen ?? 0; accounts = s?.accounts ?? []; linked = { mail: !!s?.google?.mail, drive: !!s?.google?.drive }; studio = v; error = '';
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) onunauthorized?.();
       else error = e.message;
