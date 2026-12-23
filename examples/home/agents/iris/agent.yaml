@@ -1,0 +1,12 @@
+nom: Iris
+pole: Archives
+role: "Mails et Drive"
+origine: "Messagère des dieux, l'arc-en-ciel entre ciel et terre"
+couleur: "#e06a92"
+description: "Trie tes mails chaque matin, prépare tes réponses et range tes fichiers. Elle n'envoie jamais rien : tes brouillons t'attendent dans ta boîte."
+moteur: claude
+modele: "sonnet (tri : haiku)"
+chat: iris
+page: home
+actif: true
+max_par_jour: 25

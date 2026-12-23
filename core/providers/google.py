@@ -1,4 +1,4 @@
-"""Google adapter: one OAuth connection (done once in Réglages) for Calendar now, Gmail and Drive later.
+"""Google adapter: one OAuth connection (done once in Réglages) for Calendar, Gmail (mail.py) and Drive (files.py).
 
 Each person uses their own OAuth client (Google Cloud console, type "Web application", redirect URI
 https://<your domain>/api/settings/google/callback). Put the app in "In production": in "Testing", Google
@@ -22,9 +22,10 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com/calendar/v3"
 SCOPES = {
     "calendar": "https://www.googleapis.com/auth/calendar",
-    # asked later, when Iris arrives (step 12): same account, one more consent screen
-    "mail": "https://www.googleapis.com/auth/gmail.modify",
-    "drive": "https://www.googleapis.com/auth/drive.file",
+    # Iris: read, and write drafts. Google has no "drafts only" permission: core/providers/mail.py never sends.
+    "mail": "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose",
+    # read the person's files, and change only the files Eterland made itself
+    "drive": "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
 }
 
 
