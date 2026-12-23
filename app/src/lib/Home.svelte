@@ -3,7 +3,7 @@
   // sums up one part of Eterland and opens its page: the team of agents, today in Life, the gym week,
   // the evening review, what's coming, the last messages, the worlds.
   import { onMount } from 'svelte';
-  import { api, ApiError, sendIris } from './api.js';
+  import { api, peek, ApiError, sendIris } from './api.js';
   import { pushState } from './notifications.js';
   import { period, look, setMode } from './theme.svelte.js';
   import Icon from './look/Icon.svelte';
@@ -11,6 +11,7 @@
   import Ring from './charts/Ring.svelte';
   import Board from './modules/Board.svelte';
   import Module from './modules/Module.svelte';
+  import Waiting from './modules/Waiting.svelte';
   import Team from './modules/Team.svelte';
   import GymWeek from './modules/GymWeek.svelte';
   import NutriWeek from './modules/NutriWeek.svelte';
@@ -31,18 +32,17 @@
   let { go, onunauthorized } = $props();
   let recent = $state([]);
   let push = $state('unsupported');
-  let loaded = $state(false);
-  let day = $state(null);
-  let layout = $state(undefined);
+    let day = $state(peek('/api/life'));
+  let layout = $state(peek('/api/life/layout/home')?.modules);
   let editing = $state(false);
   let coach = $state(false);
   let athena = $state(false);
-  let agendaData = $state(null);
-  let sys = $state(null);   // page Système: health, alerts, agents (registry of agent.yaml), Hermes spend
-  let brief = $state(null);
+  let agendaData = $state(peek('/api/agenda/overview'));
+  let sys = $state(peek('/api/system'));   // page Système: health, alerts, agents (registry of agent.yaml), Hermes spend
+  let brief = $state(peek('/api/briefing'));
   let briefOpen = $state(false);
-  let sleepData = $state(null);
-  let mail = $state(null);
+  let sleepData = $state(peek('/api/health')?.sleep ?? null);
+  let mail = $state(peek('/api/mail'));
   let mailOpen = $state(false);
   let mailGroup = $state('repondre');
   let iris = $state(false);
@@ -52,7 +52,7 @@
   }).catch(() => {});
   function openMail(group = 'repondre') { briefOpen = false; mailGroup = group; mailOpen = true; }
   function askIris() { mailOpen = false; iris = true; }
-  let money = $state(null);
+  let money = $state(peek('/api/finance/summary'));
   const loadSleep = () => api.health.page().then((d) => (sleepData = d.sleep)).catch(() => {});
   onMount(() => { window.addEventListener('eterland:sleep', loadSleep); return () => window.removeEventListener('eterland:sleep', loadSleep); });
   const hm = (m) => (m == null ? '—' : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`);
@@ -64,8 +64,8 @@
 
   const MODULES = [
     { id: 'briefing', label: 'Briefing', w: 2 },
-    { id: 'courrier', label: 'Courrier', w: 2 },
     { id: 'equipe', label: 'Équipe', w: 2 },
+    { id: 'courrier', label: 'Courrier', w: 2 },
     { id: 'journee', label: "Aujourd'hui", w: 2 },
     { id: 'salle', label: 'Salle', w: 2 },
     { id: 'sport-semaine', label: 'Sport', w: 1 },
@@ -94,6 +94,14 @@
     { id: 'notifications', label: 'Notifications', w: 1, hidden: true },
   ];
 
+  // ready-made layouts, offered next to your own ones in "Personnaliser"
+  const MODELS = [
+    { name: "L'essentiel", ids: ['journee', 'briefing', 'agenda-todo', 'avenir', 'bilan', 'nutrition'] },
+    { name: 'Matin', ids: ['briefing', 'courrier', 'sommeil', 'journee', 'avenir', 'agenda-todo', 'agenda-habits'] },
+    { name: 'Forme', ids: ['salle', 'nutrition', 'sommeil', 'sport-semaine', 'sport-pas', 'sport-derniere', 'journee'] },
+    { name: 'Projets et argent', ids: ['courrier', 'equipe', 'finance-mois', 'finance-avenir', 'agents', 'systeme', 'activite', 'mondes'] },
+  ];
+
   const now = new Date();
   const part = period(now);
   const greeting = { dawn: 'Bonjour', day: 'Bonjour', dusk: 'Bonsoir', night: 'Bonsoir' }[part];
@@ -120,21 +128,21 @@
   }
   const fail = (e) => { if (e instanceof ApiError && e.status === 401) onunauthorized(); };
 
-  onMount(async () => {
-    push = await pushState().catch(() => 'unsupported');
-    const [history, life] = await Promise.allSettled([api.history('coach'), api.life.day()]);
-    if (history.status === 'fulfilled') recent = history.value.messages.filter((m) => m.content).slice(-4).reverse();
-    else fail(history.reason);
-    if (life.status === 'fulfilled') { day = life.value; }
-    else fail(life.reason);
-    try { layout = (await api.life.layout('home')).modules; } catch { layout = null; }
+  onMount(() => {
+    // everything is asked at once and each module fills when its part arrives; the board waits for its own
+    // layout and for the day, so the modules do not move under the finger
+    pushState().then((p) => (push = p)).catch(() => {});
+    api.history('coach').then((h) => (recent = h.messages.filter((m) => m.content).slice(-4).reverse())).catch(fail);
+    Promise.allSettled([api.life.day(), api.life.layout('home')]).then(([life, saved]) => {
+      if (life.status === 'fulfilled') day = life.value; else fail(life.reason);
+      layout = saved.status === 'fulfilled' ? saved.value.modules : (layout ?? null);
+    });
     loadAgenda();
     loadBrief();
     loadMail();
     loadSleep();
     api.finance.summary().then((d) => (money = d)).catch(() => {});
     api.system.overview().then((d) => (sys = d)).catch(() => {});
-    loaded = true;
   });
 
   // Coach is "at work" for two minutes after its last answer (it streams its replies).
@@ -185,7 +193,7 @@
       <p class="summary">{summary}</p>
       <div class="actions">
         <button class="chip" class:on={editing} aria-pressed={editing} onclick={() => (editing = !editing)}><Icon name="grid" size={15} />Personnaliser</button>
-        {#if sys?.agents?.some((a) => a.id === 'athena' && a.active)}
+        {#if !sys || sys.agents?.some((a) => a.id === 'athena' && a.active)}
           <button class="chip agent" onclick={() => (athena = true)}><img src={head('athena')} alt="" />Athéna</button>
         {/if}
         <button class="chip agent" onclick={() => (coach = true)}><img src={head('coach')} alt="" />Milon</button>
@@ -196,8 +204,8 @@
     <div class="art" aria-hidden="true"><Orrery {poles} size={300} /></div>
   </section>
 
-  {#if loaded}
-    <Board page="home" modules={MODULES} bind:editing saved={layout}>
+  {#if layout !== undefined}
+    <Board page="home" modules={MODULES} models={MODELS} bind:editing saved={layout}>
       {#snippet cell(id)}
         {#if id === 'briefing'}
           {@const b = brief?.briefing}
@@ -215,7 +223,7 @@
             {/if}
           </Module>
         {:else if id === 'courrier'}
-          {#if mail}<MailModule page={mail} head={head('iris')} onopen={openMail} onask={askIris} />{/if}
+          {#if mail}<MailModule page={mail} head={head('iris')} onopen={openMail} onask={askIris} />{:else}<Waiting />{/if}
         {:else if id === 'equipe'}
           <Module title="Équipe" icon="team">
             {#snippet action()}<span class="busy" class:live={working}><i></i>{working} au travail</span>{/snippet}
@@ -230,7 +238,7 @@
                 </Ring>
                 <dl class="stats">
                   <div><dt>Journée</dt><dd>{day.progress.done}<small>/{day.progress.total}</small></dd></div>
-                  <div><dt>Énergie</dt><dd>{nf(kcal)}<small> kcal</small></dd></div>
+                  <div><dt>Énergie</dt><dd>{nf(kcal)}<small>&nbsp;kcal</small></dd></div>
                   <div><dt>Eau</dt><dd>{day.water.count}<small>/{day.water.glasses} verres</small></dd></div>
                 </dl>
               </div>
@@ -245,7 +253,7 @@
           <Module title="Nutrition" icon="food" count={day ? (day.nutrition.streak ? `🔥 ${day.nutrition.streak} j de suite` : `${day.nutrition.meals_counted} repas`) : ''} to="nutrition" {go} linkLabel="ouvrir la nutrition">
             {#if day}
               {@const left = Math.max(0, day.nutrition.kcal_target[0] - kcal)}
-              <p class="big">{nf(left)}<small> kcal</small></p>
+              <p class="big">{nf(left)}<small>&nbsp;kcal</small></p>
               <p class="sub">{left > 0 ? 'encore à manger pour tenir ta journée' : 'journée tenue, bravo'}</p>
               {#if day.nutrition.week}<div class="nweek"><NutriWeek week={day.nutrition.week} today={day.today} showStreak={false} color="var(--heat-3)" size={28} /></div>{/if}
             {/if}
@@ -265,7 +273,7 @@
             {#if recent.length}
               <ul class="feed">
                 {#each recent as m, i (m.id)}
-                  <li style="--i:{i}"><span class="who" class:me={m.role === 'user'}>{m.role === 'user' ? 'Toi' : 'C'}</span>
+                  <li style="--i:{i}"><span class="who" class:me={m.role === 'user'}>{#if m.role === 'user'}Toi{:else}<img src={head('coach')} alt="Milon" />{/if}</span>
                     <p>{line(m)}</p><span class="when">{ago(m.created_at)}</span></li>
                 {/each}
               </ul>
@@ -325,13 +333,13 @@
             {/if}
           </Module>
         {:else if id.startsWith('finance-')}
-          {#if money}<FinanceModule kind={id.slice(8)} data={money} {go} />{/if}
-        {:else if id.startsWith('sport-')}
-          <SportModule kind={id.slice(6)} {go} />
+          {#if money}<FinanceModule kind={id.slice(8)} data={money} {go} />{:else}<Waiting />{/if}
         {:else if id === 'notes' || id === 'notes-relire'}
           <NotesModule kind={id === 'notes' ? 'notes' : 'relire'} {go} />
+        {:else if id.startsWith('sport-')}
+          <SportModule kind={id.slice(6)} {go} />
         {:else if id.startsWith('agenda-')}
-          {#if agendaData}<AgendaModule kind={id.slice(7)} data={agendaData} onchanged={loadAgenda} />{/if}
+          {#if agendaData}<AgendaModule kind={id.slice(7)} data={agendaData} onchanged={loadAgenda} />{:else}<Waiting />{/if}
         {:else if id === 'sommeil'}
           <Module title="Sommeil" icon="moon" to="sante" {go} linkLabel="ouvrir Santé">
             {#if sleepData?.last}
@@ -345,7 +353,7 @@
         {:else if id === 'notifications'}
           <Module title="Notifications" icon="bell">
             <p class="big small">{push === 'on' ? 'Actives' : push === 'unsupported' ? '—' : 'Coupées'}</p>
-            <p class="sub">{push === 'on' ? 'sur cet appareil' : 'à activer depuis la page Milon'}</p>
+            <p class="sub">{push === 'on' ? 'sur cet appareil' : 'à activer dans Réglages > Notifications'}</p>
           </Module>
         {/if}
       {/snippet}
@@ -368,7 +376,7 @@
   empty="Ta journée, un repas, une séance, une question : écris à Milon." />
 
 <style>
-  .home { width: 100%; max-width: 84rem; margin: 0 auto; padding: 1.1rem 1rem 2.5rem; display: flex; flex-direction: column; gap: 1rem; }
+  .home { width: 100%; max-width: var(--page); margin: 0 auto; padding: 1.2rem var(--gutter) 2.5rem; display: flex; flex-direction: column; gap: 1rem; }
   .hero { position: relative; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1rem; min-height: 13rem;
     border-radius: 26px; padding: 1.4rem 1.5rem; overflow: hidden; animation: enter 0.7s var(--ease-out) both;
     background: radial-gradient(120% 140% at 100% 0%, var(--glow), transparent 60%), var(--surface); }
@@ -421,7 +429,8 @@
     animation: enter 0.5s var(--ease-out) both; animation-delay: calc(0.2s + var(--i) * 60ms); }
   .feed li:last-child { border-bottom: none; }
   .who { width: 1.7rem; height: 1.7rem; border-radius: 8px; display: grid; place-items: center; font-size: 0.68rem; font-weight: 600; color: #fff;
-    background: #6d7cf2; }
+    background: #6d7cf2; overflow: hidden; }
+  .who img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; image-rendering: pixelated; transform: scale(1.4); transform-origin: 50% 20%; }
   .who.me { background: var(--surface); color: var(--muted); }
   .feed p { margin: 0; font-size: 0.86rem; line-height: 1.4; overflow-wrap: anywhere; }
   .when { font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
@@ -460,7 +469,6 @@
   .world { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; text-align: left;
     padding: 0.9rem 1rem; border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--text); min-height: 7.5rem;
     transition: transform 0.35s var(--spring), border-color 0.25s; }
-  button.world:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--text) 20%, var(--line)); }
   .planet { position: absolute; right: -1.4rem; bottom: -1.6rem; width: 5.5rem; height: 5.5rem; border-radius: 50%;
     background: radial-gradient(circle at 35% 30%, #ffd9bf, #e8590c 70%); box-shadow: 0 0 0 8px color-mix(in srgb, #e8590c 10%, transparent); }
   .world.soon .planet { background: radial-gradient(circle at 35% 30%, #d9dcff, #6d7cf2 70%); box-shadow: 0 0 0 8px color-mix(in srgb, #6d7cf2 10%, transparent); opacity: 0.55; }

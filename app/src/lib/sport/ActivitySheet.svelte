@@ -74,12 +74,12 @@
   {#if error}<p class="bad" role="alert">{error}</p>{/if}
   {#if a}
     <dl class="figures">
-      {#if a.distance_m}<div><dt>Distance</dt><dd>{fr(a.distance_m / 1000, 2)}<small> km</small></dd></div>{/if}
+      {#if a.distance_m}<div><dt>Distance</dt><dd>{fr(a.distance_m / 1000, 2)}<small>&nbsp;km</small></dd></div>{/if}
       <div><dt>Durée</dt><dd>{clock(a.duration_s)}</dd></div>
       {#if speedValue(a, measure) != null}<div><dt>{measure === 'speed' ? 'Vitesse' : 'Allure'}</dt><dd>{speedText(speedValue(a, measure), measure)}<small> {speedUnit[measure]}</small></dd></div>{/if}
-      {#if a.avg_hr}<div><dt>Pouls moyen</dt><dd>{a.avg_hr}<small> bpm{a.max_hr ? `, max ${a.max_hr}` : ''}</small></dd></div>{/if}
-      {#if a.elev_m}<div><dt>Dénivelé</dt><dd>{fr(a.elev_m)}<small> m</small></dd></div>{/if}
-      {#if a.kcal}<div><dt>Énergie</dt><dd>{fr(a.kcal)}<small> kcal</small></dd></div>{/if}
+      {#if a.avg_hr}<div><dt>Pouls moyen</dt><dd>{a.avg_hr}<small>&nbsp;bpm{a.max_hr ? `, max ${a.max_hr}` : ''}</small></dd></div>{/if}
+      {#if a.elev_m}<div><dt>Dénivelé</dt><dd>{fr(a.elev_m)}<small>&nbsp;m</small></dd></div>{/if}
+      {#if a.kcal}<div><dt>Énergie</dt><dd>{fr(a.kcal)}<small>&nbsp;kcal</small></dd></div>{/if}
     </dl>
 
     {#if a.track?.lat}<Route track={a.track} values={shade} {color} {at} height={260} />{/if}

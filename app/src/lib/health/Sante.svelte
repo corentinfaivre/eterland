@@ -3,7 +3,7 @@
   // organes reliés à tes données), Sommeil, Cœur et corps, Méditation. La nuit est demandée à la première ouverture
   // du jour (App.svelte). Les montres (Garmin d'abord, Apple Watch prête) se branchent dans Réglages.
   import { onMount } from 'svelte';
-  import { api, ApiError } from '../api.js';
+  import { api, ApiError, peek } from '../api.js';
   import Icon from '../look/Icon.svelte';
   import SleepSheet from './SleepSheet.svelte';
   import SleepTab from './SleepTab.svelte';
@@ -23,8 +23,8 @@
     history.replaceState(null, '', id === 'apercu' ? '#sante' : `#sante?t=${id}`);
   }
 
-  let page = $state(null);
-  let day = $state(null);
+  let page = $state(peek('/api/health'));
+  let day = $state(peek('/api/life'));
   let error = $state('');
   let sheet = $state(false);
   let editing = $state(null);
@@ -154,7 +154,7 @@
   onsaved={(r) => { if (page) page.sleep = r.sleep; load(); }} />
 
 <style>
-  .sante { container: sante / inline-size; width: 100%; max-width: 80rem; margin: 0 auto; padding: 1.2rem clamp(1rem, 3vw, 2rem) 6rem; display: flex; flex-direction: column; gap: 1rem; }
+  .sante { container: sante / inline-size; width: 100%; max-width: var(--page); margin: 0 auto; padding: 1.2rem var(--gutter) 6rem; display: flex; flex-direction: column; gap: 1rem; }
   .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; animation: enter 0.7s var(--ease-out, ease-out) both; }
   .kicker { margin: 0; color: var(--muted); font-size: 0.76rem; }
   h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }

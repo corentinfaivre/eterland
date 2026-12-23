@@ -1,5 +1,5 @@
 // Eterland service worker. Pages: network first, last copy offline. API: never cached.
-const CACHE = 'eterland-v2';
+const CACHE = 'eterland-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(['/'])).then(() => self.skipWaiting()));
@@ -13,20 +13,37 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Files whose name changes with their content (/assets/) are read from the cache: the app opens at once, even on a
+// weak network. Pictures of the QG and of the body are shown from the cache and refreshed behind.
+const KEEP = 400;       // files kept at most: the oldest ones (former versions) leave first
+async function store(request, response) {
+  const cache = await caches.open(CACHE);
+  await cache.put(request, response);
+  const keys = await cache.keys();
+  if (keys.length > KEEP) await Promise.all(keys.filter((k) => new URL(k.url).pathname !== '/').slice(0, keys.length - KEEP).map((k) => cache.delete(k)));
+}
+function fromNetwork(event) {
+  return fetch(event.request).then((response) => {
+    if (response.status === 200) event.waitUntil(store(event.request, response.clone()));
+    return response;
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
-  event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      })
-      .catch(() => caches.match(event.request).then((hit) => hit || caches.match('/'))),
-  );
+  if (event.request.headers.has('range')) return;
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(caches.match(event.request).then((hit) => hit || fromNetwork(event)));
+  } else if (/^\/(qg|health|icons)\//.test(url.pathname)) {
+    event.respondWith(caches.match(event.request).then((hit) => {
+      const fresh = fromNetwork(event);
+      if (hit) { event.waitUntil(fresh.catch(() => {})); return hit; }
+      return fresh;
+    }));
+  } else {
+    event.respondWith(fromNetwork(event).catch(() => caches.match(event.request).then((hit) => hit || caches.match('/'))));
+  }
 });
 
 // Web Push: { title, body, url, tag, urgent } sent by server/push.py.

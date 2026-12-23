@@ -86,8 +86,8 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
                push: Push | None = None, checkins: Checkins | None = None,
                life: LifeService | None = None, themis: ThemisClient | None = None,
                monitor: Monitor | None = None, studio: AtelierService | None = None,
-               money: FinanceService | None = None, mail: MailService | None = None,
-               memory: Memory | None = None) -> FastAPI:
+               money: FinanceService | None = None, memory: Memory | None = None,
+               mail: MailService | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         loops = [asyncio.create_task(checkins.loop())] if checkins else []

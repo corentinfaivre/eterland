@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { api } from './lib/api.js';
   import Login from './lib/Login.svelte';
   import Backdrop from './lib/look/Backdrop.svelte';
@@ -7,6 +7,7 @@
   import Icon from './lib/look/Icon.svelte';
   import CommandPalette from './lib/look/CommandPalette.svelte';
   import PhoneMenu from './lib/look/PhoneMenu.svelte';
+  import Skeleton from './lib/look/Skeleton.svelte';
   import SleepSheet from './lib/health/SleepSheet.svelte';
   import { modes, look, setMode, setGlass, setGlassLevel } from './lib/theme.svelte.js';
   import { tabs, upcoming, aliases } from './tabs.js';
@@ -60,9 +61,63 @@
     } catch { /* not important */ }
   }
   let sleepDay = '';
+
+  // Pages are read when needed. The page before stays on screen until the next one is ready (at once, most of the
+  // time: the others are read ahead as soon as the first is shown).
+  const ready = new Map();
+  let shown = $state.raw(null);      // { id, tab, component, visit }
+  let broken = $state(false);
+  let main = $state(null);
+  let visit = 0;
+  const places = new Map();          // where each page was scrolled to when it was left
+  const tabOf = (id) => tabs.find((t) => t.id === id);
+  async function read(id) {
+    if (!ready.has(id)) ready.set(id, (await tabOf(id).load()).default);
+    return ready.get(id);
+  }
+  async function show(id) {
+    if (shown && main) places.set(shown.id, { top: main.scrollTop, at: Date.now() });
+    try {
+      const component = ready.get(id) ?? (await read(id));
+      if (id !== current) return;    // another page was asked meanwhile
+      shown = { id, tab: tabOf(id), component, visit: (visit += 1) };
+      broken = false;
+      sessionStorage.removeItem('eterland-reload');
+      const place = places.get(id);
+      await tick();
+      if (location.hash.includes('?')) return;
+      restore(place && Date.now() - place.at < 600000 ? place.top : 0);
+    } catch {
+      // the server was updated since this page was opened: its old files are gone, one reload brings the new ones
+      if (navigator.onLine && !sessionStorage.getItem('eterland-reload')) { sessionStorage.setItem('eterland-reload', '1'); location.reload(); }
+      else broken = true;
+    }
+  }
+  function restore(top, tries = 20) {
+    if (!main) return;
+    main.scrollTop = top;
+    if (top && main.scrollTop < top - 2 && tries) requestAnimationFrame(() => restore(top, tries - 1));
+  }
+  const ahead = (id) => read(id).catch(() => {});
+  function readAhead() {
+    if (navigator.connection?.saveData) return;
+    const idle = window.requestIdleCallback ?? ((f) => setTimeout(f, 200));
+    const rest = tabs.map((t) => t.id).filter((id) => !ready.has(id));
+    const next = () => { const id = rest.shift(); if (id) idle(() => ahead(id).then(next)); };
+    setTimeout(next, 1200);
+  }
+
+  // Each page is a step in the history, so the back button (or the swipe from the edge) goes back in the app.
+  // Tapping the page already open brings it back to its start, like a tab bar on a phone.
   function select(id) {
+    if (id === current) {
+      if (location.hash.includes('?')) { history.pushState(null, '', `#${id}`); places.delete(id); if (main) main.scrollTop = 0; show(id); places.delete(id); }
+      else main?.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      return;
+    }
     current = id;
-    history.replaceState(null, '', `#${id}`);
+    history.pushState(null, '', `#${id}`);
+    show(id);
   }
 
   async function logout() {
@@ -70,23 +125,22 @@
     state = 'login';
   }
 
-  onMount(check);
+  onMount(() => { check(); show(current).then(readAhead); });
   // links and panels can move to another page by changing the hash (e.g. the Coach panel's "Agrandir")
   onMount(() => {
     const follow = () => {
       const id = fromHash();
-      if (id && id !== current) current = id;
+      if (id && id !== current) { current = id; show(id); }
     };
     window.addEventListener('hashchange', follow);
     return () => window.removeEventListener('hashchange', follow);
   });
-  const active = $derived(tabs.find((t) => t.id === current));
 </script>
 
 <Backdrop />
 
 {#if state === 'loading'}
-  <div class="center muted">…</div>
+  <div class="center"><Logo size={40} /></div>
 {:else if state === 'offline'}
   <div class="center">
     <p>Serveur injoignable.</p>
@@ -95,11 +149,11 @@
   </div>
 {:else if state === 'login'}
   <Login {configured} onlogin={() => { state = 'app'; askSleep(); }} />
-{:else if active.full}
+{:else if shown?.tab.full}
   <!-- Monde: the whole screen, its own way back to the menu (the Eterland logo) -->
   <div class="fullpage">
-    {#key current}
-      <active.component {...active.props} go={select} oncommand={() => (palette = true)} onunauthorized={() => (state = 'login')} onlogout={logout} />
+    {#key shown.visit}
+      <shown.component {...shown.tab.props} go={select} oncommand={() => (palette = true)} onunauthorized={() => (state = 'login')} onlogout={logout} />
     {/key}
     <CommandPalette bind:open={palette} go={select} />
   </div>
@@ -116,14 +170,14 @@
       <p class="section">Espaces</p>
       {#each byGroup('main') as tab (tab.id)}
         <button class="nav" class:active={tab.id === current} class:parent={parentOf(current) === tab.id}
-          aria-current={tab.id === current ? 'page' : undefined} onclick={() => select(tab.id)}>
+          aria-current={tab.id === current ? 'page' : undefined} onpointerenter={() => ahead(tab.id)} onclick={() => select(tab.id)}>
           <Icon name={tab.icon} />{tab.label}
         </button>
         {#if tab.id === 'life'}
           <div class="sub" role="group" aria-label="Pages de Life">
             {#each byGroup('life') as page (page.id)}
               <button class="nav small" class:active={page.id === current} aria-current={page.id === current ? 'page' : undefined}
-                onclick={() => select(page.id)}><Icon name={page.icon} size={16} />{page.label}</button>
+                onpointerenter={() => ahead(page.id)} onclick={() => select(page.id)}><Icon name={page.icon} size={16} />{page.label}</button>
             {/each}
             {#each upcoming.life as u (u.label)}<span class="nav off small" title="Bientôt"><Icon name={u.icon} size={16} />{u.label}</span>{/each}
           </div>
@@ -133,7 +187,7 @@
       <div class="bottom">
         {#each byGroup('system') as tab (tab.id)}
           <button class="nav" class:active={tab.id === current} aria-current={tab.id === current ? 'page' : undefined}
-            onclick={() => select(tab.id)}><Icon name={tab.icon} />{tab.label}</button>
+            onpointerenter={() => ahead(tab.id)} onclick={() => select(tab.id)}><Icon name={tab.icon} />{tab.label}</button>
         {/each}
         {#each upcoming.system as u (u.label)}<span class="nav off" title="Bientôt"><Icon name={u.icon} />{u.label}</span>{/each}
       </div>
@@ -146,15 +200,17 @@
       <button class="nav" onclick={() => (palette = true)}><Icon name="command" />Commandes<kbd>⌘K</kbd></button>
       <button class="nav logout" onclick={logout}><Icon name="logout" />Déconnexion</button>
     </aside>
-    <main>
-      {#key current}
-        <active.component {...active.props} go={select} oncommand={() => (palette = true)} onunauthorized={() => (state = 'login')} onlogout={logout} />
+    <main bind:this={main}>
+      {#if broken}<div class="center"><p>Cette page n'a pas pu se charger.</p><button onclick={() => { broken = false; show(current); }}>Réessayer</button></div>{:else if !shown}<Skeleton />{:else}
+      {#key shown.visit}
+        <shown.component {...shown.tab.props} go={select} oncommand={() => (palette = true)} onunauthorized={() => (state = 'login')} onlogout={logout} />
       {/key}
+      {/if}
     </main>
     <nav class="tabbar" aria-label="Espaces">
       {#each byGroup('main') as tab (tab.id)}
         <button class:active={tab.id === current || parentOf(current) === tab.id} aria-current={tab.id === current ? 'page' : undefined}
-          onclick={() => select(tab.id)}>
+          onpointerenter={() => ahead(tab.id)} onclick={() => select(tab.id)}>
           <Icon name={tab.icon} size={22} /><span>{tab.label}</span>
         </button>
       {/each}

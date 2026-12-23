@@ -19,7 +19,7 @@
       </li>
     {/each}
   </ul>
-  <p class="count">{active} agent{active > 1 ? 's' : ''} actif{active > 1 ? 's' : ''} · {agents.length - active} à venir</p>
+  <p class="count">{active} agent{active > 1 ? 's' : ''} actif{active > 1 ? 's' : ''}{#if agents.length > active}<span> · {agents.length - active} à venir</span>{/if}</p>
 </div>
 
 <style>

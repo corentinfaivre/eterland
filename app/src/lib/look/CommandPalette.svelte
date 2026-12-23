@@ -8,7 +8,7 @@
   let { open = $bindable(false), go } = $props();
   let query = $state('');
   let index = $state(0);
-  let input;
+  let input = $state(null);
 
   const actions = $derived([
     ...tabs.map((t) => ({ id: `go-${t.id}`, label: t.label, hint: 'Ouvrir', icon: t.icon, run: () => go(t.id) })),

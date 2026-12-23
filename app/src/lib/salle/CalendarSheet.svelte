@@ -69,7 +69,7 @@
       <div><strong>{data.consistency.rate}<small>%</small></strong><span>semaines réussies</span></div>
     </div>
     <ul class="legend">
-      {#each shownPrograms as p (p.from)}<li><i style="background:{p.color}"></i>{p.label}{#if p.from}<small> depuis le {day(p.from)}</small>{/if}</li>{/each}
+      {#each shownPrograms as p (p.from)}<li><i style="background:{p.color}"></i>{p.label}{#if p.from}<small>&nbsp;depuis le {day(p.from)}</small>{/if}</li>{/each}
       <li><i class="dot" style="background:{DOTS.start}"></i>Début</li>
       <li><i class="dot" style="background:{DOTS.note}"></i>Note</li>
     </ul>

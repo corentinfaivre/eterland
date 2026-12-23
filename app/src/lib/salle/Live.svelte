@@ -222,7 +222,7 @@
   <div class="scroll">
     <section class="stats">
       <div><span>Durée</span><strong class="mono">{clock(elapsed)}</strong></div>
-      <div><span>Volume</span><strong>{num(volume)}<small> kg</small></strong></div>
+      <div><span>Volume</span><strong>{num(volume)}<small>&nbsp;kg</small></strong></div>
       <div><span>Séries</span><strong>{doneSets.filter((s) => s.type !== 'warmup').length}</strong></div>
       <div class="mini"><Body values={worked} {labels} relative height={58} interactive={false} /></div>
     </section>

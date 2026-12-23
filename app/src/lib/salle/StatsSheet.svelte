@@ -67,14 +67,14 @@
           </div>
         </div>
         <div class="runs">
-          <div><span>Série en cours</span><strong>{data.streak.current}<small> sem.</small></strong></div>
-          <div><span>Meilleure série</span><strong>{data.streak.best}<small> sem.</small></strong></div>
+          <div><span>Série en cours</span><strong>{data.streak.current}<small>&nbsp;sem.</small></strong></div>
+          <div><span>Meilleure série</span><strong>{data.streak.best}<small>&nbsp;sem.</small></strong></div>
           <div><span>Dernière séance</span><strong>{data.streak.since === null ? '—' : data.streak.since === 0 ? "auj." : data.streak.since}<small>{data.streak.since ? ' j' : ''}</small></strong></div>
         </div>
       </div>
       <div class="kpis">
         <div><span>Séances</span><strong>{data.totals.sessions}</strong></div>
-        <div><span>Volume</span><strong>{(data.totals.volume / 1000).toFixed(1).replace('.', ',')}<small> t</small></strong></div>
+        <div><span>Volume</span><strong>{(data.totals.volume / 1000).toFixed(1).replace('.', ',')}<small>&nbsp;t</small></strong></div>
         <div><span>Séries</span><strong>{num(data.totals.sets)}</strong></div>
         <div><span>Temps total</span><strong>{minutes(data.totals.minutes)}</strong></div>
         <div><span>Durée moyenne</span><strong>{minutes(data.totals.avg_minutes)}</strong></div>

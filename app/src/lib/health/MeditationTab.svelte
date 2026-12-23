@@ -77,16 +77,17 @@
         </ol>
       </div>
     </section>
+  {:else if !data && !error}<div class="soon" aria-hidden="true"></div>
   {/if}
 
   <section class="stats">
     <div class="stat hero" style="--i:0">
       <span>Série</span>
-      <strong>{data?.streak ?? 0}<small> jour{data?.streak === 1 ? '' : 's'}</small></strong>
+      <strong>{data?.streak ?? 0}<small>&nbsp;jour{data?.streak === 1 ? '' : 's'}</small></strong>
       <em>{data?.done_today ? 'Fait aujourd\'hui ✓' : data?.streak ? 'Médite aujourd\'hui pour la garder' : 'Commence aujourd\'hui'}</em>
     </div>
-    <div class="stat" style="--i:1"><span>Cette semaine</span><strong>{data?.week_minutes ?? 0}<small> min</small></strong></div>
-    <div class="stat" style="--i:2"><span>Au total</span><strong>{data?.total_minutes ?? 0}<small> min</small></strong><em>{data?.count ?? 0} séance{data?.count === 1 ? '' : 's'}</em></div>
+    <div class="stat" style="--i:1"><span>Cette semaine</span><strong>{data?.week_minutes ?? 0}<small>&nbsp;min</small></strong></div>
+    <div class="stat" style="--i:2"><span>Au total</span><strong>{data?.total_minutes ?? 0}<small>&nbsp;min</small></strong><em>{data?.count ?? 0} séance{data?.count === 1 ? '' : 's'}</em></div>
     <div class="stat" style="--i:3"><span>Humeur</span><strong>{data?.mood_lift != null ? `${data.mood_lift > 0 ? '+' : ''}${String(data.mood_lift).replace('.', ',')}` : '—'}</strong><em>en moyenne après une séance</em></div>
   </section>
 
@@ -145,6 +146,8 @@
 {/if}
 
 <style>
+  .soon { height: 165px; border-radius: 22px; background: var(--surface); }        /* the programme's place while it loads */
+  @media (max-width: 700px) { .soon { height: 358px; } }
   .medit { display: flex; flex-direction: column; gap: 0.8rem; }
   .err { color: var(--bad, #c0392b); }
   .muted { margin: 0; color: var(--muted); font-size: 0.76rem; }

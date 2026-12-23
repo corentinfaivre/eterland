@@ -125,7 +125,7 @@
   });
 </script>
 
-<header class="top">
+<header class="topbar">
   <h2>{title}</h2>
   <span>
     {#if BELL[push]}<button class="link bell" class:on={push === 'on'} onclick={bell}

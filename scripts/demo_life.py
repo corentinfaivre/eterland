@@ -112,6 +112,19 @@ def seed(db: Database, today: date, now: datetime) -> None:
         db.set_life_mark(d.isoformat(), "water", str(6 + back % 4), stamp)
         review.confirm_day(db, d, stamp)
 
+    # A month of water, mood and energy, higher after a good night
+    from core import sleep as nights
+    nights.ensure(db)
+    slept = {r["date"]: nights.minutes(r["bed"], r["wake"]) for r in db.conn.execute("SELECT date, bed, wake FROM sleep")}
+    for back in range(1, 90):
+        d = (today - timedelta(days=back)).isoformat()
+        good = slept.get(d, 400 + (back * 37) % 110) >= 450
+        if back % 9 != 5:
+            db.set_life_mark(d, "mood", str(max(1, min(5, 3 + good + (back * 7) % 3 - 1))), now)
+            db.set_life_mark(d, "energy", str(max(1, min(5, 2 + good + (back * 5) % 3))), now)
+        if back % 11 and (d, "water") not in db.life_marks(d):
+            db.set_life_mark(d, "water", str(6 + (back * 5) % 6), now)
+
     # Today, up to `now`
     t = today.isoformat()
     db.log_weight(t, 70.62, at(today, "07:22"))
@@ -1097,7 +1110,7 @@ def main() -> None:
     mails = seed_mail(db, service, folder, now)
     app = create_app(WebStore(folder / "demo.db"), passwords,
                      CoachClient(base_url="http://milon.demo", key="demo", transport=fake_milon()), life=service,
-                     monitor=monitor, studio=seed_studio(folder, now), money=money, mail=mails, memory=memory)
+                     monitor=monitor, studio=seed_studio(folder, now), money=money, memory=memory, mail=mails)
     print(f"Démo : http://127.0.0.1:{args.port}/#life, /#salle, /#finance, /#notes  (mot de passe : demo)")
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
