@@ -111,6 +111,7 @@ ADDED = {
     "series": "TEXT NOT NULL DEFAULT ''",
     "episode": "INTEGER",
     "remote_id": "TEXT NOT NULL DEFAULT ''",    # its id at the publishing service
+    "gone_id": "TEXT NOT NULL DEFAULT ''",      # the id of a post the person deleted from TikTok, before this one
     "pub_tries": "INTEGER NOT NULL DEFAULT 0",
     "pub_round": "INTEGER NOT NULL DEFAULT 0",  # a new number = a new post, not the same one sent again
     "cleaned": "INTEGER NOT NULL DEFAULT 0",    # 1 = its video must leave the server, 2 = done
@@ -599,11 +600,22 @@ class AtelierStore(atelier_series.SeriesMixin):
         return self.job(job_id)
 
     @_locked
-    def move(self, job_id: int, now: datetime, day: date | None = None, who: str = "moi", why: str = "") -> dict:
-        """Décaler: this video to `day` (default: the day after); the next ones move on only if they collide."""
+    def move(self, job_id: int, now: datetime, day: date | None = None, who: str = "moi", why: str = "", slot: str = "") -> dict:
+        """Décaler: this video to `day` (default: the day after); the next ones move on only if they collide.
+        slot: the hour asked by the person; alone, the day stays the same."""
         job = self.job(job_id)
         if job["state"] in (*DONE, "publishing"):
             raise AtelierError("cette vidéo part ou est déjà partie")
+        if slot:
+            same_day = day is None or day.isoformat() == job["planned_date"]
+            self._ahead(day or date.fromisoformat(job["planned_date"]), slot, now)
+            self._set(job_id, now, slot=slot)
+            if same_day and not job["asap"]:
+                self._set(job_id, now, state="ready" if job["state"] == "notified" else job["state"])
+                self.log(job_id, now, who, "planned", "info", why or f"Sortie à {slot.replace(':', ' h ')}")
+                return self.job(job_id)
+            day = day or date.fromisoformat(job["planned_date"])
+            why = why or f"Décalée au {day:%d/%m} à {slot.replace(':', ' h ')}"
         given = day is not None
         day = day or max(date.fromisoformat(job["planned_date"]), now.date()) + timedelta(days=1)
         if day < now.date():
@@ -628,6 +640,30 @@ class AtelierStore(atelier_series.SeriesMixin):
             self._set(job_id, now, state="ready")
         for s in self.series():
             self._number(s["id"])
+        return self.job(job_id)
+
+    @staticmethod
+    def _ahead(day: date, slot: str, now: datetime) -> None:
+        if datetime.combine(day, time.fromisoformat(slot), tzinfo=now.tzinfo) <= now:
+            raise AtelierError("cette heure est déjà passée")
+
+    @_locked
+    def repost(self, job_id: int, now: datetime, day: date | None, slot: str) -> dict:
+        """The person deleted this video from TikTok: it goes out again, as a new post, with new figures."""
+        job, day = self.job(job_id), day or now.date()
+        if job["state"] != "published":
+            raise AtelierError("cette vidéo n'est pas publiée")
+        if job["cleaned"]:
+            raise AtelierError("son fichier n'est plus sur le serveur")
+        if not slot:
+            raise AtelierError("donne une heure")
+        self._ahead(day, slot, now)
+        if self._taken(day.isoformat(), job_id):
+            raise AtelierError("ce jour a déjà ses vidéos")
+        self.conn.execute("DELETE FROM video_stats WHERE job_id = ?", (job_id,))
+        self._set(job_id, now, state="ready", planned_date=day.isoformat(), slot=slot, asap=0, stopped=0, url="", published_at=None,
+                  gone_id=job["remote_id"] or job["gone_id"], remote_id="", retry_at=None, pub_tries=0, pub_round=job["pub_round"] + 1)
+        self.log(job_id, now, "moi", "planned", "info", f"Supprimée de TikTok, republiée le {day:%d/%m} à {slot.replace(':', ' h ')}")
         return self.job(job_id)
 
     @_locked

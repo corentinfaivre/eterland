@@ -117,6 +117,7 @@ class FeedbackBody(BaseModel):
 
 class MoveBody(BaseModel):
     day: date | None = None
+    slot: str = Field(default="", pattern=r"^(([01]\d|2[0-3]):[0-5]\d)?$")
 
 
 class PublishedBody(BaseModel):
@@ -298,7 +299,12 @@ class AtelierService:
                 if not self._readable(video):
                     raise publisher.PublishError("le fichier de la vidéo est introuvable", False)
                 key = uuid.uuid5(uuid.NAMESPACE_URL, f"eterland:{job['slug']}:{job['created_at']}:{job['pub_round']}")
-                self.store.sent(job["id"], now, out.publish(video, text, str(key)))
+                sent = out.publish(video, text, str(key))
+                if sent == job["gone_id"]:          # refused as a copy: nothing new went online
+                    self.store.publish_failed(job["id"], now, "le service la prend pour la vidéo que tu as supprimée. Change un mot "
+                                              "de la légende, puis redonne-lui une heure", False, refused=True)
+                    continue
+                self.store.sent(job["id"], now, sent)
             except publisher.PublishError as exc:
                 self.store.publish_failed(job["id"], self.now(), str(exc), exc.again)
                 self.did("pheme", f"Envoi : {job['title']}", str(exc))
@@ -412,14 +418,15 @@ class AtelierService:
                            for s in self.store.series()],
                 "repertoire_deja_raconte": [r["title"] for r in self.store.register()][:200],
                 "publication_automatique": self.store.auto_publish(), "chiffres": self.results(), "compte": self.store.get("audience"),
-                "videos": [{"id": j["id"], "titre": j["title"], "jour": j["planned_date"], "essai": bool(j["asap"]),
+                "videos": [{"id": j["id"], "titre": j["title"], "jour": j["planned_date"], "heure": self.store.hour_of(j), "essai": bool(j["asap"]),
                             "etat": j["state"], "etape": j["running_step"], "note": j["score"], "bloque": j["blocker"],
                             "attend": self.store.waiting(j, now), "ajoutee_par_la_personne": bool(j["own"]), "lien": j["url"]}
                            for j in self.store.jobs()],
                 "pauses": pauses.active(self.store.conn, now)}
 
     def do(self, a: dict) -> str:
-        """One action Calliope asks for. Only these; none of them publishes or turns publishing on. Returns the line shown in the chat."""
+        """One action Calliope asks for. Only these; none turns publishing on, and only `repost` sends a
+        video out again, one the person says they deleted. Returns the line shown in the chat."""
         now, store = self.now(), self.store
         day = lambda: date.fromisoformat(str(a["day"])) if a.get("day") else None  # noqa: E731
         try:
@@ -442,8 +449,13 @@ class AtelierService:
                                      a["numbered"] if isinstance(a.get("numbered"), bool) else None)
                 return f"✓ Série **{s['name']}**, entre {s['from']} et {s['to']}"
             if kind == "move":
-                job = store.move(int(a["id"]), now, day())
-                return f"✓ **{job['title']}** passe au {date.fromisoformat(job['planned_date']):%d/%m}"
+                body = MoveBody(day=day(), slot=a.get("slot") or "")
+                job = store.move(int(a["id"]), now, body.day, slot=body.slot)
+                return f"✓ **{job['title']}** sort le {date.fromisoformat(job['planned_date']):%d/%m} à {store.hour_of(job)}"
+            if kind == "repost":
+                body = MoveBody(day=day(), slot=a.get("slot") or "")
+                job = self.repost(int(a["id"]), body.day, body.slot)
+                return f"✓ **{job['title']}** ressort le {date.fromisoformat(job['planned_date']):%d/%m} à {job['slot']}"
             if kind == "cancel":
                 return f"✓ Annulée : **{self.cancel(int(a['id']))['title']}**"
             if kind == "feedback":
@@ -535,6 +547,12 @@ class AtelierService:
                 out.append({"id": job["id"], "title": job["title"], "published_at": job["published_at"], "file": video.name,
                             "size": sum(f.stat().st_size for f in self.folder(job).glob("*.mp4")) or video.stat().st_size})
         return out
+
+    def repost(self, job_id: int, day: date | None, slot: str) -> dict:
+        job = self.store.job(job_id)
+        if not self._readable(self.folder(job) / f"{job['slug']}{job['ext']}"):
+            raise AtelierError("son fichier n'est plus sur le serveur")
+        return self.store.repost(job_id, self.now(), day, slot)
 
     def clean_up(self, ids: list[int]) -> None:
         for job in self.store.clean_up(ids, self.now()):
@@ -654,7 +672,11 @@ def router(service: AtelierService, user) -> APIRouter:
 
     @r.post("/jobs/{job_id}/move", dependencies=me)
     def move(job_id: int, body: MoveBody):
-        return service.detail(do(store.move, job_id, service.now(), body.day))
+        return service.detail(do(store.move, job_id, service.now(), body.day, slot=body.slot))
+
+    @r.post("/jobs/{job_id}/repost", dependencies=me)
+    def repost(job_id: int, body: MoveBody):
+        return service.detail(do(service.repost, job_id, body.day, body.slot))
 
     @r.post("/jobs/{job_id}/texts", dependencies=me)
     def texts(job_id: int, body: TextsBody):

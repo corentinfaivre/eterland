@@ -1039,3 +1039,54 @@ def test_the_share_of_the_five_hours(store):
     store.usage(T0, {**week, "five": 20, "five_resets": "x"}, {**week, "week": 11, "five": 32, "five_resets": "x"}, job)
     store.usage(T0, {**week, "five": 90, "five_resets": "x"}, {**week, "five": 6, "five_resets": "y"}, job)
     assert store.usage_five(job) == 18 and store.usage_of(job) == 1
+
+
+def test_the_person_changes_only_the_hour(studio, outlet):
+    s, job = studio.service.store, my_video(studio)
+    r = studio.post(f"/api/atelier/jobs/{job}/move", json={"slot": "17:00"})
+    assert r.status_code == 200 and (r.json()["planned_date"], r.json()["slot"]) == ("2027-01-04", "17:00")
+    r = studio.post(f"/api/atelier/jobs/{job}/move", json={"day": "2027-01-05", "slot": "22:00"}).json()
+    assert (r["planned_date"], r["slot"]) == ("2027-01-05", "22:00")
+    studio.clock[0] = at(5, 21)
+    assert studio.post(f"/api/atelier/jobs/{job}/move", json={"slot": "20:59"}).status_code == 422
+    assert "✓" in studio.service.do({"do": "move", "id": job, "slot": "21:30"}) and s.hour_of(s.job(job)) == "21:30"
+    assert "✗" in studio.service.do({"do": "move", "id": job, "slot": "9h"})
+
+
+def test_a_video_deleted_from_tiktok_goes_out_again_as_a_new_post(studio, outlet):
+    s, job = studio.service.store, my_video(studio)
+    s.put("auto_publish", True)
+    assert studio.post(f"/api/atelier/jobs/{job}/repost", json={"slot": "22:00"}).status_code == 422       # not online yet
+    studio.clock[0] = at(4, 19, 1)
+    s.tick(studio.clock[0])
+    studio.service.publish()
+    outlet.answers = [{"state": "published", "url": "https://www.tiktok.com/@chronoglyphe.fr/video/1"}]
+    studio.service.publish()
+    studio.service.read_stats()
+    first = s.job(job)["remote_id"]
+    assert s.job(job)["state"] == "published" and first
+    for wrong in ({}, {"slot": "18:00"}):               # no hour, an hour already gone
+        assert studio.post(f"/api/atelier/jobs/{job}/repost", json=wrong).status_code == 422
+    r = studio.post(f"/api/atelier/jobs/{job}/repost", json={"slot": "22:00"}).json()
+    assert (r["state"], r["planned_date"], r["slot"], r["url"]) == ("ready", "2027-01-04", "22:00", "")
+    assert not s.conn.execute("SELECT 1 FROM video_stats").fetchone()
+    s.tick(at(4, 21, 59))
+    assert s.job(job)["state"] == "ready"
+    studio.clock[0] = at(4, 22)
+    s.tick(studio.clock[0])
+    studio.service.publish()
+    assert s.job(job)["state"] == "publishing" and s.job(job)["remote_id"] not in ("", first)
+    assert len({x[-1] for x in outlet.sent}) == 2       # two keys: two posts
+
+
+def test_a_copy_refused_by_the_service_is_never_shown_as_online(studio, outlet):
+    s, job = studio.service.store, my_video(studio)
+    s.put("auto_publish", True)
+    s._set(job, at(4, 12), state="published", published_at=at(4, 12).isoformat(), remote_id="old")
+    studio.clock[0] = at(4, 13)
+    studio.post(f"/api/atelier/jobs/{job}/repost", json={"slot": "22:00"})
+    outlet.publish = lambda *_: "old"
+    studio.clock[0] = at(4, 22)
+    s.tick(studio.clock[0])
+    studio.service.publish()
+    assert s.job(job)["state"] == "notified" and any("Publication impossible" in n["title"] for n in s.to_send(at(4, 22, 1)))

@@ -15,8 +15,9 @@
   let busy = $state('');
   let text = $state('');
   let url = $state('');
-  let mode = $state('');          // '' | correct | redo | move | cancel
+  let mode = $state('');          // '' | correct | redo | move | repost | cancel
   let day = $state('');
+  let slot = $state('');
   let doc = $state('');
   let copied = $state('');
   let editing = $state(false);
@@ -62,6 +63,11 @@
       setTimeout(() => (copied = ''), 1800);
     } catch { error = 'La copie a été refusée par le navigateur : sélectionne le texte à la main.'; }
   }
+  function plan(name) {           // the form starts from the hour the video has now
+    mode = mode === name ? '' : name;
+    day = name === 'repost' || d.planned_date < today ? today : d.planned_date;
+    slot = name === 'repost' ? '' : d.slot;
+  }
   const l = $derived(d ? look(d) : null);
   const src = (k) => api.studio.file(d.id, d.files[k]);
   const video = $derived(d?.files.video ? 'video' : d?.files.draft ? 'draft' : null);
@@ -75,6 +81,11 @@
   const cost = $derived(d ? d.events.reduce((a, e) => a + (e.cost_usd ?? 0), 0) : 0);
   const journal = $derived(d ? d.events.filter((e, i) => e.result !== 'start' || i === d.events.length - 1).reverse() : []);
 </script>
+
+{#snippet moment()}
+  <div class="moment"><label>Jour<input type="date" min={today} required bind:value={day} /></label>
+    <label>Heure<input type="time" required bind:value={slot} /></label></div>
+{/snippet}
 
 <Sheet bind:open label={d?.title ?? 'Vidéo'} wide>
   {#snippet head()}<h2>{d?.title ?? '…'}</h2>
@@ -164,12 +175,15 @@
         {/if}
         {#if d.url}<a href={d.url} target="_blank" rel="noopener noreferrer">Voir sur TikTok</a>{/if}
 
+        {#if d.state === 'published' && d.files.video}
+          <div class="btns quiet"><button onclick={() => plan('repost')} aria-expanded={mode === 'repost'}>Republier</button></div>
+        {/if}
         {#if !over}
           <div class="btns quiet">
             {#if outside && d.state === 'ready'}<button onclick={() => copy('request', request(d, today))}>{copied === 'request' ? 'Copiée, colle-la dans Eterland Social' : 'Demander une nouvelle version'}</button>
             {:else if finished && d.state !== 'held' && !d.own}<button onclick={() => (mode = mode === 'redo' ? '' : 'redo')} aria-expanded={mode === 'redo'}>Faire un retour</button>{/if}
             {#if !finished && !d.stopped && !d.own && (d.state !== 'planned' || d.running_step) && d.state !== 'blocked'}<button disabled={!!busy} onclick={() => act('pause')}>Mettre en pause</button>{/if}
-            <button onclick={() => (mode = mode === 'move' ? '' : 'move')} aria-expanded={mode === 'move'}>Décaler</button>
+            <button onclick={() => plan('move')} aria-expanded={mode === 'move'}>Changer la date ou l'heure</button>
             <button onclick={() => (mode = mode === 'cancel' ? '' : 'cancel')} aria-expanded={mode === 'cancel'}>Annuler la vidéo</button>
           </div>
         {/if}
@@ -184,9 +198,16 @@
             </div>
           </div>
         {:else if mode === 'move'}
-          <div class="ask"><label>Nouveau jour<input type="date" min={today} bind:value={day} /></label>
+          <form class="ask" onsubmit={(e) => { e.preventDefault(); act('move', { day, slot: slot === d.slot ? '' : slot }); }}>
+            {@render moment()}
             <p class="muted small">Les vidéos suivantes se décalent seulement si leur jour est pris.</p>
-            <button class="main" disabled={!!busy} onclick={() => act('move', { day: day || null })}>{day ? 'Décaler' : 'Décaler d’un jour'}</button></div>
+            <button class="main" disabled={!!busy || (day === d.planned_date && slot === d.slot)}>Enregistrer</button></form>
+        {:else if mode === 'repost'}
+          <form class="ask" onsubmit={(e) => { e.preventDefault(); act('repost', { day, slot }); }}>
+            <p>À utiliser seulement si tu l'as supprimée de TikTok, sinon elle y sera deux fois.</p>
+            {@render moment()}
+            <p class="muted small">C'est le même fichier qui repart. Ses anciens chiffres sont effacés. Tu pourras modifier la légende avant l'heure.</p>
+            <button class="main" disabled={!!busy}>Republier à cette heure</button></form>
         {:else if mode === 'cancel'}
           <div class="ask"><p>Annuler « {d.title} » ? {d.source ? 'Le fichier est supprimé du Studio, et Dédale ne la refait pas tout seul.' : d.own ? 'Le fichier est supprimé du Studio, garde ta copie.' : 'Les fichiers restent sur le serveur, mais la vidéo sort de la file.'}</p>
             <button class="danger" disabled={!!busy} onclick={() => act('cancel')}>Oui, annuler la vidéo</button></div>
@@ -241,6 +262,8 @@
   .ask .muted { color: inherit; opacity: 0.85; }
   label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.86rem; font-weight: 500; }
   label input, textarea { font-size: 1rem; font-weight: 400; resize: vertical; }
+  .moment { display: flex; gap: 0.7rem; flex-wrap: wrap; }
+  .moment label { flex: 1 1 8rem; }
   audio { width: 100%; }
   a { color: inherit; text-underline-offset: 3px; font-size: 0.9rem; }
   .btns { display: flex; gap: 0.5rem; flex-wrap: wrap; }
