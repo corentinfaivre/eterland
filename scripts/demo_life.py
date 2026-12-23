@@ -415,6 +415,17 @@ def fake_milon():
             await asyncio.sleep(5)
             answer = "```json\n" + json.dumps(estimate, ensure_ascii=False) + "\n```"
             tool = 'event: hermes.tool.progress\ndata: {"tool": "search_foods"}\n\n'
+        elif "[Mission — consigne" in text:
+            await asyncio.sleep(3)
+            task = text.rsplit("[Fin de la consigne]", 1)[-1].strip()
+            steps = [{"agent": "joseph", "tache": "Fais le point sur mes abonnements et dis-moi quoi arrêter"}]
+            if "séance" in task or "salle" in task:
+                steps = [{"agent": "coach", "tache": "Quelle séance ce soir, et quoi manger avant ?"}]
+            answer = "Je confie ça.\n```confier\n" + json.dumps(steps, ensure_ascii=False) + "\n```"
+            tool = 'event: hermes.tool.progress\ndata: {"tool": "get_today"}\n\n'
+        elif text.startswith("[Mission confiée"):
+            await asyncio.sleep(5)
+            answer, tool = "Ce soir **Upper B** à 18 h. Avant, vers 16 h 30 : une banane et un bol de flocons d'avoine.", ""
         elif text.startswith("[Mnémosyne"):
             await asyncio.sleep(1.2)
             answer = ("Tu en parles dans trois notes :\n\n- [[Le sommeil en trois idées]] : la régularité compte plus que la durée.\n"
@@ -532,6 +543,36 @@ def seed_system(folder: Path, now: datetime):
     ]
     from core import agents as agents_mod
     return Monitor(store, config, sampler=DemoSampler(), agents=agents_mod.registry)
+
+
+def seed_qg(folder: Path, now: datetime):
+    """The QG: two missions, a few memories, and an alert explained by Heimdall."""
+    from core.qg import Memory, QGStore
+    from core.system import SystemStore
+    store = QGStore(folder / "demo.db")
+    ago = lambda **k: now - timedelta(**k)  # noqa: E731
+    m = store.add_mission("Passe mon objectif d'eau à 10 verres par jour", ago(minutes=25))
+    store.set_mission(m["id"], "cours", ago(minutes=25), "Je confie ça à Thémis, elle tient les réglages.")
+    store.add_step(m["id"], "reglages", "Passe l'objectif d'eau à 10 verres par jour", ago(minutes=24), "question",
+                   "Ton objectif passerait de **8** à **10 verres** par jour, dès demain. Tu confirmes ?")
+    store.settle(m["id"], ago(minutes=24))
+    m = store.add_mission("Ajoute « rendre le projet réseaux » vendredi, en priorité haute", ago(hours=3))
+    store.add_step(m["id"], "athena", m["text"], ago(hours=3), "livre", "C'est noté : **Rendre le projet réseaux**, vendredi, priorité haute.")
+    store.settle(m["id"], ago(hours=3))
+    for text, kind, scope in (("Cours du lundi au vendredi, libre après 17 h 30 la plupart du temps", "fait", ""),
+                              ("Allergique aux noix de cajou", "fait", ""), ("Réponds-moi en trois phrases au plus", "preference", ""),
+                              ("Tutoiement, sans emoji", "preference", ""), ("Ne déplace jamais un cours sans me demander", "regle", ""),
+                              ("Le vendredi soir reste libre", "regle", ""), ("Un plan trop chargé, je ne le tiens pas", "lecon", ""),
+                              ("Genou droit fragile : pas de squat bulgare", "fait", "coach"), ("Séances de moins de 75 minutes", "preference", "coach"),
+                              ("Budget abonnements : 40 € par mois au plus", "regle", "joseph")):
+        store.remember(text, ago(days=2), kind, scope)
+    store.remember("Il dort mieux quand il lit avant de se coucher", ago(hours=9), "lecon", source="coach")
+    alerts = SystemStore(folder / "demo.db")
+    ts = int(ago(minutes=12).timestamp())
+    alerts.raise_alert("disk", "warn", "Disque presque plein", "87 % du disque utilisé (seuil 85 %).", ts)
+    alerts.explain_alert(alerts.open_alert("disk")["id"], "Le disque est plein à 87 %, surtout à cause des vidéos déjà publiées.",
+                         "Ouvre le Studio et fais le ménage des vidéos publiées.")
+    return Memory(store)
 
 
 DEMO_BRIEFING = """# Briefing de démonstration
@@ -701,7 +742,7 @@ class DemoJoseph:
         import asyncio
         t = brief["totaux"]
         fr = lambda v: f"{v:.2f} €".replace(".", ",")  # noqa: E731
-        await asyncio.sleep(0.8)
+        await asyncio.sleep(7 if "[Mission" in text else 0.8)
         yield {"type": "delta", "text": (
             f"Ce mois te coûte **{fr(t['month'])}**, dont {fr(t['paid'])} déjà prélevés.\n\n"
             "Deux choses à regarder :\n\n- **Canva** : tu m'as dit t'en servir rarement.\n"
@@ -984,6 +1025,7 @@ def main() -> None:
     passwords = PasswordFile(folder / "web_auth.json")
     passwords.set("demo")
     monitor = seed_system(folder, now)
+    memory = seed_qg(folder, now)
     service = LifeService(db, EXAMPLE_HOME / "config", clock=clock)
     seed_notes(db, now)
     if not args.empty_finance:
@@ -993,7 +1035,7 @@ def main() -> None:
     mails = seed_mail(db, service, folder, now)
     app = create_app(WebStore(folder / "demo.db"), passwords,
                      CoachClient(base_url="http://milon.demo", key="demo", transport=fake_milon()), life=service,
-                     monitor=monitor, studio=seed_studio(folder, now), money=money, mail=mails)
+                     monitor=monitor, studio=seed_studio(folder, now), money=money, mail=mails, memory=memory)
     print(f"Démo : http://127.0.0.1:{args.port}/#life, /#salle, /#finance, /#notes  (mot de passe : demo)")
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 

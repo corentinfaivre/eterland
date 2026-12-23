@@ -186,6 +186,20 @@ export const api = {
     trade: (id, body) => request('POST', `/api/finance/assets/${id}/trades`, body),
     removeTrade: (id) => request('DELETE', `/api/finance/trades/${id}`),
   },
+  // The QG: missions given to Athéna, planning of the team, memory the agents share.
+  qg: {
+    missions: () => request('GET', '/api/qg/missions'),
+    send: (text) => request('POST', '/api/qg/missions', { text }),
+    answer: (id, step, text) => request('POST', `/api/qg/missions/${id}/steps/${step}`, { text }),
+    again: (id) => request('POST', `/api/qg/missions/${id}/again`),
+    done: (id) => request('POST', `/api/qg/missions/${id}/done`),
+    remove: (id) => request('DELETE', `/api/qg/missions/${id}`),
+    planning: () => request('GET', '/api/qg/planning'),
+    brain: () => request('GET', '/api/qg/brain'),
+    remember: (body, id) => request(id ? 'PUT' : 'POST', `/api/qg/brain${id ? `/${id}` : ''}`, body),
+    forget: (id) => request('DELETE', `/api/qg/brain/${id}`),
+    guide: (agent, file) => request('GET', `/api/qg/guides/${encodeURIComponent(agent)}/${file.split('/').map(encodeURIComponent).join('/')}`),
+  },
   pauses: {
     all: () => request('GET', '/api/pauses'),
     pause: (scope, target, hours, reason = '') => request('POST', '/api/pauses', { scope, target, hours, reason }),

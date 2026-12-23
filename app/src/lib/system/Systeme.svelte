@@ -228,7 +228,7 @@
                     <span class="txt"><b>{a.title}</b><span>{a.resolved_at ? `Réglée ${ago(a.resolved_at, data.now)}` : `Depuis ${duration(data.now - a.started_at)}`}</span></span>
                     <span class="t">{when(a.started_at)}</span>
                   </button>
-                  {#if unfold === a.id}<p class="detail">{a.detail}</p>{/if}
+                  {#if unfold === a.id}<p class="detail">{a.detail}</p>{#if a.why}<p class="detail"><b>Heimdall</b> : {a.why} {a.advice}</p>{/if}{/if}
                 </li>
               {/each}
             </ul>

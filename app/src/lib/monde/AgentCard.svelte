@@ -5,7 +5,7 @@
   import Icon from '../look/Icon.svelte';
   import { when, ago, duration, STATE } from '../system/format.js';
 
-  let { agent, pole, sprite, onclose, onchat, onisland } = $props();
+  let { agent, pole, sprite, onclose, onchat, onisland, alert = null, paused = false, onpause = null, onmission = null } = $props();
   let data = $state(null);
   let error = $state('');
 
@@ -32,6 +32,13 @@
   </header>
 
   <p class="state {status.tone}"><i></i><b>{status.label}</b>{agent.act ? ` · ${agent.act}` : ''}</p>
+
+  {#if alert?.why}
+    <section class="alert" class:over={alert.resolved_at}>
+      <h3>{alert.resolved_at ? 'Dernière alerte, réglée' : 'Alerte en cours'}</h3>
+      <b>{alert.title}</b><p>{alert.why}</p><p class="do">{alert.advice}</p>
+    </section>
+  {/if}
 
   {#if error}
     <p class="err">{error}</p>
@@ -66,7 +73,9 @@
   <footer>
     {#if data?.chat && data.active}<button class="primary" onclick={() => onchat(data)}>Parler à {agent.nom}</button>
     {:else if data?.page === 'studio'}<button class="primary" onclick={() => onchat(data)}>Ouvrir le Studio</button>{/if}
+    {#if onmission}<button class="secondary" onclick={onmission}>Confier une mission</button>{/if}
     <button class="secondary" onclick={onisland}>Voir son île</button>
+    {#if onpause && data?.active}<button class="secondary" onclick={onpause}>{paused ? 'Reprendre' : 'Mettre en pause'}</button>{/if}
   </footer>
 </article>
 
@@ -87,6 +96,8 @@
   .state { display: flex; align-items: center; gap: 0.5rem; margin: 0.2rem 0 0.2rem; padding: 0.65rem 0.8rem; border-radius: 14px; background: var(--hover); font-size: 0.88rem; }
   .state i { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--muted); flex: none; }
   .state.run i, .state.good i { background: var(--good); } .state.bad i { background: var(--bad); }
+  .alert { padding: 0.75rem 0.85rem; border-radius: 14px; background: color-mix(in srgb, var(--bad) 12%, var(--surface)); font-size: 0.9rem; line-height: 1.45; margin-top: 0.4rem; }
+  .alert.over { background: var(--hover); } .alert h3 { margin: 0 0 0.4rem; } .alert p { margin: 0.2rem 0 0; } .alert .do { font-weight: 600; }
   h3 { margin: 0.8rem 0 0.35rem; font: 600 0.68rem/1 var(--font-ui); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
   .job { margin: 0; line-height: 1.5; font-size: 0.93rem; }
   .chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
@@ -99,7 +110,7 @@
   .runs li { display: flex; justify-content: space-between; gap: 0.6rem; } .runs li.bad span { color: var(--bad); }
   .runs span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .runs time { color: var(--muted); flex: none; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); font-size: 0.88rem; } .small { font-size: 0.76rem; margin-top: 0.6rem; } .err { color: var(--bad); font-size: 0.86rem; }
-  footer { display: flex; gap: 0.5rem; margin-top: auto; padding-top: 1rem; }
-  footer button { flex: 1; padding: 0.8rem 0.9rem; border-radius: 14px; font: 600 0.9rem/1.1 var(--font-ui); border: none; }
+  footer { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: auto; padding-top: 1rem; }
+  footer button { flex: 1 1 8.5rem; padding: 0.8rem 0.9rem; border-radius: 14px; font: 600 0.9rem/1.1 var(--font-ui); border: none; }
   .primary { background: var(--text); color: var(--canvas); } .secondary { background: var(--hover); color: var(--text); }
 </style>

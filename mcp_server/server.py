@@ -22,6 +22,7 @@ from core import home
 from core.planner import build_day_plan, calendar_known, plan_day
 from core.program import load_program, topup
 from core import agenda, briefing, consistency, feats, meditation, notes, settings as app_settings, sleep, nutrition, overrides, review, shopping, stats
+from core.qg import QGError, QGStore
 from core.rich import send_rich_sync
 from core.views import review_view, week_review_view
 from core.wake import set_wake as apply_wake_change
@@ -1176,6 +1177,18 @@ def journal_write(text: str | None = None, day: str | None = None, append: bool 
     agenda.save_journal(DB, now(), target, text, gratitude, highlight, mood, energy)
     DB.audit(now(), "coach", "journal_write", target.isoformat())
     return {"ok": True, "day": target.isoformat()}
+
+
+@server.tool()
+def remember(text: str, kind: str = "fait", agent: str = "coach") -> dict:
+    """Propose un souvenir pour toute l'équipe d'agents : une phrase courte et durable sur l'utilisateur.
+    kind = fait, preference, regle ou lecon ; agent = qui propose (coach ou athena). Il ne compte qu'une fois
+    validé par l'utilisateur dans Monde > Cerveau. Pas pour une donnée du jour (repas, poids, séance, to-do)."""
+    try:
+        QGStore(DB_PATH).remember(text, now(), kind, source="athena" if agent == "athena" else "coach")
+    except QGError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, "state": "à valider par l'utilisateur"}
 
 
 # ---------------------------------------------------------------------- mail (read only) and Drive

@@ -29,6 +29,7 @@ class JosephClient:
         """sessions: get(day) / set(day, id), so that a conversation goes on during the day."""
         self.binary = binary if binary is not None else (os.environ.get("CLAUDE_BIN") or shutil.which("claude"))
         self.sessions = sessions
+        self.memory = None          # core.qg.Memory, set by the app
 
     def command(self, resume: str) -> list[str]:
         guide = home.agents_dir() / "joseph" / "INSTRUCTIONS.md"
@@ -42,6 +43,8 @@ class JosephClient:
         workdir = home.data_dir() / "joseph"
         workdir.mkdir(parents=True, exist_ok=True)
         resume = (self.sessions.get(day) if self.sessions else None) or ""
+        if self.memory:
+            text = self.memory.wrap("joseph", text, day)
         prompt = f"<donnees_finance>\n{json.dumps(brief, ensure_ascii=False)}\n</donnees_finance>\n\n{text}"
         proc = await asyncio.create_subprocess_exec(
             *self.command(resume), cwd=workdir, env=claude_runner.environment(), stdin=asyncio.subprocess.PIPE,

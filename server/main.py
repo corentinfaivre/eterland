@@ -21,6 +21,7 @@ from .push import Push
 from .coach import CoachClient
 from .store import WebStore
 from .system import RunJournal
+from core.qg import Memory, QGStore
 from core import agents as agents_mod
 from core.system import Monitor, SystemStore, load_config
 
@@ -32,11 +33,12 @@ def build():
     push = Push(store, home.data_dir() / "vapid_private.pem")
     monitor = Monitor(SystemStore(home.db_path()), load_config(), notify=push.notify, agents=agents_mod.registry)
     studio = AtelierService(AtelierStore(home.db_path()), push, monitor.store)
-    checkins = (Checkins(store, coach, push, journal=RunJournal(monitor.store), paused=studio.paused)
+    memory = Memory(QGStore(home.db_path()))
+    checkins = (Checkins(store, coach, push, journal=RunJournal(monitor.store), paused=studio.paused, memory=memory)
                 if os.environ.get("WEB_CHECKINS", "on") != "off" else None)
     life = LifeService(Database(home.db_path()), home.config_dir())
     return create_app(store, PasswordFile(home.data_dir() / "web_auth.json"), coach, push=push, checkins=checkins,
-                      life=life, monitor=monitor, studio=studio)
+                      life=life, monitor=monitor, studio=studio, memory=memory)
 
 
 def main() -> None:

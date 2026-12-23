@@ -9,3 +9,4 @@ modele: sonnet
 chat: themis
 page: reglages
 actif: true
+max_par_jour: 20

@@ -10,3 +10,4 @@ modele: haiku
 chat: coach
 page: salle
 actif: true
+max_par_jour: 60

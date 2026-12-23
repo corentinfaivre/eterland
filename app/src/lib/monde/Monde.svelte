@@ -3,7 +3,7 @@
   // by bridges to Olympe; each agent walks on its island, sits at its desk when it works, shows a red mark when
   // it waits for you. Around the map, the QG itself: tabs (Bureau, Équipe, Tâches, Calendrier, Cerveau), the
   // services the agents use, the engines (Claude with the Pro plan, Hermes and its monthly cost), the active
-  // agents and the recent activity on the right, and Athéna's mission bar at the bottom.
+  // agents and the recent activity on the right, and Athéna's mission bar at the bottom (server/qg.py).
   // Zoom and move freely (wheel, pinch, drag, double-tap). The Eterland logo goes back to the menu.
   import { onMount } from 'svelte';
   import { api, ApiError } from '../api.js';
@@ -13,6 +13,12 @@
   import Icon from '../look/Icon.svelte';
   import AgentCard from './AgentCard.svelte';
   import AgentPanel from '../agent/AgentPanel.svelte';
+  import PauseSheet from '../studio/PauseSheet.svelte';
+  import Head from './Head.svelte';
+  import Equipe from './Equipe.svelte';
+  import Taches from './Taches.svelte';
+  import Ronde from './Ronde.svelte';
+  import Cerveau from './Cerveau.svelte';
   import { createQG } from './engine.js';
   import { POLES, roster } from './roster.js';
   import { LOGOS } from './logos.js';
@@ -37,11 +43,19 @@
   let tab = $state('bureau');
   let mission = $state('');
   let athenaOpen = $state(false);
-  let athenaDraft = $state('');
+  let alerts = $state([]);
+  let missions = $state([]);
+  let pauses = $state([]);
+  let holding = $state(null); // agent whose pause is being set
+  let pausing = $state(false);
+  let sending = $state(false);
+  let field = $state();
+  let nav = $state();
+  let sheet = $state();
   let toast = $state('');
   let qg = null;
 
-  const team = $derived(roster(agents));
+  const team = $derived(roster(agents, { alerts, missions }));
   const order = { attente: 0, travail: 1, repos: 2, bientot: 3 };
   const sorted = $derived(team.slice().sort((a, b) => order[a.st] - order[b.st]));
   const working = $derived(team.filter((a) => a.st === 'travail').length);
@@ -84,58 +98,110 @@
     { id: 'ciqual', mono: 'CQ', bg: '#3a8f5a', name: 'Ciqual', who: 'Milon (valeurs nutritionnelles)', on: true },
     { id: 'gmail', logo: LOGOS.gmail, name: 'Gmail', who: 'Iris (tri et brouillons)', on: linked.mail },
     { id: 'drive', logo: LOGOS.googledrive, name: 'Google Drive', who: 'Iris, Athéna, Milon (fichiers)', on: linked.drive },
-    { id: 'notion', logo: LOGOS.notion, name: 'Notion', who: 'Mnémosyne, à venir', on: false },
     { id: 'eb', mono: 'EB', bg: '#5a6ad8', name: 'Enable Banking', who: 'Joseph, à venir', on: false },
   ].sort((a, b) => b.on - a.on));
   const stateOf = (s) => (s.bad ? s.bad : s.on ? 'branché' : 'pas encore branché');
   const TABS = [{ id: 'bureau', label: 'Bureau' }, { id: 'equipe', label: 'Équipe' }, { id: 'taches', label: 'Tâches' },
     { id: 'calendrier', label: 'Calendrier' }, { id: 'cerveau', label: 'Cerveau' }];
-  const count = (id) => (id === 'equipe' ? team.length : id === 'taches' ? working + waiting : 0);
+  const fromHash = () => { const v = new URLSearchParams(location.hash.split('?')[1] ?? '').get('v'); return TABS.some((t) => t.id === v) ? v : 'bureau'; };
+  // the mission shown above Athéna's bar: the one that runs, the one just delivered,
+  // else one that waits for an answer
+  const live = $derived(missions.find((m) => ['tri', 'cours'].includes(m.state)) ?? fresh ?? missions.find((m) => ['question', 'erreur'].includes(m.state)));
+  let fresh = $state(null); // just delivered: said once, until it is looked at
+  const doing = (m) => {
+    const s = m.steps.find((x) => x.state === 'cours') ?? m.steps.find((x) => x.state === 'question') ?? m.steps.find((x) => x.state === 'erreur') ?? m.steps.at(-1);
+    const who = names[s?.agent] ?? names.athena;
+    return { who, text: m.state === 'tri' ? 'Athéna choisit qui s’en occupe' : `${who?.nom ?? 'L’agent'} ${{ cours: 'y travaille', question: 'te pose une question', erreur: 'n’a pas pu finir', livre: 'a répondu' }[m.state] ?? ''}` };
+  };
+  const count = (id) => (id === 'equipe' ? team.length : id === 'taches' ? missions.filter((m) => m.state !== 'fini').length : 0);
 
   const side = () => (wide ? (card ? 470 : 340) : 0);
   const insets = () => ({ right: side(), top: wide ? 70 : 112, bottom: wide ? 96 : 84 });
 
   async function load() {
     try {
-      const [o, r, s, v] = await Promise.all([api.system.overview(), api.system.runs(12), api.settings.all().catch(() => null), api.studio.page().catch(() => null)]);
-      agents = o.agents; runs = r.runs; spend = o.spend; unseen = o.unseen ?? 0; accounts = s?.accounts ?? []; linked = { mail: !!s?.google?.mail, drive: !!s?.google?.drive }; studio = v; error = '';
+      const [o, r, s, v] = await Promise.all([api.system.overview(), api.system.runs(30), api.settings.all().catch(() => null), api.studio.page().catch(() => null)]);
+      agents = o.agents; alerts = o.alerts; runs = r.runs; spend = o.spend; unseen = o.unseen ?? 0; accounts = s?.accounts ?? []; linked = { mail: !!s?.google?.mail, drive: !!s?.google?.drive }; studio = v; error = '';
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) onunauthorized?.();
       else error = e.message;
     }
+    api.pauses.all().then((p) => (pauses = p.pauses)).catch(() => {});
+    await loadMissions();
+  }
+  async function loadMissions() {
+    try { follow((await api.qg.missions()).missions); } catch { /* the map lives without them */ }
+  }
+  // What changed since the last look: Athéna walks to the island of the agent she asks, a delivered mission is said.
+  function follow(list) {
+    const before = Object.fromEntries(missions.map((m) => [m.id, m]));
+    for (const m of list) {
+      const old = before[m.id];
+      if (!old) continue;
+      const s = m.steps.find((x) => x.state === 'cours' && x.agent !== 'athena');
+      if (s && old.steps.find((x) => x.id === s.id)?.state !== 'cours') qg?.visit('athena', names[s.agent]?.pole);
+      if (m.state === 'livre' && old.state !== 'livre') fresh = m;
+    }
+    if (fresh && list.find((m) => m.id === fresh.id)?.state !== 'livre') fresh = null;
+    missions = list;
+  }
+  let quick;
+  // while a mission runs, look often; otherwise the 20 s refresh is enough
+  function watch() {
+    clearTimeout(quick);
+    quick = setTimeout(async () => {
+      if (!document.hidden) {
+        await loadMissions();
+        const o = await api.system.overview().catch(() => null);
+        if (o) { agents = o.agents; alerts = o.alerts; }
+        qg?.update(roster(agents, { alerts, missions }));
+      }
+      if (missions.some((m) => ['tri', 'cours'].includes(m.state))) watch();
+    }, 2000);
   }
 
   function build() {
     qg?.destroy();
-    qg = createQG({ canvas, labels, sprites, poles: POLES, agents: roster(agents).map((a) => ({ ...a })),
+    qg = createQG({ canvas, labels, sprites, poles: POLES, agents: roster(agents, { alerts, missions }).map((a) => ({ ...a })),
       theme: look.dark ? 'dark' : 'light', style: look.qg, insets: insets(),
       onAgent: (id) => show(id), onHover: (h) => (hover = h) });
   }
 
   function show(id) {
     if (!names[id]) return;
-    card = id; list = false; tab = 'bureau';
+    card = id; list = false; open_('bureau');
     qg?.highlight(id);
     qg?.focusAgent(id);
   }
+  function open_(id) {
+    tab = id;
+    if (id === 'taches') fresh = null;
+    if (id !== 'bureau') { card = null; list = false; qg?.highlight(null); }
+    history.replaceState(null, '', id === 'bureau' ? '#monde' : `#monde?v=${id}`);
+  }
+  function hold(a) { holding = { scope: 'agent', target: a.id, name: a.nom ?? a.name }; const p = pauses.find((x) => x.scope === 'pole' && x.target === raw[a.id]?.pole?.toLowerCase()); if (p) holding = { scope: 'pole', target: p.target, name: raw[a.id].pole }; pausing = true; }
+  function ask(text) { mission = text; open_('bureau'); requestAnimationFrame(() => field?.focus()); }
   function closeCard() { card = null; qg?.highlight(null); }
   function talk(a) {
     if (a.chat === 'coach') go('coach');
     else if (a.chat === 'calliope') location.hash = 'studio?chat=1';
-    else if (a.chat === 'athena') { athenaDraft = ''; athenaOpen = true; }
+    else if (a.chat === 'athena') athenaOpen = true;
     else if (a.page) go(a.page);
   }
-  function send(e) {
+  async function send(e) {
     e.preventDefault();
-    if (!mission.trim()) return;
-    if (athena?.active) {
-      athenaDraft = mission.trim();
-      athenaOpen = true;
-    } else {
-      toast = 'Athéna arrive bientôt : elle répartira tes missions entre les pôles. En attendant, parle à Milon ou à Thémis.';
+    const text = mission.trim();
+    if (!text || sending) return;
+    sending = true;
+    try {
+      const m = await api.qg.send(text);
+      missions = [m, ...missions]; mission = ''; fresh = null;
+      watch();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onunauthorized?.();
+      toast = err.message;
       setTimeout(() => (toast = ''), 5200);
-    }
-    mission = '';
+    } finally { sending = false; }
   }
 
   onMount(() => {
@@ -144,22 +210,29 @@
     const onWide = () => { wide = mq.matches; qg?.setInsets(insets()); };
     mq.addEventListener('change', onWide);
     let timer;
+    tab = fromHash();
+    const onHash = () => { if (location.hash.startsWith('#monde')) tab = fromHash(); };
+    window.addEventListener('hashchange', onHash);
     load().then(() => {
       build();
-      timer = setInterval(async () => { if (!document.hidden) { await load(); qg?.update(roster(agents)); } }, 20000);
+      if (missions.some((m) => ['tri', 'cours'].includes(m.state))) watch();
+      timer = setInterval(async () => { if (!document.hidden) { await load(); qg?.update(roster(agents, { alerts, missions })); } }, 20000);
     });
     const keys = (e) => {
-      if (e.target instanceof HTMLInputElement) return;
-      if (e.key === 'Escape') { if (card) closeCard(); else if (tab !== 'bureau') tab = 'bureau'; else qg?.reset(); }
+      if (e.target.closest?.('input, textarea, select')) return;
+      if (e.key === 'Escape') { if (card) closeCard(); else if (tab !== 'bureau') open_('bureau'); else qg?.reset(); }
       if ((e.key === '+' || e.key === '=') && !e.metaKey && !e.ctrlKey) qg?.zoom(1);
       if (e.key === '-' && !e.metaKey && !e.ctrlKey) qg?.zoom(-1);
     };
     window.addEventListener('keydown', keys);
-    return () => { mq.removeEventListener('change', onWide); clearInterval(timer); window.removeEventListener('keydown', keys); qg?.destroy(); };
+    return () => { mq.removeEventListener('change', onWide); clearInterval(timer); clearTimeout(quick); window.removeEventListener('hashchange', onHash); window.removeEventListener('keydown', keys); qg?.destroy(); };
   });
 
-  $effect(() => { qg?.setTheme(look.dark ? 'dark' : 'light'); });
+  // read look.dark first: `qg?.` would skip it while the map is not built, and the effect would never run again
+  $effect(() => { const t = look.dark ? 'dark' : 'light'; qg?.setTheme(t); });
   $effect(() => { void card; void wide; qg?.setInsets(insets()); });
+  $effect(() => { void tab; if (!wide) nav?.querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }); });
+  $effect(() => { void tab; if (sheet) sheet.scrollTop = 0; }); // each tab opens at its top
   const nextMode = () => (look.dark ? 'light' : 'dark');
 </script>
 
@@ -184,9 +257,9 @@
       <button class="brand chip" onclick={() => go('home')} aria-label="Retour au menu d'Eterland" title="Retour au menu">
         <Logo size={22} /><span>Eterland</span>
       </button>
-      <nav class="tabs chip" aria-label="Vues du QG">
+      <nav class="tabs chip" bind:this={nav} aria-label="Vues du QG">
         {#each TABS as t (t.id)}
-          <button class:on={tab === t.id} aria-current={tab === t.id ? 'page' : undefined} onclick={() => { tab = t.id; if (t.id !== 'bureau') closeCard(); }}>
+          <button class:on={tab === t.id} aria-current={tab === t.id ? 'page' : undefined} onclick={() => open_(t.id)}>
             {t.label}{#if count(t.id)}<small>{count(t.id)}</small>{/if}
           </button>
         {/each}
@@ -225,11 +298,20 @@
     </div>
   {/if}
 
+  {#if live && tab === 'bureau' && !(open && !wide)}
+    {@const d = doing(live)}
+    <button class="live chip {live.state}" onclick={() => open_('taches')}>
+      <Head agent={d.who} size={28} />
+      <span><b>{d.text}</b><em>{live.text}</em></span>
+      {#if ['tri', 'cours'].includes(live.state)}<i class="busy" aria-hidden="true"></i>{:else}<Icon name={live.state === 'livre' ? 'check' : 'chat'} size={17} />{/if}
+    </button>
+  {/if}
+
   <!-- Barre d'Athéna : donner une mission à l'équipe -->
   <form class="athena chip" onsubmit={send}>
     <span class="ath"><img src="/qg/{sprites.agents.athena?.south?.src}" alt="" /><b>Athéna</b></span>
-    <input bind:value={mission} placeholder="Donne une mission à Athéna…" aria-label="Mission pour Athéna" enterkeyhint="send" />
-    <button class="go" type="submit" aria-label="Envoyer la mission" disabled={!mission.trim()}><Icon name="up" size={18} /></button>
+    <input bind:this={field} bind:value={mission} placeholder="Donne une mission à Athéna…" aria-label="Mission pour Athéna" enterkeyhint="send" />
+    <button class="go" type="submit" aria-label="Envoyer la mission" disabled={!mission.trim() || sending}><Icon name="up" size={18} /></button>
     {#if wide}<small>Athéna connaît toute l'équipe et confie le travail au bon pôle.</small>{/if}
   </form>
   {#if toast}<div class="toast chip" role="status">{toast}</div>{/if}
@@ -242,27 +324,11 @@
 
   <!-- Onglets autres que le Bureau : un panneau par-dessus la carte -->
   {#if tab !== 'bureau'}
-    <section class="sheet panel" aria-label={TABS.find((t) => t.id === tab)?.label}>
-      <button class="x" onclick={() => (tab = 'bureau')} aria-label="Revenir au bureau"><Icon name="close" size={18} /></button>
+    <section class="sheet panel" aria-label={TABS.find((t) => t.id === tab)?.label} bind:this={sheet}>
+      <button class="x" onclick={() => open_('bureau')} aria-label="Revenir au bureau"><Icon name="close" size={18} /></button>
       {#if tab === 'equipe'}
         <h2>Équipe <small>{team.length} agents · {POLES.length} pôles</small></h2>
-        <div class="poles">
-          {#each POLES as p (p.id)}
-            {@const members = team.filter((a) => a.pole === p.id)}
-            <div class="pole">
-              <h4><span class="ic" style:background={p.color}>{p.ic}</span>{p.nom} <em>{p.sous}</em></h4>
-              {#each members as a (a.id)}
-                <button class="arow" class:soon={a.off} onclick={() => show(a.id)}>
-                  <span class="av" style:--c={a.color}>{#if sprites.agents[a.sprite]}<img src="/qg/{sprites.agents[a.sprite].south.src}" alt="" />{/if}</span>
-                  <span class="who"><span class="nm">{a.nom} <em>{raw[a.id]?.role ?? ''}</em></span><span class="st">{a.act}</span></span>
-                  <span class="badge {a.st}" class:need={a.need}></span>
-                </button>
-              {:else}
-                <p class="muted small">Personne pour l'instant.</p>
-              {/each}
-            </div>
-          {/each}
-        </div>
+        <Equipe {team} {raw} poles={POLES} {pauses} style={look.qg} onagent={show} onpause={hold} />
         <h2 class="links">Connexions <small>{services.filter((s) => s.on).length} branchées</small></h2>
         <ul class="conns">
           {#each services as s (s.id)}
@@ -271,23 +337,14 @@
           {/each}
         </ul>
       {:else if tab === 'taches'}
-        <h2>Tâches <small>{summary}</small></h2>
-        <p class="muted">Ce que font tes agents, en direct. Bientôt, les missions données à Athéna apparaîtront ici avec leur avancement, pôle par pôle.</p>
-        <div class="feed big">
-          {#each runs as r (r.id)}
-            <div class="ev"><i style:background={r.color ?? 'var(--muted)'} class:bad={r.ok === 0}></i>
-              <span><b>{r.name}</b> {r.label || r.kind}{r.ok === 0 ? ' · erreur' : r.ok == null ? ' · en cours' : ''}</span><time>{when(r.started_at)}</time></div>
-          {:else}
-            <p class="muted small">Aucune tâche pour l'instant.</p>
-          {/each}
-        </div>
+        <h2>Tâches</h2>
+        <Taches {missions} {names} {runs} onchange={(l) => { follow(l); watch(); }} onidea={ask} />
       {:else if tab === 'calendrier'}
-        <h2>Calendrier</h2>
-        <p class="muted">Le planning de l'équipe arrive ici : briefings d'Argos, relevés de Joseph, séances de Milon, synchros de Thémis. Ton agenda à toi est déjà dans le Calendrier.</p>
-        <button class="cta" onclick={() => go('calendrier')}><Icon name="calendar" size={18} />Ouvrir le calendrier</button>
+        <h2>Calendrier <small>ce que l’équipe fait toute seule</small></h2>
+        <Ronde {names} onagent={show} {go} />
       {:else}
         <h2>Cerveau</h2>
-        <p class="muted">La mémoire partagée de l'équipe : ce que les agents savent de toi, tes notes, les décisions prises. Elle arrive avec les Notes et Mnémosyne, gardienne des Archives.</p>
+        <Cerveau {team} {names} />
       {/if}
     </section>
   {/if}
@@ -295,7 +352,9 @@
   {#if open}
     <aside class="side panel" aria-label="Fiche agent">
       <AgentCard agent={open} pole={poleOf(open)} sprite={sprites.agents[open.sprite]?.south?.src}
-        onclose={closeCard} onchat={talk} onisland={() => qg?.focus(open.pole)} />
+        alert={open.id === 'heimdall' ? alerts.find((a) => a.resolved_at === null) ?? alerts[0] : null}
+        paused={pauses.some((p) => (p.scope === 'agent' && p.target === open.id) || (p.scope === 'pole' && p.target === raw[open.id]?.pole?.toLowerCase()))}
+        onclose={closeCard} onpause={() => hold(open)} onmission={['coach', 'joseph', 'themis', 'calliope', 'iris', 'mnemosyne'].includes(open.chat) ? () => ask(`${open.nom}, `) : null} onchat={talk} onisland={() => qg?.focus(open.pole)} />
     </aside>
   {:else if wide || list}
     <aside class="side" aria-label="Agents et activité">
@@ -330,9 +389,11 @@
   {/if}
 </div>
 
-<AgentPanel bind:open={athenaOpen} agent="athena" name="Athéna" context="le QG" page="" draft={athenaDraft} autosend {onunauthorized}
+<AgentPanel bind:open={athenaOpen} agent="athena" name="Athéna" context="le QG" page="" {onunauthorized}
   suggestions={['Ajoute une to-do : appeler la banque demain', 'Résume-moi le briefing', 'Qu’est-ce que j’ai oublié cette semaine ?']}
   empty="Écris n'importe quoi à Athéna : elle le fait ou le passe au bon agent." />
+
+{#if holding}<PauseSheet bind:open={pausing} {pauses} onchanged={(p) => (pauses = p)} targets={[holding]} />{/if}
 
 <style>
   .monde { position: relative; flex: 1; min-height: 0; overflow: hidden; isolation: isolate; background: #8a7ee0; }
@@ -358,7 +419,7 @@
   /* barre du haut */
   .bar { position: absolute; z-index: 6; left: 0; right: 0; top: 0; padding: max(0.8rem, env(safe-area-inset-top)) 0.8rem 0; display: flex; align-items: center; gap: 0.6rem; pointer-events: none; }
   .bar > * { pointer-events: auto; }
-  .left { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+  .left { display: flex; align-items: center; gap: 0.5rem; flex: none; }
   .brand { display: inline-flex; align-items: center; gap: 0.5rem; height: 2.7rem; padding: 0 0.9rem 0 0.65rem; font: 600 1.08rem/1 var(--font-display, serif); flex: none;
     transition: transform 0.2s var(--ease-out); }
   .brand:hover { transform: translateY(-1px); }
@@ -369,7 +430,8 @@
   .tabs button:hover { color: var(--text); background: var(--hover); }
   .tabs button.on { color: var(--text); background: var(--surface); box-shadow: 0 1px 4px rgba(20, 16, 40, 0.12); font-weight: 600; }
   .tabs small { font: 600 0.68rem/1 var(--font-ui); background: var(--hover); padding: 0.15rem 0.35rem; border-radius: 6px; color: var(--muted); }
-  .dock { margin: 0 auto; display: flex; align-items: center; gap: 0.25rem; padding: 0.3rem 0.4rem; height: 2.7rem; }
+  /* the connected services come first: those that do not fit wrap to a second line, which is hidden */
+  .dock { margin: 0 auto; min-width: 0; flex: 0 1 auto; display: flex; flex-wrap: wrap; align-content: flex-start; overflow: hidden; gap: 0.5rem 0.25rem; padding: 0.36rem 0.4rem; height: 2.7rem; }
   .svc { position: relative; width: 1.85rem; height: 1.85rem; border-radius: 9px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line); }
   .svc svg { width: 1.05rem; height: 1.05rem; }
   .svc b { width: 1.35rem; height: 1.35rem; border-radius: 6px; color: #fff; display: grid; place-items: center; font: 700 0.58rem/1 var(--font-ui); letter-spacing: 0.02em; }
@@ -418,25 +480,29 @@
   .athena .go:disabled { opacity: 0.35; }
   .athena .go:not(:disabled):active { transform: scale(0.94); }
   .athena small { grid-column: 1 / -1; color: var(--muted); font-size: 0.72rem; padding: 0 0.4rem 0.15rem; }
+  /* la mission en cours, au-dessus de la barre */
+  .live { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); bottom: calc(max(0.9rem, env(safe-area-inset-bottom)) + 5.6rem); width: min(30rem, calc(100% - 2rem));
+    display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.8rem 0.45rem 0.45rem; text-align: left; font: 0.84rem/1.3 var(--font-ui); animation: rise 0.3s var(--ease-out); }
+  .wide .live { left: calc((100% - 340px) / 2); }
+  .wide.carded .live { left: calc((100% - min(26rem, 100% - 1.8rem) - 0.9rem) / 2); }
+  .live span { flex: 1; min-width: 0; } .live b { display: block; font-weight: 600; }
+  .live em { display: block; font-style: normal; color: var(--muted); font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .live.question, .live.erreur { border-color: var(--warn); } .live.livre :global(svg) { color: var(--good); }
+  .busy { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--good); animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { rotate: 360deg; } }
   .toast { position: absolute; z-index: 7; left: 50%; transform: translateX(-50%); bottom: calc(max(0.9rem, env(safe-area-inset-bottom)) + 6.2rem); max-width: min(30rem, calc(100% - 2rem));
     padding: 0.7rem 1rem; font-size: 0.86rem; animation: rise 0.3s var(--ease-out); }
   @keyframes rise { from { transform: translate(-50%, 8px); opacity: 0; } }
 
   /* panneaux des onglets */
-  .sheet { position: absolute; z-index: 5; top: 4.6rem; bottom: 6.6rem; left: 50%; transform: translateX(-50%); width: min(46rem, calc(100% - 1.6rem)); padding: 1.2rem 1.3rem;
+  .sheet { position: absolute; z-index: 5; top: 4.6rem; bottom: 6.6rem; left: 50%; transform: translateX(-50%); width: min(60rem, calc(100% - 1.6rem)); padding: 1.2rem 1.3rem;
     overflow-y: auto; animation: pop 0.28s var(--ease-out); }
-  .wide .sheet { left: calc((100% - 340px) / 2); }
+  .wide .sheet { left: calc((100% - 340px) / 2); width: min(60rem, calc(100% - 340px - 2rem)); }
   @keyframes pop { from { transform: translate(-50%, 10px) scale(0.98); opacity: 0; } }
   .sheet h2 { margin: 0 0 0.6rem; font: 600 1.4rem/1.2 var(--font-display, serif); display: flex; align-items: baseline; gap: 0.6rem; }
   .sheet h2 small { font: 500 0.8rem var(--font-ui); color: var(--muted); }
-  .sheet .x { position: absolute; top: 0.8rem; right: 0.8rem; width: 2.2rem; height: 2.2rem; border-radius: 10px; border: none; background: var(--hover); color: var(--text); display: grid; place-items: center; }
-  .poles { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.8rem; margin-top: 0.4rem; }
-  .pole { border: 1px solid var(--line); border-radius: 16px; padding: 0.6rem; background: color-mix(in srgb, var(--surface) 60%, transparent); }
-  .pole h4 { margin: 0 0 0.3rem; display: flex; align-items: center; gap: 0.45rem; font: 600 0.88rem var(--font-ui); }
-  .pole h4 em { font-style: normal; font-weight: 400; color: var(--muted); font-size: 0.76rem; }
-  .pole .ic { width: 1.3rem; height: 1.3rem; border-radius: 50%; color: #fff; display: grid; place-items: center; font-size: 0.7rem; }
-  .cta { margin-top: 0.6rem; display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.7rem 1rem; border-radius: 14px; border: none; background: var(--text); color: var(--surface-strong); font: 600 0.88rem var(--font-ui); }
-  .feed.big { margin-top: 0.6rem; }
+  .sheet .x { position: sticky; z-index: 3; top: 0; float: right; margin: -0.4rem -0.5rem 0 0.6rem; width: 2.2rem; height: 2.2rem; border-radius: 10px; border: none; background: var(--surface-strong); color: var(--text); display: grid; place-items: center; }
+  .sheet .x:hover { background: var(--hover); }
 
   .side { position: absolute; z-index: 5; right: 0.9rem; top: 4.4rem; bottom: 0.9rem; width: calc(340px - 1.8rem); display: flex; flex-direction: column; gap: 0.6rem; }
   .side.panel { width: min(26rem, calc(100% - 1.8rem)); padding: 0; overflow: hidden; animation: slide 0.32s var(--ease-out); }
@@ -449,9 +515,9 @@
   .arow { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem; border: none; background: none; border-radius: 12px; text-align: left; color: var(--text); width: 100%; }
   .arow:hover { background: var(--hover); }
   .arow.soon { opacity: 0.55; }
-  .av { width: 2.1rem; height: 2.1rem; border-radius: 10px; flex: none; display: grid; place-items: center; overflow: hidden; color: #fff; font-weight: 600; font-size: 0.8rem;
+  .av { width: 2.1rem; height: 2.1rem; border-radius: 10px; flex: none; display: grid; grid-template: 100% / 100%; place-items: center; overflow: hidden; color: #fff; font-weight: 600; font-size: 0.8rem;
     background: color-mix(in srgb, var(--c) 30%, var(--surface)); }
-  .av img { width: 48px; height: 48px; image-rendering: pixelated; transform: translateY(6px); }
+  .av img { width: 48px; height: 48px; max-width: none; image-rendering: pixelated; transform: translateY(6px); }
   .who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
   .nm { font-weight: 600; font-size: 0.86rem; }
   .nm em { font-style: normal; font-weight: 400; color: var(--muted); font-size: 0.76rem; margin-left: 0.2rem; }
@@ -478,8 +544,12 @@
   .monde:not(.wide) .right { order: 1; }
   .monde:not(.wide) .round { width: 2.5rem; height: 2.5rem; }
   .monde:not(.wide) .tabs { order: 2; width: 100%; overflow-x: auto; scrollbar-width: none; height: 2.5rem; }
-  .monde:not(.wide) .tabs button { flex: none; padding: 0 0.6rem; font-size: 0.8rem; }
+  .monde:not(.wide) .sheet h2 { flex-wrap: wrap; row-gap: 0; }
+  .monde:not(.wide) .tabs button { flex: 1 0 auto; justify-content: center; padding: 0 0.4rem; font-size: 0.8rem; }
+  .monde:not(.wide) .tabs button:nth-child(2) small { display: none; } /* room for the five tabs */
   .monde:not(.wide) .athena { width: calc(100% - 1.2rem); }
+  .monde:not(.wide) .live { bottom: calc(max(0.9rem, env(safe-area-inset-bottom)) + 4rem); width: calc(100% - 1.2rem); }
+  .monde:not(.wide):has(.live) .listbtn { bottom: calc(max(0.9rem, env(safe-area-inset-bottom)) + 8rem); }
   .monde:not(.wide) .sheet { top: 7.4rem; bottom: 5.4rem; }
   .monde:not(.wide) .side { left: 0.6rem; right: 0.6rem; top: auto; bottom: calc(max(0.9rem, env(safe-area-inset-bottom)) + 7.6rem); width: auto; max-height: 60%; }
   .monde:not(.wide) .side.panel { top: max(0.6rem, env(safe-area-inset-top)); bottom: max(0.6rem, env(safe-area-inset-bottom)); max-height: none; width: auto; z-index: 8; animation-name: slideup; }
@@ -490,5 +560,5 @@
   @media (max-width: 1400px) { .wide .svc.off { display: none; } }
   @media (max-width: 1180px) { .wide .engines svg, .wide .engines em:not(.cost) { display: none; } }
   @media (max-width: 1040px) { .wide .dock { display: none; } }
-  @media (prefers-reduced-motion: reduce) { .side.panel, .sheet, .toast { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .side.panel, .sheet, .toast, .live { animation: none; } }
 </style>

@@ -136,6 +136,10 @@ class SystemStore:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA busy_timeout=5000")
         self.conn.executescript(SCHEMA)
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(sys_alerts)")}
+        if "why" not in cols:       # Heimdall's words; alerts from before him are left as they are
+            self.conn.execute("ALTER TABLE sys_alerts ADD COLUMN why TEXT NOT NULL DEFAULT ''")
+            self.conn.execute("ALTER TABLE sys_alerts ADD COLUMN advice TEXT NOT NULL DEFAULT ''")
 
     # samples
     @_locked
@@ -189,7 +193,10 @@ class SystemStore:
         if row:
             self.conn.execute("UPDATE sys_alerts SET last_at = ?, level = ?, title = ?, detail = ? WHERE id = ?",
                               (ts, level, title, detail, row["id"]))
-            return row["level"] != level and level == "crit"
+            worse = row["level"] != level and level == "crit"
+            if worse:
+                self.conn.execute("UPDATE sys_alerts SET why = '', advice = '' WHERE id = ?", (row["id"],))
+            return worse
         self.conn.execute("INSERT INTO sys_alerts (key, level, title, detail, started_at, last_at) "
                           "VALUES (?, ?, ?, ?, ?, ?)", (key, level, title, detail, ts, ts))
         return True
@@ -197,6 +204,19 @@ class SystemStore:
     @_locked
     def resolve_alert(self, key: str, ts: int) -> None:
         self.conn.execute("UPDATE sys_alerts SET resolved_at = ? WHERE key = ? AND resolved_at IS NULL", (ts, key))
+
+    @_locked
+    def unexplained(self, since: int) -> list[dict]:
+        return [dict(r) for r in self.conn.execute("SELECT * FROM sys_alerts WHERE why = '' AND last_at >= ? ORDER BY id", (since,))]
+
+    @_locked
+    def explained(self, key: str, level: str, since: int) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM sys_alerts WHERE key = ? AND level = ? AND why != '' AND started_at >= ? "
+                                 "ORDER BY id DESC LIMIT 1", (key, level, since)).fetchone()
+
+    @_locked
+    def explain_alert(self, alert_id: int, why: str, advice: str) -> None:
+        self.conn.execute("UPDATE sys_alerts SET why = ?, advice = ? WHERE id = ?", (why, advice, alert_id))
 
     @_locked
     def alerts(self, since: int, limit: int = 50) -> list[sqlite3.Row]:
@@ -457,6 +477,7 @@ class Monitor:
         self.agents = agents or (lambda: [])
         self.clock = clock
         self.status: dict[str, dict] = {}
+        self.watchman = lambda: False       # True when Heimdall is on duty: he announces the alert, with his explanation
 
     def month_start(self, now: float | None = None) -> int:
         d = datetime.fromtimestamp(now or self.clock(), PARIS)
@@ -488,7 +509,7 @@ class Monitor:
     # -------------------------------------------------------------- alerts
     def _set(self, key: str, active: bool, level: str, title: str, detail: str, ts: int) -> None:
         if active:
-            if self.store.raise_alert(key, level, title, detail, ts):
+            if self.store.raise_alert(key, level, title, detail, ts) and not self.watchman():
                 self.notify(title, detail)
         else:
             self.store.resolve_alert(key, ts)

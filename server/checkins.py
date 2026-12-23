@@ -61,7 +61,8 @@ def due(checkin: Checkin, now: datetime, last_run: str | None) -> bool:
 
 class Checkins:
     def __init__(self, store: WebStore, coach: CoachClient, push: Push | None, checkins=CHECKINS, journal=None,
-                 paused=None):
+                 paused=None, memory=None):
+        self.memory = memory        # core.qg.Memory: what the person asked every agent to know
         self.paused = paused or (lambda agent: False)
         self.journal = journal      # server.system.RunJournal: each check-in is a "planifié" run of Milon
         self.store = store
@@ -100,7 +101,8 @@ class Checkins:
         run_id = self.journal.start("coach", "planifié", checkin.title, sid) if self.journal else None
         tools = 0
         try:
-            async for event in self.coach.stream(checkin.prompt, sid,
+            prompt = self.memory.wrap("coach", checkin.prompt, sid) if self.memory else checkin.prompt
+            async for event in self.coach.stream(prompt, sid,
                                                  model=review_model() if checkin.strong else None):
                 if event["type"] == "delta":
                     parts.append(event["text"])

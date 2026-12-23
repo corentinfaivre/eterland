@@ -44,6 +44,7 @@ class ThemisClient:
         """sessions: get(day) / set(day, id) for the Claude Code session of the day."""
         self.binary = binary if binary is not None else (os.environ.get("CLAUDE_BIN") or shutil.which("claude"))
         self.sessions = sessions
+        self.memory = None          # core.qg.Memory, set by the app
 
     @property
     def available(self) -> bool:
@@ -64,6 +65,8 @@ class ThemisClient:
     async def stream(self, text: str, day: str) -> AsyncIterator[dict]:
         """Yields {"type": "delta", "text"} and {"type": "tool", "name"} like CoachClient. Raises CoachError."""
         resume = self.sessions.get(day) if self.sessions else None
+        if self.memory:
+            text = self.memory.wrap("reglages", text, day)
         env = {**os.environ, "PYTHONPATH": str(ROOT)}
         env.pop("ANTHROPIC_API_KEY", None)     # always the person's plan, never an API key by accident
         proc = await asyncio.create_subprocess_exec(*self.command(text, resume), cwd=WORKDIR, env=env,
