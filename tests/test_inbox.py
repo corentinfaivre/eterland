@@ -110,6 +110,17 @@ def test_replace_a_ready_video_only_when_asked(studio, box):
     assert next(j for j in store.jobs() if j["source"])["planned_date"] == "2026-12-24"
 
 
+def test_a_second_new_version_replaces_the_first_one(studio, box):
+    store = studio.store
+    plan(store, "Adam", "Caïn")
+    for n in range(3):
+        box.leave("adam", "title: Adam\nreplace: true\ncaption: x\n", b"0000ftyp video %d" % n)
+        assert inbox.take_all(studio, box, NOW) == 1
+    adam = [j for j in store.jobs() if j["title"] == "Adam" and j["state"] != "cancelled"]
+    assert [(j["planned_date"], j["series"], j["state"]) for j in adam] == [("2026-12-25", "libre", "ready")]
+    assert [r["title"] for r in store.register()].count("Adam") == 1
+
+
 def test_a_pause_of_the_pole_stops_the_round(studio, box):
     pauses.pause(studio.store.conn, "pole", POLE, NOW)
     box.leave("adam", "title: Adam\ncaption: x\n")
