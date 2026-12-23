@@ -22,6 +22,7 @@ from .atelier import router as atelier_router
 from .agenda import AgendaService, agenda_router, alerts_loop, sync_loop
 from .briefing import ArgosClient, BriefingService
 from .briefing import router as briefing_router
+from .iris import MailService, mail_router
 from .settings import StateSessions, settings_router
 from .themis import ThemisClient
 from . import athena
@@ -80,7 +81,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
                push: Push | None = None, checkins: Checkins | None = None,
                life: LifeService | None = None, themis: ThemisClient | None = None,
                monitor: Monitor | None = None, studio: AtelierService | None = None,
-               money: FinanceService | None = None) -> FastAPI:
+               money: FinanceService | None = None, mail: MailService | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         loops = [asyncio.create_task(checkins.loop())] if checkins else []
@@ -90,6 +91,8 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
             loops.append(asyncio.create_task(sync_loop(agenda_service)))
         if briefing_service is not None and os.environ.get("BRIEFING_LOOP", "on") != "off":
             loops.append(asyncio.create_task(briefing_service.loop()))
+        if mail_service is not None and os.environ.get("MAIL_LOOP", "on") != "off":
+            loops.append(asyncio.create_task(mail_service.loop()))
         if watch_service is not None and os.environ.get("WATCH_LOOP", "on") != "off":
             loops.append(asyncio.create_task(watch_loop(watch_service)))
         if studio is not None and os.environ.get("ATELIER_LOOP", "on") != "off":
@@ -107,6 +110,13 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     journal = RunJournal(monitor.store) if monitor is not None else None
     briefing_service = BriefingService(life, ArgosClient(coach=coach), push, journal,
                                        paused=studio.paused if studio else None) if life is not None else None
+    mail_service = None
+    if life is not None:
+        mail_service = mail or MailService(life)
+        mail_service.push, mail_service.journal = push, journal
+        if studio is not None:
+            mail_service.refuse, mail_service.paused = studio.refuse, studio.paused
+        briefing_service.mail_line = mail_service.line
     tasks: set[asyncio.Task] = set()
 
     @app.middleware("http")
@@ -160,7 +170,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     # ------------------------------------------------------------------ chat
     @app.get("/api/chat/{agent}", dependencies=[Depends(user)])
     def history(agent: str, before: int | None = None):
-        if agent not in ("coach", "themis", "athena", "calliope", "joseph"):
+        if agent not in ("coach", "themis", "athena", "calliope", "joseph", "iris"):
             raise HTTPException(404)
         return {"messages": store.messages(agent, before=before)}
 
@@ -277,6 +287,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         app.include_router(apple_router(life, user))
         app.include_router(agenda_router(agenda_service, user, stream_coach))
         app.include_router(briefing_router(briefing_service, user))
+        app.include_router(mail_router(mail_service, user, stream_agent))
         app.include_router(settings_router(agenda_service, user, stream_agent, stream_coach,
                                            themis or ThemisClient(sessions=StateSessions(life.db))))
     if monitor is not None:
