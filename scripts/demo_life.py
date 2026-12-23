@@ -415,6 +415,12 @@ def fake_milon():
             await asyncio.sleep(5)
             answer = "```json\n" + json.dumps(estimate, ensure_ascii=False) + "\n```"
             tool = 'event: hermes.tool.progress\ndata: {"tool": "search_foods"}\n\n'
+        elif text.startswith("[Mnémosyne"):
+            await asyncio.sleep(1.2)
+            answer = ("Tu en parles dans trois notes :\n\n- [[Le sommeil en trois idées]] : la régularité compte plus que la durée.\n"
+                      "- [[Pourquoi nous dormons]] : la caféine reste active 5 à 6 heures.\n- [[Routine du soir]] : écran coupé à 22:30.\n\n"
+                      "**En bref** : même heure de lever chaque jour, pas de café après 14:00.").replace("[[", "**").replace("]]", "**")
+            tool = 'event: hermes.tool.progress\ndata: {"tool": "notes_search"}\n\n'
         elif text.startswith("[Athéna"):
             answer = ("C'est noté : to-do **Appeler la banque** demain, priorité normale, avec une notif. "
                       "Pour ta séance de ce soir, c'est Milon qui s'en occupe (page Salle).")
@@ -702,6 +708,102 @@ class DemoJoseph:
             "- **YouTube Premium** devient payant dans 10 jours.")}
 
 
+DEMO_NOTES = [  # folder, sub-folder, title, tags, fields, days ago, pinned, text
+    ("Culture", None, "Le sommeil en trois idées", ["sommeil", "santé"], {}, 1, True, """Résumé de mes lectures, à garder sous la main.
+
+## Ce qui compte
+
+1. **La régularité** passe avant la durée : même heure de lever, week-end compris.
+2. La lumière du matin règle l'horloge, 10 minutes dehors suffisent.
+3. La caféine reste active 5 à 6 heures.
+
+> [!tip] À tester cette semaine
+> Pas de café après 14:00, et le téléphone hors de la chambre.
+
+## Ma liste
+
+- [x] Acheter un vrai réveil
+- [x] Sortir le chargeur de la chambre
+- [ ] Une semaine de lever à 6:40, sans exception
+
+Voir aussi [[Pourquoi nous dormons]] et ma [[Routine du soir]]."""),
+    ("Idées", None, "Routine du soir", ["sommeil", "habitudes"], {}, 3, False, """- [x] Écran coupé à 22:30
+- [x] Sac prêt pour demain
+- [ ] Dix pages de lecture
+
+Liée à [[Le sommeil en trois idées]]."""),
+    ("Livres", None, "Pourquoi nous dormons", ["sommeil"], {"auteur": "Matthew Walker", "statut": "Lu", "note": 4, "genre": "Sciences"}, 12, False,
+     "Le livre qui m'a fait changer d'heure de coucher. Certains chiffres sont discutés : à croiser avec d'autres sources.\n\n> Le sommeil est la chose la plus efficace que nous puissions faire chaque jour.\n\nRepris dans [[Le sommeil en trois idées]]."),
+    ("Livres", None, "Pensées pour moi-même", ["stoïcisme"], {"auteur": "Marc Aurèle", "statut": "En cours", "note": 5, "genre": "Philosophie"}, 5, False,
+     "Un carnet privé, jamais écrit pour être lu.\n\n> Ce qui fait obstacle à l'action fait avancer l'action.\n\nÀ relier à [[Le stoïcisme]]."),
+    ("Livres", None, "L'Étranger", [], {"auteur": "Albert Camus", "statut": "Lu", "note": 4, "genre": "Roman"}, 40, False, "Lu d'une traite."),
+    ("Livres", None, "Sapiens", [], {"auteur": "Yuval Noah Harari", "statut": "À lire", "genre": "Histoire"}, 60, False, "Conseillé deux fois ce mois-ci."),
+    ("Livres", None, "Deep Work", ["travail"], {"auteur": "Cal Newport", "statut": "À lire", "genre": "Méthode"}, 33, False, ""),
+    ("À voir", None, "Le Tombeau des lucioles", [], {"type": "Film", "statut": "À voir"}, 9, False, ""),
+    ("À voir", None, "Le Voyage de Chihiro", [], {"type": "Film", "statut": "Vu", "note": 5}, 21, False, "À revoir en version originale."),
+    ("À voir", None, "Cosmos", ["sciences"], {"type": "Série", "statut": "En cours"}, 15, False, ""),
+    ("Culture", None, "Le stoïcisme", ["stoïcisme", "philosophie"], {}, 8, False, """Une école née à Athènes, vers 300 avant notre ère.
+
+## L'idée centrale
+
+Séparer ce qui dépend de nous de ce qui n'en dépend pas.
+
+| Dépend de moi | Ne dépend pas de moi |
+| --- | --- |
+| Mes jugements | L'avis des autres |
+| Mes actions | Le résultat |
+| Mon attention | Le passé |
+
+## Les auteurs
+
+- Épictète, ancien esclave
+- Sénèque, conseiller de Néron
+- Marc Aurèle, empereur : [[Pensées pour moi-même]]"""),
+    ("Culture", None, "Pourquoi le ciel est bleu", ["sciences"], {}, 25, False, """La lumière bleue est bien plus déviée par l'air que la rouge.
+
+L'intensité diffusée varie comme $\\lambda^{-4}$ :
+
+$$
+I \\propto \\frac{1}{\\lambda^4}
+$$
+
+Le soir, la lumière traverse plus d'air : le bleu est parti, il reste le rouge."""),
+    ("Cours", "Bases de données", "Les jointures SQL", ["sql"], {}, 2, True, """Relier deux tables par une colonne commune.
+
+## INNER JOIN
+
+```sql
+SELECT c.nom, f.total
+FROM clients c
+JOIN factures f ON f.client_id = c.id;
+```
+
+Seules les lignes présentes **des deux côtés** restent.
+
+## LEFT JOIN
+
+> [!warning] Le piège
+> Un filtre dans le `WHERE` sur la table de droite retire les lignes sans correspondance.
+
+Suite : [[Formes normales]]."""),
+    ("Cours", "Bases de données", "Formes normales", ["sql"], {}, 4, False, "1FN, 2FN, 3FN : une donnée ne s'écrit qu'à un seul endroit.\n\nVoir [[Les jointures SQL]]."),
+    ("Cours", "Maths", "Arithmétique modulaire", ["maths"], {}, 6, False, "Deux nombres sont congrus modulo $n$ si leur différence est un multiple de $n$."),
+    ("Cours", "Réseaux", "Le modèle TCP/IP", ["réseau"], {}, 11, False, "Quatre couches : accès réseau, internet, transport, application."),
+    ("Idées", None, "Un marque-page qui relit avec moi", ["projet"], {}, 0, False, "Une note ancienne revient chaque matin. Si elle sert encore, elle remonte ; sinon elle dort plus longtemps."),
+    ("Idées", None, "Recette : riz sauté du dimanche", ["cuisine"], {}, 18, False, "Riz de la veille, œufs, petits pois, sauce soja. Feu très fort, dix minutes.")]
+
+
+def seed_notes(db: Database, now: datetime) -> None:
+    from core import notes
+    notes.ensure(db)
+    for folder, sub, title, tags, props, ago, pinned, body in DEMO_NOTES:
+        home = notes.folder_named(db, folder)
+        if sub:
+            home = notes.folder_named(db, sub, parent=home, view="list", color="ciel")
+        day = (now - timedelta(days=ago, minutes=37 * ago)).replace(tzinfo=None).isoformat(timespec="seconds")
+        notes.add(db, {"title": title, "body": body, "folder": home, "tags": tags, "props": props, "pinned": pinned}, now, created=day)
+
+
 def seed_finance(db: Database, today: date, now: datetime) -> None:
     """Money of an invented person: every figure, card and project is made up."""
     from core import finance as fin
@@ -801,6 +903,7 @@ def main() -> None:
     passwords.set("demo")
     monitor = seed_system(folder, now)
     service = LifeService(db, EXAMPLE_HOME / "config", clock=clock)
+    seed_notes(db, now)
     if not args.empty_finance:
         seed_finance(db, now.date(), now)
     from server.finance import FinanceService
@@ -808,7 +911,7 @@ def main() -> None:
     app = create_app(WebStore(folder / "demo.db"), passwords,
                      CoachClient(base_url="http://milon.demo", key="demo", transport=fake_milon()), life=service,
                      monitor=monitor, studio=seed_studio(folder, now), money=money)
-    print(f"Démo : http://127.0.0.1:{args.port}/#life, /#salle, /#finance  (mot de passe : demo)")
+    print(f"Démo : http://127.0.0.1:{args.port}/#life, /#salle, /#finance, /#notes  (mot de passe : demo)")
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 
