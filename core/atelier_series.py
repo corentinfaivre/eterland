@@ -162,6 +162,31 @@ class SeriesMixin:
                           "Calliope peut te proposer la suite.", now, "/#studio?chat=1")
             self._number(s["id"])
 
+    @_locked
+    def follow_up(self, job_id: int, before: dict | None) -> None:
+        """A video made elsewhere takes the place of the one that was planned, in its series and in the register. Made for an
+        earlier day, it leaves a hole: the next stories of the series move up by one place."""
+        if before is None:
+            job = self.job(job_id)
+            story = self.conn.execute("SELECT id, series FROM stories WHERE title = ? AND series != '' AND job_id IS NULL AND made = 0",
+                                      (job["title"],)).fetchone()
+            if story:
+                self.conn.execute("UPDATE video_jobs SET series = ? WHERE id = ?", (story["series"], job_id))
+                self.conn.execute("DELETE FROM stories WHERE job_id = ?", (job_id,))
+                self.conn.execute("UPDATE stories SET job_id = ? WHERE id = ?", (job_id, story["id"]))
+            return
+        self.conn.execute("UPDATE video_jobs SET series = ?, episode = ? WHERE id = ?", (before["series"], before["episode"], job_id))
+        if self.conn.execute("SELECT 1 FROM stories WHERE job_id = ?", (before["id"],)).fetchone():
+            self.conn.execute("DELETE FROM stories WHERE job_id = ?", (job_id,))
+            self.conn.execute("UPDATE stories SET job_id = ? WHERE job_id = ?", (job_id, before["id"]))
+        hole = before["planned_date"]
+        if not before["series"] or before["state"] != "planned" or self.job(job_id)["planned_date"] >= hole:
+            return
+        for j in self.conn.execute("SELECT id, planned_date FROM video_jobs WHERE series = ? AND state = 'planned' AND running_step IS NULL "
+                                   "AND stopped = 0 AND planned_date > ? ORDER BY planned_date, id", (before["series"], hole)).fetchall():
+            self.conn.execute("UPDATE video_jobs SET planned_date = ? WHERE id = ?", (hole, j["id"]))
+            hole = j["planned_date"]
+
     def _number(self, series_id: str) -> None:
         """Episodes follow the calendar. A number already said in a script no longer changes."""
         if not next((s.get("numbered", True) for s in self.series() if s["id"] == series_id), False):

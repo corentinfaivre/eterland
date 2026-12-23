@@ -98,6 +98,55 @@ toutes les corrections dans "text".
 """
 
 
+# One conversation (production.one_conversation): the way the first videos of the channel were made, measured on
+# 23/12/2026 at 8 $ of tokens and 30 minutes for a whole video. The maker reads the whole model once, writes in big blocks,
+# checks on boards of still pictures and never renders a film: the code renders once, at the end.
+FIRST = """Tu fabriques seul cette vidéo, du script au son, dans une seule conversation. Ce message demande le script. Les
+suivants demanderont les corrections, puis la voix, le dessin et le son.
+
+1. LIRE, en un seul tour, avec tous les appels de lecture lancés ensemble : le guide de style (pipeline/style-guide-thesee/
+STYLE-GUIDE.md), le kit entier (work/engine/src/kit/*.ts et *.tsx) et tout le code de « Thésée » (work/engine/src/thesee, sauf
+les fichiers de données), plus sa planche videos/thesee-minotaure/contact-sheet.jpg. C'est ton modèle de densité, de lumière
+et de montage, jamais un héros ou un plan à recopier. Rien d'autre à explorer.
+2. ÉCRIRE le script selon la tâche ci-dessous, en pensant déjà aux plans : tu vas les dessiner.
+
+ACCROCHE (statistiques du 23/12 : la plupart des gens partent à la première seconde). L'image 0 montre déjà l'action et une
+contradiction visible, en gros plan lisible sans le son. Le premier mot tombe sur la première image. L'énigme est posée sans
+donner la fin.
+MUSIQUE (corentin, 23/12, remplace la règle des départs fixes) : tous les morceaux sont permis, à partir de n'importe quel
+moment. Choisis le passage dont un drop tombe sur l'annonce du personnage et un autre sur le moment décisif.
+
+---
+
+"""
+MAKE = """Le script est validé. Fais maintenant TOUT le reste sans t'arrêter : la voix, les personnages, le dessin de tous les plans, le
+son. Les consignes de chaque partie suivent, à appliquer comme un seul travail.
+
+MÉTHODE, qui passe avant ces consignes si elles se contredisent :
+- Écris trois gros fichiers d'un coup : personnages, décors, montage. Réutilise le kit et ce que tu viens de lire par import.
+- NE RENDS AUCUN FILM, même en brouillon : le code rend la vidéo entière après toi. Tout se contrôle sur images fixes.
+- Contrôle : une seule commande rend une image par plan (l'instant le plus chargé) et les assemble en planches de 24
+vignettes, 1 200 pixels de large au plus, dans videos/{slug}/boards/1.jpg, 2.jpg… Regarde les planches, note TOUS les
+défauts, corrige-les tous en une seule écriture, puis refais seulement les planches touchées. Deux tours en tout.
+- Dix images ouvertes au plus pour toute la vidéo. Aucune commande de plus de 4 minutes.
+- Les personnages vivent : regard, bouche, mains, corps qui agissent. Plan fixe interdit, plan large et gros plan alternés.
+- Vise 40 actions en tout. Réfléchis au montage une fois, puis écris."""
+EYES = """
+
+---
+
+CADRE DE CETTE RELECTURE : le film n'est pas encore rendu, tu juges avant. Ouvre seulement les planches videos/{slug}/boards/*.jpg,
+la planche de référence videos/thesee-minotaure/contact-sheet.jpg et le script. Les mesures sont faites plus tard par le code :
+ignore draft.mp4 et quality-draft.json. Ton verdict va dans
+videos/{slug}/verdicts/boards.json, pas dans critique.json. Douze défauts au plus, le plus visible d'abord, chacun avec son plan et la correction exacte.
+"fix" s'il y a au moins un défaut qu'un spectateur remarque sur son téléphone."""
+AFTER_EYES = """Un œil neuf a relu tes planches. Corrige ces défauts en une seule écriture, refais seulement les planches touchées, vérifie-les une
+fois, puis termine. Ne rends aucun film. Si le son dépend d'un plan déplacé, refais aussi le mixage.
+
+DÉFAUTS :
+"""
+
+
 FOLLOW = """
 
 DEMANDE D'ABONNEMENT : cette vidéo la contient (1 sur {n}). Une seule phrase de 3 à 5 secondes, au milieu, juste après
@@ -261,7 +310,8 @@ class Step:
         self.note = job.get("note") or ""
         self.progress = self.dir / "progress.json"
         self.sessions = self.dir / "sessions.json"
-        self.solo = production(home).get("one_maker") is True
+        self.single = production(home).get("one_conversation") is True
+        self.solo = self.single or production(home).get("one_maker") is True
         for folder in (self.dir / "verdicts", self.tmp, home / "work/prompts", home / "work/agent-logs"):
             folder.mkdir(parents=True, exist_ok=True)
 
@@ -290,11 +340,13 @@ class Step:
             self.tmp.mkdir(parents=True, exist_ok=True)
 
     # ------------------------------------------------------------------ agents
-    def agent(self, agent: str, task: str, needs: tuple[str, ...] = (), judge: bool = False) -> dict:
-        """Runs one task of one agent. Producers must leave the files in `needs`, judges a verdict."""
+    def agent(self, agent: str, task: str, needs: tuple[str, ...] = (), judge: bool = False,
+              parts: tuple[str, ...] = (), before: str = "", after: str = "") -> dict:
+        """Runs one task of one agent. Producers must leave the files in `needs`, judges a verdict.
+        parts: the task sheets to join, when the task is not one sheet. before, after: words around them."""
         verdict = self.dir / "verdicts" / f"{task}.json"
-        before, mark = self._done(), f"{task}:{hash_text(self.note)}"
-        if mark in before["done"]:
+        known, mark = self._done(), f"{task}:{hash_text(self.note)}"
+        if mark in known["done"]:
             return read_json(verdict)
         if self.api.post("pulse", tries=6).get("stop"):
             raise Stop("wait", "mis en pause")
@@ -302,7 +354,8 @@ class Step:
         values = {"slug": self.slug, "comp": self.comp, "title": self.job["title"], "angle": self.job["angle"] or "libre",
                   "note": self.note or "aucune", "round": str(self.job["script_rounds" if self.step in (
                       "script", "factcheck", "script_review") else "rework_rounds"] + 1)}
-        text = (self.home / f"pipeline/tasks/{task}.md").read_text(encoding="utf-8")
+        text = "\n\n---\n\n".join((self.home / f"pipeline/tasks/{t}.md").read_text(encoding="utf-8") for t in parts or (task,))
+        text = before + text + after
         text = re.sub(r"\{(slug|comp|title|angle|note|round)\}", lambda m: values[m.group(1)], text)
         if task in ("script", "script_fix", "wording", "critique"):
             if self.job.get("follow"):
@@ -310,7 +363,7 @@ class Step:
             elif not self.job.get("series_brief"):
                 text += NO_FOLLOW
         about = self.job.get("series_brief")
-        if about and task in ("script", "script_fix", "wording", "drawing", "critique"):
+        if about and task in ("script", "script_fix", "wording", "drawing", "making", "critique", "boards"):
             text += SERIES.format(name=about["name"], episode=about["episode"], before=", ".join(about["before"]) or "aucun",
                                   after=NEXT.format(title=about["next"]) if about["next"] else LAST)
         if self.solo and task == "factcheck":
@@ -322,12 +375,12 @@ class Step:
             text += DRAW_CHECK
         if self.solo and task == "factcheck" and self.job["script_rounds"]:
             text += SHORT_CHECK
-        if mark in before["started"]:
+        if mark in known["started"]:
             text = RESUME + text
         self._mark("started", mark)
         session = self._session(agent)
         chosen = model_of(self.home, agent)
-        rules = str(self._rules(agent))
+        rules = str(rules_file(self.home, agent, ("sheherazade",) if self.single and agent == "dedale" else ()))
 
         def ask(session: str) -> claude_runner.Run:
             cmd = claude_runner.command(CLAUDE, model=chosen.get("model", ""), effort=chosen.get("effort", ""),
@@ -336,7 +389,8 @@ class Step:
             _, out, err = run(cmd, self.home, env, AGENT_TIMEOUT, said)
             (self.home / "work/agent-logs" / f"{now():%Y%m%d-%H%M%S}-{self.slug}-{task}.json").write_text(out)
             return claude_runner.parse(out, err, now())
-        env = claude_runner.environment(("ELEVENLABS_", "TIKTOK_", "ATELIER_WORKER"), TMPDIR=str(self.tmp))
+        env = claude_runner.environment(("ELEVENLABS_", "TIKTOK_", "ATELIER_WORKER"), TMPDIR=str(self.tmp),
+                                       **({"CLAUDE_CODE_PROMPT_CACHE_TTL": "5m"} if self.single else {}))
         begin = time.monotonic()
         try:
             try:
@@ -376,7 +430,7 @@ class Step:
     def _session(self, agent: str) -> str:
         """The maker's conversation to go on with, or "" for a new one (none yet, too old, too long)."""
         last = read_json(self.sessions).get(agent) if self.solo and agent in MAKERS else None
-        if not last or time.time() - last["at"] > WARM or last["read"] > HEAVY:
+        if not last or time.time() - last["at"] > WARM or (last["read"] > HEAVY and not self.single):
             return ""
         return last["id"]
 
@@ -388,10 +442,6 @@ class Step:
         kept = read_json(self.sessions) | {agent: {"id": answer.raw["session_id"], "at": time.time(), "cost": answer.cost_usd,
                                                    "read": read // max(1, answer.turns)}}
         self.sessions.write_text(json.dumps(kept))
-
-    def _rules(self, agent: str) -> Path:
-        """The rules are put in front of the agent instead of trusting it to go and read them."""
-        return rules_file(self.home, agent)
 
     def _report(self, agent, task, begin, ok, text="", cost=None, model="") -> None:
         self.api.post("call", {"job": self.job["id"], "agent": agent, "task": task, "ok": ok, "text": text[:300],
@@ -467,7 +517,9 @@ class Step:
     # ------------------------------------------------------------------ the steps
     def do_script(self):
         first = self.job["state"] == "planned"
-        self.agent("sheherazade", "script" if first else "script_fix", ("script.md", "lines.json", "publication.md"))
+        who = "dedale" if self.single else "sheherazade"
+        self.agent(who, "script" if first else "script_fix", ("script.md", "lines.json", "publication.md"),
+                   before=FIRST if first and self.single else "")
         for attempt in range(3):
             faults = script_lint.lint(read_json(self.dir / "lines.json"))
             if not faults:
@@ -475,7 +527,7 @@ class Step:
             if attempt == 2:
                 raise Stop("fail", "script hors format : " + " ; ".join(faults))
             self.note = "Le compteur refuse le script. Corrige seulement ceci : " + " ; ".join(faults)
-            self.agent("sheherazade", "script_fix", ("lines.json",))
+            self.agent(who, "script_fix", ("lines.json",))
 
     def do_factcheck(self):
         (self.dir / "wording-review.md").unlink(missing_ok=True)
@@ -493,6 +545,8 @@ class Step:
         return v.get("text", ""), None
 
     def do_preview(self):
+        if self.single:
+            return self._make()
         self.agent("dedale", "voice", ("timing.json", "hook-10s.mp3"))
         self.agent("dedale", "characters", ("character-sheet.jpg",))
         if self.solo:
@@ -503,7 +557,30 @@ class Step:
             self.agent("dedale", "characters_fix", ("character-sheet.jpg",))
         return v.get("text", ""), None
 
+    def _make(self):
+        """Everything but the film, in the conversation of the script while it is still at hand."""
+        boards = ("timing.json", "sfx-cues.json", "boards/1.jpg")
+        self.agent("dedale", "making", boards, parts=("voice", "characters", "drawing", "sound"), before=MAKE + "\n\n---\n\n")
+        if production(self.home).get("image_review"):
+            v = self.agent("momos", "boards", judge=True, parts=("critique",), after=EYES)
+            if v["result"] == "fix":
+                self.agent("dedale", "boards_fix", boards, parts=("rework",), before=AFTER_EYES + (v.get("text") or "voir verdicts/boards.json")
+                           + "\n\n---\n\n")
+        self.sound_ok()
+        return "Dessinée et mixée, prête à rendre", None
+
+    def _render_once(self):
+        """The film is rendered a single time, at full size. A number out of range sends it back before the end."""
+        if self.job["state"] == "needs_rework":
+            self.agent("dedale", "rework")
+        self.sound_ok()
+        video = self.dir / f"{self.slug}.mp4"
+        self.render(video, "mix", draft=False)
+        return f"Vidéo rendue : {self.gate(video).get('score')}/100 aux mesures", None
+
     def do_render(self):
+        if self.single:
+            return self._render_once()
         if self.job["state"] == "needs_rework":
             self.agent("dedale", "rework")
         else:
@@ -516,6 +593,11 @@ class Step:
         return f"Brouillon : {quality.get('score')}/100 aux mesures", None
 
     def do_critique(self):
+        if self.single:
+            quality = read_json(self.dir / "quality.json")
+            if quality.get("pass") is False:
+                raise Stop("fix", f"Mesures bloquantes : {self.faults(quality)}")
+            return "Relue sur planches avant le rendu, mesures correctes", quality.get("score")
         self.need("draft.mp4")
         quality = read_json(self.dir / "quality-draft.json")
         if quality.get("pass") is False:        # a number out of range goes back without asking a model
@@ -546,9 +628,11 @@ class Step:
         return f"{quality.get('score')}/100 aux mesures", None
 
 
-def rules_file(home: Path, agent: str) -> Path:
+def rules_file(home: Path, agent: str, also: tuple[str, ...] = ()) -> Path:
+    """The rules are put in front of the agent instead of trusting it to go and read them. also: the sheets of other
+    agents whose work this one does too."""
     parts = [FRAME.format(home=home)]
-    for name in (*RULES, f"agents/agent-{agent}.md"):
+    for name in (*RULES, *(f"agents/agent-{a}.md" for a in (*also, agent))):
         path = home / name
         if path.is_file():
             parts.append(f"# Fichier {name}\n\n{path.read_text(encoding='utf-8')}")

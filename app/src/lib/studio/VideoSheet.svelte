@@ -7,9 +7,9 @@
   import Steps from './Steps.svelte';
   import Texts from './Texts.svelte';
   import { duration } from '../system/format.js';
-  import { look, dayName, hour, stamp, dollars, percent, taskText } from './format.js';
+  import { look, request, dayName, hour, stamp, dollars, percent, taskText } from './format.js';
 
-  let { open = $bindable(false), id = null, today, agents = [], steps = {}, auto = false, onchanged } = $props();
+  let { open = $bindable(false), id = null, today, agents = [], steps = {}, auto = false, outside = false, onchanged } = $props();
   let d = $state(null);
   let error = $state('');
   let busy = $state('');
@@ -78,7 +78,7 @@
 
 <Sheet bind:open label={d?.title ?? 'Vidéo'} wide>
   {#snippet head()}<h2>{d?.title ?? '…'}</h2>
-    {#if d}<p class="sub">{d.state === 'published' ? `Publiée le ${stamp(d.published_at)}` : d.asap ? 'Essai, sans date' : `${dayName(d.planned_date, today)} à ${d.slot.replace(':', ' h ')}`}{d.own ? '. Ajoutée par toi.' : ''}{d.episode ? ` Épisode ${d.episode}.` : ''}</p>{/if}{/snippet}
+    {#if d}<p class="sub">{d.state === 'published' ? `Publiée le ${stamp(d.published_at)}` : d.asap ? 'Essai, sans date' : `${dayName(d.planned_date, today)} à ${d.slot.replace(':', ' h ')}`}{d.source ? '. Faite dans Eterland Social.' : d.own ? '. Ajoutée par toi.' : d.episode ? '.' : ''}{d.episode ? ` Épisode ${d.episode}.` : ''}</p>{/if}{/snippet}
   {#if error}<p class="err" role="alert">{error}</p>{/if}
   {#if d}
     <div class="body" class:solo={!video && !d.files.characters}>
@@ -95,10 +95,10 @@
       <div class="side">
         <div class="where">
           <p class="state {l.tone}">{l.label}{#if d.score !== null}<b>{d.score}/100</b>{/if}</p>
-          {#if !d.own}<Steps job={d} labels />{/if}
+          {#if !d.own || d.source}<Steps job={d} labels {outside} />{/if}
           {#if d.follow}<p class="muted small">Cette vidéo invite à s'abonner, en une phrase au milieu.</p>{/if}
           {#if d.running_step}<p class="muted small">{agents.find((a) => a.id === d.agent)?.name} y travaille depuis {hour(d.running_since)}.</p>
-          {:else if d.waiting}<p class="muted small">En attente : {d.waiting}.</p>{/if}
+          {:else if d.waiting && !(outside && d.state === 'planned')}<p class="muted small">En attente : {d.waiting}.</p>{/if}
           {#if d.stats}<p class="muted small">{(d.stats.views ?? 0).toLocaleString('fr-FR')} vues{d.stats.full !== null ? `, ${percent(d.stats.full * 100)} regardées jusqu'au bout` : ''}{d.stats.follows !== null ? `, ${d.stats.follows} nouveaux abonnés` : ''}.</p>{/if}
           {#if auto && d.state === 'ready' && !d.asap}<p class="muted small">Elle part toute seule sur TikTok à son heure.</p>{/if}
           {#if d.blocker}<p class="why">{d.blocker}</p>{:else if d.note}<p class="why">{d.note}</p>{/if}
@@ -128,6 +128,10 @@
           <section class="ask"><h3>En pause</h3>
             <p class="muted small">Tout ce qui est fait est gardé. Les autres vidéos continuent.</p>
             <div class="btns"><button class="main" disabled={!!busy} onclick={() => act('resume')}>Reprendre</button></div></section>
+        {:else if outside && d.state === 'planned'}
+          <section class="ask"><h3>Pas encore fabriquée</h3>
+            <p class="muted small">Dédale suit l'ordre de sa file, deux vidéos par jour. Pour passer celle-ci devant, ou si elle n'est pas dans sa file, colle cette demande dans le projet Eterland Social.</p>
+            <div class="btns"><button class="main" onclick={() => copy('request', request(d, today))}>{copied === 'request' ? 'Copiée' : 'Copier la demande'}</button></div></section>
         {:else if d.state === 'planned' && !d.early && !d.asap && !d.running_step}
           <section class="ask"><h3>Pas encore commencée</h3>
             <p class="muted small">Les agents la font tout de suite, puis elle attend son jour et son heure.</p>
@@ -162,7 +166,8 @@
 
         {#if !over}
           <div class="btns quiet">
-            {#if finished && d.state !== 'held' && !d.own}<button onclick={() => (mode = mode === 'redo' ? '' : 'redo')} aria-expanded={mode === 'redo'}>Faire un retour</button>{/if}
+            {#if outside && d.state === 'ready'}<button onclick={() => copy('request', request(d, today))}>{copied === 'request' ? 'Copiée, colle-la dans Eterland Social' : 'Demander une nouvelle version'}</button>
+            {:else if finished && d.state !== 'held' && !d.own}<button onclick={() => (mode = mode === 'redo' ? '' : 'redo')} aria-expanded={mode === 'redo'}>Faire un retour</button>{/if}
             {#if !finished && !d.stopped && !d.own && (d.state !== 'planned' || d.running_step) && d.state !== 'blocked'}<button disabled={!!busy} onclick={() => act('pause')}>Mettre en pause</button>{/if}
             <button onclick={() => (mode = mode === 'move' ? '' : 'move')} aria-expanded={mode === 'move'}>Décaler</button>
             <button onclick={() => (mode = mode === 'cancel' ? '' : 'cancel')} aria-expanded={mode === 'cancel'}>Annuler la vidéo</button>
@@ -183,7 +188,7 @@
             <p class="muted small">Les vidéos suivantes se décalent seulement si leur jour est pris.</p>
             <button class="main" disabled={!!busy} onclick={() => act('move', { day: day || null })}>{day ? 'Décaler' : 'Décaler d’un jour'}</button></div>
         {:else if mode === 'cancel'}
-          <div class="ask"><p>Annuler « {d.title} » ? {d.own ? 'Le fichier est supprimé du Studio, garde ta copie.' : 'Les fichiers restent sur le serveur, mais la vidéo sort de la file.'}</p>
+          <div class="ask"><p>Annuler « {d.title} » ? {d.source ? 'Le fichier est supprimé du Studio, et Dédale ne la refait pas tout seul.' : d.own ? 'Le fichier est supprimé du Studio, garde ta copie.' : 'Les fichiers restent sur le serveur, mais la vidéo sort de la file.'}</p>
             <button class="danger" disabled={!!busy} onclick={() => act('cancel')}>Oui, annuler la vidéo</button></div>
         {/if}
       </div>

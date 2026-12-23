@@ -270,6 +270,7 @@ from pathlib import Path
 if "/usage" in sys.argv: print(json.dumps({"result": "Current week (all models): 14% used · resets Dec 27, 11am (Europe/Paris)"})); sys.exit()
 text = sys.stdin.read()
 task, slug = re.search(r"TASK (\\w+) (\\S+)", text).groups()
+task = "making" if "TASK drawing" in text and "TASK sound" in text else "boards" if "boards.json, pas" in text else task
 home = Path.cwd(); d = home / "videos" / slug; out = home / "work/engine/out"
 went = sys.argv[sys.argv.index("--resume") + 1] if "--resume" in sys.argv else ""
 open(home / "talks.txt", "a").write(f"{task}:{went}\\n")
@@ -289,9 +290,10 @@ if task.startswith("script"):
 if task == "factcheck": w("factcheck.md")
 if "DEUXIÈME CONTRÔLE" in text: w("wording-review.md")
 if task == "wording": w("wording-review.md")
-if task == "voice": w("timing.json", json.dumps({"fps": 30, "total": 2400})); w("hook-10s.mp3")
+if task == "making": (d / "boards").mkdir(exist_ok=True); w("boards/1.jpg")
+if task in ("voice", "making"): w("timing.json", json.dumps({"fps": 30, "total": 2400})); w("hook-10s.mp3")
 if task.startswith("characters"): w("character-sheet.jpg")
-if task in ("sound", "rework"):
+if task in ("sound", "rework", "making"):
     w("sfx-cues.json"); w("mix-report.txt", "RESULT: OK"); w("mix-report-sans-musique.txt", "RESULT: OK")
     out.mkdir(parents=True, exist_ok=True)
     for n in ("mix", "mix-nomusic"): (out / f"{slug}-{n}.wav").write_text("x")
@@ -458,6 +460,23 @@ def test_one_maker_keeps_its_conversation(shop):
     while shop.once():
         pass
     assert shop.state() == "ready" and talks()[8:] == ["critique:", "rework:", "critique:"]
+
+
+def test_one_conversation_makes_the_video_and_renders_once(shop):
+    conf = shop.home / "pipeline/atelier-settings.yaml"
+    conf.write_text(conf.read_text().replace("character_preview: on", "character_preview: off")
+                    .replace("production: {", "production: { one_conversation: true, image_review: true,"))
+    shop.beat()
+    shop.studio.post("/api/atelier/jobs", json={"title": "Icare", "asap": True})
+    shop.plan(script=[{"words": 3}], factcheck=[{"result": "fix", "text": "le nom du père"}],
+              boards=[{"result": "fix", "text": "plan 4"}])
+    (shop.home / "gate.json").write_text("[false]")          # the only render comes back once, without a model to say so
+    while shop.once():
+        pass
+    talks = (shop.home / "talks.txt").read_text().split()
+    assert talks == ["script:", "script_fix:s-script", "factcheck:", "script_fix:s-script", "factcheck:",
+                     "making:s-script", "boards:", "rework:s-script", "rework:s-script"]
+    assert shop.state() == "ready" and not (shop.home / "videos/icare/draft.mp4").exists()
 
 
 # ---------------------------------------------------------------------- songs sent from the page

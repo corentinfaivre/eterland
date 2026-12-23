@@ -28,6 +28,7 @@
   let spend = $state(null);
   let unseen = $state(0);
   let accounts = $state([]);
+  let studio = $state(null); // the video pole, for the state of its connections
   let error = $state('');
   let hover = $state(null);
   let list = $state(false); // phone: list of agents and activity
@@ -41,7 +42,7 @@
 
   const team = $derived(roster(agents));
   const order = { attente: 0, travail: 1, repos: 2, bientot: 3 };
-  const sorted = $derived(team.slice().sort((a, b) => order[a.st] - order[b.st] || (a.soon ? 1 : 0) - (b.soon ? 1 : 0)));
+  const sorted = $derived(team.slice().sort((a, b) => order[a.st] - order[b.st]));
   const working = $derived(team.filter((a) => a.st === 'travail').length);
   const waiting = $derived(team.filter((a) => a.need).length);
   const summary = $derived(`${working} au travail${waiting ? ` · ${waiting} t'attend` : ''}`);
@@ -62,9 +63,20 @@
   });
   const euros = (v) => (v ?? 0).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-  // The services the agents use (or will use): logo, who uses it, is it connected.
+  // The services the agents use (or will use): logo, who uses it, is it connected. The connected ones come first;
+  // `bad` says what is wrong with a service that should answer and does not.
   const has = (p) => accounts.some((a) => (a.provider || '').toLowerCase().includes(p));
+  const outlet = $derived(!!studio?.publish?.ready);
+  const credits = $derived(studio?.health?.credits_left);
+  const videos = $derived([
+    { id: 'social', mono: 'ES', bg: '#b3476f', name: 'Eterland Social', who: 'Dédale (fabrique les vidéos)', on: !!studio?.outside,
+      bad: studio?.outside && studio.inbox?.ok === false ? 'la dernière récupération des vidéos a échoué' : '' },
+    { id: 'elevenlabs', logo: LOGOS.elevenlabs, name: 'ElevenLabs', who: `Dédale (voix)${credits != null ? `, ${credits.toLocaleString('fr-FR')} crédits restants` : ''}`, on: credits != null },
+    { id: 'zernio', mono: 'Ze', bg: '#e0533d', name: 'Zernio', who: 'Phémé (envoie les vidéos sur TikTok)', on: outlet },
+    { id: 'tiktok', logo: LOGOS.tiktok, name: 'TikTok', who: `Phémé (${studio?.audience?.name ? `@${studio.audience.name}, ` : ''}publication et statistiques)`, on: outlet },
+  ]);
   const services = $derived([
+    ...videos,
     { id: 'gcal', logo: LOGOS.googlecalendar, name: 'Google Agenda', who: 'Thémis, Milon (synchro de l\'agenda)', on: has('google') },
     { id: 'icloud', logo: LOGOS.icloud, name: 'iCloud Calendrier', who: 'Thémis, Milon (synchro de l\'agenda)', on: has('icloud') || has('caldav') },
     { id: 'off', mono: 'OF', bg: '#e86a2a', name: 'Open Food Facts', who: 'Milon (codes-barres)', on: true },
@@ -73,7 +85,8 @@
     { id: 'drive', logo: LOGOS.googledrive, name: 'Google Drive', who: 'Mnémosyne, à venir', on: false },
     { id: 'notion', logo: LOGOS.notion, name: 'Notion', who: 'Mnémosyne, à venir', on: false },
     { id: 'eb', mono: 'EB', bg: '#5a6ad8', name: 'Enable Banking', who: 'Joseph, à venir', on: false },
-  ]);
+  ].sort((a, b) => b.on - a.on));
+  const stateOf = (s) => (s.bad ? s.bad : s.on ? 'branché' : 'pas encore branché');
   const TABS = [{ id: 'bureau', label: 'Bureau' }, { id: 'equipe', label: 'Équipe' }, { id: 'taches', label: 'Tâches' },
     { id: 'calendrier', label: 'Calendrier' }, { id: 'cerveau', label: 'Cerveau' }];
   const count = (id) => (id === 'equipe' ? team.length : id === 'taches' ? working + waiting : 0);
@@ -83,8 +96,8 @@
 
   async function load() {
     try {
-      const [o, r, s] = await Promise.all([api.system.overview(), api.system.runs(12), api.settings.all().catch(() => null)]);
-      agents = o.agents; runs = r.runs; spend = o.spend; unseen = o.unseen ?? 0; accounts = s?.accounts ?? []; error = '';
+      const [o, r, s, v] = await Promise.all([api.system.overview(), api.system.runs(12), api.settings.all().catch(() => null), api.studio.page().catch(() => null)]);
+      agents = o.agents; runs = r.runs; spend = o.spend; unseen = o.unseen ?? 0; accounts = s?.accounts ?? []; studio = v; error = '';
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) onunauthorized?.();
       else error = e.message;
@@ -156,6 +169,14 @@
     <div class="tip" style:left="{hover.x}px" style:top="{hover.y}px">{hovered.nom} · {hovered.act}</div>
   {/if}
 
+  {#snippet svc(s)}
+    <span class="svc" class:off={!s.on} class:bad={s.bad} title="{s.name} · {s.who} · {stateOf(s)}" role="img" aria-label="{s.name}, {stateOf(s)}">
+      {#if s.logo}<svg viewBox="0 0 24 24" aria-hidden="true"><path d={s.logo.path} fill={look.dark && s.logo.hex === '#000000' ? '#ffffff' : s.logo.hex} /></svg>
+      {:else}<b style:background={s.bg}>{s.mono}</b>{/if}
+      <i></i>
+    </span>
+  {/snippet}
+
   <!-- Barre du haut : retour au menu, onglets du QG, services, moteurs -->
   <div class="bar">
     <div class="left">
@@ -173,11 +194,7 @@
     {#if wide}
       <div class="dock chip" aria-label="Services utilisés par les agents">
         {#each services as s (s.id)}
-          <span class="svc" class:off={!s.on} title="{s.name} · {s.who}{s.on ? '' : ' (pas encore branché)'}" aria-label="{s.name}, {s.on ? 'branché' : 'pas encore branché'}">
-            {#if s.logo}<svg viewBox="0 0 24 24" aria-hidden="true"><path d={s.logo.path} fill={look.dark && s.logo.hex === '#000000' ? '#ffffff' : s.logo.hex} /></svg>
-            {:else}<b style:background={s.bg}>{s.mono}</b>{/if}
-            <i></i>
-          </span>
+          {@render svc(s)}
         {/each}
       </div>
     {/if}
@@ -234,7 +251,7 @@
             <div class="pole">
               <h4><span class="ic" style:background={p.color}>{p.ic}</span>{p.nom} <em>{p.sous}</em></h4>
               {#each members as a (a.id)}
-                <button class="arow" class:soon={a.soon || a.off} onclick={() => show(a.id)}>
+                <button class="arow" class:soon={a.off} onclick={() => show(a.id)}>
                   <span class="av" style:--c={a.color}>{#if sprites.agents[a.sprite]}<img src="/qg/{sprites.agents[a.sprite].south.src}" alt="" />{/if}</span>
                   <span class="who"><span class="nm">{a.nom} <em>{raw[a.id]?.role ?? ''}</em></span><span class="st">{a.act}</span></span>
                   <span class="badge {a.st}" class:need={a.need}></span>
@@ -245,6 +262,13 @@
             </div>
           {/each}
         </div>
+        <h2 class="links">Connexions <small>{services.filter((s) => s.on).length} branchées</small></h2>
+        <ul class="conns">
+          {#each services as s (s.id)}
+            <li>{@render svc(s)}<span class="who"><span class="nm">{s.name}</span><span class="st">{s.who.replace(', à venir', '')}</span></span>
+              <span class="say" class:on={s.on && !s.bad} class:bad={s.bad}>{s.bad || (s.on ? 'Branché' : s.who.endsWith('à venir') ? 'À venir' : 'Pas branché')}</span></li>
+          {/each}
+        </ul>
       {:else if tab === 'taches'}
         <h2>Tâches <small>{summary}</small></h2>
         <p class="muted">Ce que font tes agents, en direct. Bientôt, les missions données à Athéna apparaîtront ici avec leur avancement, pôle par pôle.</p>
@@ -279,7 +303,7 @@
         {#if error}<p class="err">{error}</p>{/if}
         <div class="agents">
           {#each sorted as a (a.id)}
-            <button class="arow" class:soon={a.soon || a.off} onclick={() => show(a.id)}
+            <button class="arow" class:soon={a.off} onclick={() => show(a.id)}
               onpointerenter={() => qg?.highlight(a.id)} onpointerleave={() => qg?.highlight(null)}>
               <span class="av" style:--c={a.color}>{#if sprites.agents[a.sprite]}<img src="/qg/{sprites.agents[a.sprite].south.src}" alt="" />{:else}{a.nom.slice(0, 1)}{/if}</span>
               <span class="who"><span class="nm">{a.nom} <em>{poleOf(a)?.nom}</em></span><span class="st">{a.act}</span></span>
@@ -351,6 +375,15 @@
   .svc i { position: absolute; right: -2px; bottom: -2px; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--good); border: 2px solid var(--surface-strong); }
   .svc.off { opacity: 0.5; filter: grayscale(0.7); }
   .svc.off i { background: var(--muted); }
+  .svc.bad i { background: var(--bad); }
+  .sheet h2.links { margin-top: 1.4rem; }
+  .conns { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.2rem 1.2rem; }
+  .conns li { display: flex; align-items: center; gap: 0.7rem; padding: 0.45rem 0.2rem; }
+  .conns .svc { flex: none; }
+  .conns .st { white-space: normal; }
+  .say { font-size: 0.76rem; color: var(--muted); text-align: right; max-width: 9rem; }
+  .say.on { color: var(--good); font-weight: 600; }
+  .say.bad { color: var(--bad); font-weight: 600; }
   .right { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; flex: none; }
   .wide .dock + .right { margin-left: 0; }
   .engines { display: flex; align-items: center; gap: 0.7rem; height: 2.7rem; padding: 0 0.9rem; font-size: 0.8rem; white-space: nowrap; }

@@ -1,9 +1,9 @@
 <script>
   // What is left to spend: Claude's weekly limit with the share of the videos, voice credits, disk.
   import { dollars, percent } from './format.js';
-  let { usage = {}, health = {}, settings = {}, cost = 0 } = $props();
+  let { usage = {}, health = {}, settings = {}, cost = 0, outside = false } = $props();
   const week = $derived(usage.week ?? null);
-  const videos = $derived(Math.min(usage.studio_7d ?? 0, week ?? 0));
+  const videos = $derived(outside ? 0 : Math.min(usage.studio_7d ?? 0, week ?? 0));
   const resets = $derived(usage.resets ? usage.resets.replace(/^(\w{3}) (\d+),? ?(.*)$/, (_, m, d, h) => {
     const at = new Date(`${m} ${d}, ${new Date().getFullYear()}`);
     const t = h.match(/(\d+)(?::(\d+))?(am|pm)/);
@@ -16,19 +16,19 @@
 <h3>Ce qu'il reste</h3>
 <div class="week">
   <p><span>Limite Claude de la semaine</span><b class:low={week >= 85}>{week === null ? '—' : percent(week)}</b></p>
-  <div class="bar" role="img" aria-label={week === null ? 'Pas encore mesurée' : `${percent(week)} utilisés, dont ${percent(videos)} par les vidéos`}>
+  <div class="bar" role="img" aria-label={week === null ? 'Pas encore mesurée' : `${percent(week)} utilisés, ${outside ? '' : `dont ${percent(videos)} par les vidéos`}`}>
     <i class="mine" style:width="{videos}%"></i><i style:width="{Math.max(0, (week ?? 0) - videos)}%"></i></div>
-  <small>{#if week === null}Mesurée à chaque étape, dès la prochaine vidéo.{:else}<span class="key"></span>dont vidéos sur 7 jours : {usage.studio_7d === null ? 'pas encore mesuré' : `environ ${percent(usage.studio_7d)}`}{resets ? `. Remise à zéro ${resets}.` : '.'}{/if}</small>
+  <small>{#if week === null}Pas encore mesurée.{:else if outside}Tout compris : tes conversations et les vidéos.{resets ? ` Remise à zéro ${resets}.` : ''}{:else}<span class="key"></span>dont vidéos sur 7 jours : {usage.studio_7d === null ? 'pas encore mesuré' : `environ ${percent(usage.studio_7d)}`}{resets ? `. Remise à zéro ${resets}.` : '.'}{/if}</small>
 </div>
 <dl>
-  <div><dt>Une vidéo, en moyenne</dt><dd>{usage.per_video === null || usage.per_video === undefined ? '—' : percent(usage.per_video)}</dd></div>
-  <div><dt>Une semaine de 7 vidéos</dt><dd>{usage.per_video === null || usage.per_video === undefined ? '—' : percent(usage.per_video * 7)}</dd></div>
+  {#if !outside}<div><dt>Une vidéo, en moyenne</dt><dd>{usage.per_video === null || usage.per_video === undefined ? '—' : percent(usage.per_video)}</dd></div>
+  <div><dt>Une semaine de 7 vidéos</dt><dd>{usage.per_video === null || usage.per_video === undefined ? '—' : percent(usage.per_video * 7)}</dd></div>{/if}
   <div><dt>Crédits de voix</dt><dd class:low={credits < settings.credits_warn}>{credits?.toLocaleString('fr-FR') ?? '—'}</dd></div>
   <div><dt>Place sur le serveur</dt><dd class:low={health.disk_free_gb < settings.disk_min_gb}>{health.disk_free_gb === undefined ? '—' : `${String(health.disk_free_gb).replace('.', ',')} Go`}</dd></div>
 </dl>
-<p class="muted small">Claude ne donne que des pourcents entiers, et ce que tu fais de ton côté pendant une étape compte aussi : la moyenne devient juste après quelques vidéos.
+<p class="muted small">{outside ? '' : 'Claude ne donne que des pourcents entiers, et ce que tu fais de ton côté pendant une étape compte aussi : la moyenne devient juste après quelques vidéos.'}
   {health.credits_reset ? ` Les crédits de voix reviennent le ${new Date(health.credits_reset * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}.` : ''}
-  Au prix de l'API, la semaine vaudrait {dollars(cost)}.</p>
+  {#if !outside}Au prix de l'API, la semaine vaudrait {dollars(cost)}.{/if}</p>
 
 <style>
   h3 { margin: 0 0 0.6rem; font: 400 1.25rem/1.1 var(--font-display); }
