@@ -320,6 +320,8 @@ class AtelierService:
                 continue
             try:
                 self.store.save_stats(job["id"], now, out.stats(post))
+                if not job["url"] and job["remote_id"]:     # TikTok gives the link some time after the publication
+                    self.store.keep_url(job["id"], now, out.look(job["remote_id"]).get("url", ""))
             except publisher.PublishError as exc:
                 log.warning("stats de %s : %s", job["slug"], exc)
         account = out.account()
