@@ -2,8 +2,9 @@
   // Calendrier: Aperçu (modules, like Salle and Life), Calendrier (month by default, week, day, year),
   // To-do & Habits, Journal. Coach is one tap away on every tab and gets the tab and the day as context,
   // so it can add events, to-dos, habits or write in the journal for you.
+  import AgentButton from '../look/AgentButton.svelte';
   import { onMount } from 'svelte';
-  import { api, ApiError, sendAgendaCoach } from '../api.js';
+  import { api, ApiError, sendAgendaCoach, peek } from '../api.js';
   import AgentPanel from '../agent/AgentPanel.svelte';
   import Board from '../modules/Board.svelte';
   import Icon from '../look/Icon.svelte';
@@ -18,7 +19,7 @@
   const TABS = [['apercu', 'Aperçu'], ['calendrier', 'Calendrier'], ['todo', 'To-do & Habits'], ['journal', 'Journal']];
   const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
   let tab = $state(initial ?? params.get('t') ?? 'apercu');
-  let data = $state(null);
+  let data = $state(peek('/api/agenda/overview'));
   let error = $state('');
   let coach = $state(false);
   let editing = $state(false);
@@ -91,7 +92,7 @@
         <button class="pill icon" onclick={() => { sheetKind = 'event'; sheet = true; }} aria-label="Ajouter"><Icon name="plus" size={16} /><span class="hide-phone">Ajouter</span></button>
         <button class="pill icon" class:on={editing} aria-pressed={editing} onclick={() => (editing = !editing)}><Icon name="grid" size={15} /><span class="hide-phone">Personnaliser</span></button>
       {/if}
-      <button class="pill" class:on={coach} aria-expanded={coach} onclick={() => (coach = !coach)} aria-label="Milon"><Icon name="chat" size={16} /><span class="hide-phone">Milon</span></button>
+      <AgentButton id="coach" name="Milon" compact on={coach} onclick={() => (coach = !coach)} />
     </div>
   </header>
 
@@ -130,10 +131,10 @@
   empty="Un rendez-vous, un rappel, une habitude, une page de journal : demande à Milon." />
 
 <style>
-  .agenda { container: agenda / inline-size; width: 100%; max-width: 80rem; margin: 0 auto; padding: 1.2rem 1rem 6rem; display: flex; flex-direction: column; gap: 1rem; }
+  .agenda { container: agenda / inline-size; width: 100%; max-width: var(--page); margin: 0 auto; padding: 1.2rem var(--gutter) 6rem; display: flex; flex-direction: column; gap: 1rem; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; animation: enter 0.7s var(--ease-out) both; }
   .eyebrow { margin: 0; font-size: 0.76rem; color: var(--muted); letter-spacing: 0.02em; }
-  h1 { margin: 0.1rem 0 0; font: 300 clamp(2.6rem, 8vw, 4.4rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
+  h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
   .actions { display: flex; gap: 0.4rem; }
   .pill { display: inline-flex; align-items: center; gap: 0.45rem; border: 1px solid var(--line); background: var(--surface-strong); border-radius: 999px;
     padding: 0.55rem 1rem; font-size: 0.9rem; color: var(--text); transition: transform 0.25s var(--spring), background 0.2s; }

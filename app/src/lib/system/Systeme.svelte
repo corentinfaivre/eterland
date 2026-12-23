@@ -308,7 +308,7 @@
 <AgentPanel bind:open={chat} agent="coach" name="Milon" context="Système" {onunauthorized} />
 
 <style>
-  .sys { container: sys / inline-size; width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.2rem 1rem 6rem; display: flex; flex-direction: column; gap: 1rem; }
+  .sys { container: sys / inline-size; width: 100%; max-width: var(--page); margin: 0 auto; padding: 1.2rem var(--gutter) 6rem; display: flex; flex-direction: column; gap: 1rem; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; animation: enter 0.7s var(--ease-out) both; }
   .eyebrow { margin: 0; font-size: 0.76rem; color: var(--muted); letter-spacing: 0.02em; }
   h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }

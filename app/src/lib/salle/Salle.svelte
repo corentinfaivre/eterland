@@ -2,8 +2,9 @@
   // Salle: the next session and the live one, then the follow-up (muscle map, weeks, body weight,
   // calendar, key lifts), the planning (3, 4, 5 sessions a week), the history and every exercise.
   // Coach is one tap away (no separate menu entry).
+  import AgentButton from '../look/AgentButton.svelte';
   import { onMount } from 'svelte';
-  import { api, ApiError } from '../api.js';
+  import { api, ApiError, peek } from '../api.js';
   import Body from './Body.svelte';
   import Bars from './Bars.svelte';
   import Line from './Line.svelte';
@@ -26,7 +27,7 @@
   let { onunauthorized } = $props();
   const TABS = [['apercu', 'Aperçu'], ['planning', 'Planning'], ['historique', 'Historique'], ['exercices', 'Exercices']];
   let tab = $state(new URLSearchParams(location.hash.split('?')[1] ?? '').get('t') ?? 'apercu');
-  let data = $state(null);
+  let data = $state(peek('/api/gym'));
   let catalog = $state(null);
   let error = $state('');
   let live = $state(null);
@@ -150,10 +151,7 @@
       <h1>Salle</h1>
     </div>
     <div class="actions">
-      <button class="pill" class:on={coach} aria-expanded={coach} onclick={() => (coach = !coach)}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V15h.5A2.5 2.5 0 0 1 5 12.5z" /></svg>
-        Milon
-      </button>
+      <AgentButton id="coach" name="Milon" on={coach} onclick={() => (coach = !coach)} />
     </div>
   </header>
 
@@ -423,7 +421,7 @@
 <ExerciseSheet bind:reference={exerciseRef} {labels} equipment={catalog?.equipment} />
 
 <style>
-  .salle { container: salle / inline-size; width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.2rem 1rem 6rem; display: flex; flex-direction: column; gap: 1rem; }
+  .salle { container: salle / inline-size; width: 100%; max-width: var(--page); margin: 0 auto; padding: 1.2rem var(--gutter) 6rem; display: flex; flex-direction: column; gap: 1rem; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; animation: enter 0.7s var(--ease-out) both; }
   .eyebrow { margin: 0; font-size: 0.76rem; color: var(--muted); letter-spacing: 0.02em; }
   h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }

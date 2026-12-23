@@ -345,7 +345,7 @@
   empty="Ta journée, un repas, une séance, une question : écris à Milon." />
 
 <style>
-  .home { width: 100%; max-width: 84rem; margin: 0 auto; padding: 1.1rem 1rem 2.5rem; display: flex; flex-direction: column; gap: 1rem; }
+  .home { width: 100%; max-width: var(--page); margin: 0 auto; padding: 1.2rem var(--gutter) 2.5rem; display: flex; flex-direction: column; gap: 1rem; }
   .hero { position: relative; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1rem; min-height: 13rem;
     border-radius: 26px; padding: 1.4rem 1.5rem; overflow: hidden; animation: enter 0.7s var(--ease-out) both;
     background: radial-gradient(120% 140% at 100% 0%, var(--glow), transparent 60%), var(--surface); }

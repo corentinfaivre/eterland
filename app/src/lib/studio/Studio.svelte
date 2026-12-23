@@ -2,6 +2,7 @@
   // Studio: the coming videos as a strip of phone screens, what needs an answer, and who works behind them
   // (agents, series, what is left to spend). data.outside: the videos are made in another project (Eterland Social), so
   // the parts about the workshop of this server (its songs, its start day) are not shown. Refreshes itself every 20 s while open.
+  import AgentButton from '../look/AgentButton.svelte';
   import { onMount, tick } from 'svelte';
   import { api, sendCalliope, ApiError } from '../api.js';
   import Icon from '../look/Icon.svelte';
@@ -131,10 +132,10 @@
 
 <div class="studio">
   <header class="top-row">
-    <div><h1>Studio</h1><p class="status" class:alarm={data && !data.worker_ok} aria-live="polite">{status}</p></div>
+    <div><p class="eyebrow">Business</p><h1>Studio</h1><p class="status" class:alarm={data && !data.worker_ok} aria-live="polite">{status}</p></div>
     {#if data}
       <div class="actions">
-        <button class="pill" onclick={() => talk()}><Face id="calliope" name="Calliope" color="#c9862b" size={1.5} />Calliope</button>
+        <AgentButton id="calliope" name="Calliope" onclick={() => talk()} />
         <button class="pill" onclick={() => (pausing = targets)} aria-label={poleAt ? "Reprendre l'atelier" : "Mettre en pause"}><Icon name={poleAt ? 'play' : 'pause'} size={17} /><span class="word">{poleAt ? 'Reprendre' : 'Pause'}</span></button>
         <button class="pill dark" onclick={() => add()}><Icon name="plus" size={17} />Nouvelle vidéo</button>
       </div>
@@ -208,9 +209,10 @@
   empty="Demande où en est une vidéo, un changement de planning, ou dis ce que tu as pensé d'une vidéo." />
 
 <style>
-  .studio { container: studio / inline-size; width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.2rem 1rem 6rem; display: flex; flex-direction: column; gap: 1.3rem; }
+  .studio { container: studio / inline-size; width: 100%; max-width: var(--page); margin: 0 auto; padding: 1.2rem var(--gutter) 6rem; display: flex; flex-direction: column; gap: 1.3rem; }
   .top-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
-  h1 { margin: 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
+  .eyebrow { margin: 0; font-size: 0.76rem; color: var(--muted); letter-spacing: 0.02em; }
+  h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
   .status { margin: 0.5rem 0 0; color: var(--muted); max-width: 52ch; }
   .status.alarm, .err { color: var(--bad); }
   h3 { margin: 0 0 0.6rem; font: 400 1.25rem/1.1 var(--font-display); }

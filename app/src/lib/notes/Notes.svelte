@@ -1,8 +1,9 @@
 <script>
   // Page Notes. The address says where we are: #notes, #notes?f=3 (folder), ?t=tag, ?n=12 (a note), ?new=1.
   // The list is loaded once with excerpts and filtered here; the search asks the server, which reads every word.
+  import AgentButton from '../look/AgentButton.svelte';
   import { onMount, tick } from 'svelte';
-  import { api, ApiError, sendMnemosyne } from '../api.js';
+  import { api, ApiError, sendMnemosyne, peek } from '../api.js';
   import Icon from '../look/Icon.svelte';
   import AgentPanel from '../agent/AgentPanel.svelte';
   import sprites from '../monde/sprites.json';
@@ -18,7 +19,7 @@
   import './notes.css';
 
   let { onunauthorized } = $props();
-  let data = $state.raw(null);
+  let data = $state.raw(peek('/api/notes'));
   let error = $state('');
   let place = $state({ kind: 'all' });
   let openId = $state(null);
@@ -120,8 +121,8 @@
     {#if railed || !openId}
       <div class="left">
         <header class="head">
-          <h1>{railed || place.kind === 'all' ? 'Notes' : title}</h1>
-          <button class="nbtn ask" onclick={() => (chat = true)} aria-label="Mnémosyne">{#if head}<img src={head} alt="" />{/if}<span>Mnémosyne</span></button>
+          <div><p class="eyebrow">Life</p><h1>{railed || place.kind === 'all' ? 'Notes' : title}</h1></div>
+          <AgentButton id="mnemosyne" name="Mnémosyne" on={chat} onclick={() => (chat = !chat)} />
         </header>
         <div class="find"><Icon name="search" size={17} /><input type="search" placeholder="Chercher" aria-label="Chercher dans tes notes" bind:value={query} bind:this={searchBox} oninput={() => { if (openId) close(); look(); }} />{#if railed && !query}<kbd>/</kbd>{/if}</div>
         {#if railed || (place.kind === 'all' && !hits)}<Rail {data} small={!railed} place={openId ? {} : place} ongo={go} onnew={() => { editing = null; folderSheet = true; }} />{/if}
@@ -176,11 +177,12 @@
   empty="Demande-lui ce que tu as écrit un jour, un résumé, ou de ranger une note. Elle n'efface jamais rien." />
 
 <style>
-  .notes { width: 100%; max-width: 96rem; margin: 0 auto; padding: 1.2rem clamp(1rem, 3vw, 2rem) 6rem; display: flex; flex-direction: column; gap: 1.1rem; }
+  .notes { width: 100%; max-width: 96rem; margin: 0 auto; padding: 1.2rem var(--gutter) 6rem; display: flex; flex-direction: column; gap: 1.1rem; }
   .railed { display: grid; grid-template-columns: 14rem minmax(0, 1fr); align-items: start; gap: 1.5rem clamp(1.5rem, 3vw, 3rem); }
   .left { display: flex; flex-direction: column; gap: 1rem; min-width: 0; } .railed .left { position: sticky; top: 0; max-height: calc(100vh - 3.4rem); overflow-y: auto; scrollbar-width: none; padding-bottom: 1rem; }
   .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.8rem; animation: enter 0.7s var(--ease-out) both; } .railed .head { flex-direction: column; align-items: flex-start; }
-  h1 { margin: 0.4rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.4rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; overflow-wrap: anywhere; min-width: 0; }
+  .eyebrow { margin: 0; font-size: 0.76rem; color: var(--muted); letter-spacing: 0.02em; }
+  h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; overflow-wrap: anywhere; min-width: 0; }
   .ask { padding-left: 0.3rem; } .ask img { width: 1.8rem; height: 1.8rem; border-radius: 50%; object-fit: cover; object-position: 50% 20%; image-rendering: pixelated; background: var(--n-sauge); }
   .find { position: relative; flex: none; } .find > :global(svg) { position: absolute; left: 0.85rem; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; } .find input { padding: 0.6rem 0.8rem 0.6rem 2.4rem; border-radius: 999px; background: var(--surface); border-color: transparent; font-size: 0.92rem; } .find input:focus { background: var(--surface-strong); border-color: var(--line); outline-color: var(--n-main); } .find kbd { position: absolute; right: 0.8rem; top: 50%; translate: 0 -50%; padding: 0.05rem 0.4rem; border: 1px solid var(--line); border-radius: 6px; font: 500 0.72rem var(--font-ui); color: var(--muted); }
   .right { min-width: 0; display: flex; flex-direction: column; gap: 1.2rem; } .railed .right { padding-top: 0.6rem; }

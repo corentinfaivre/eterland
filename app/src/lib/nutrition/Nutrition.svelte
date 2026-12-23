@@ -2,10 +2,11 @@
   // Nutrition: the day (calories left, macros, meals with their photo and foods), adding food (AI scan of a
   // photo, barcode, search, gallery), the follow-up like the Salle (rings per day, streaks, curves, weight),
   // the journal of past days and the food table. Milon (the Coach, nutrition mode) is one tap away.
+  import AgentButton from '../look/AgentButton.svelte';
   import { onMount } from 'svelte';
   import { Tween } from 'svelte/motion';
   import { cubicOut } from 'svelte/easing';
-  import { api, ApiError, sendNutritionCoach } from '../api.js';
+  import { api, ApiError, sendNutritionCoach, peek } from '../api.js';
   import Ring from '../charts/Ring.svelte';
   import MonthRings from '../charts/MonthRings.svelte';
   import Period from '../charts/Period.svelte';
@@ -25,7 +26,7 @@
   let { onunauthorized } = $props();
   const TABS = [['apercu', 'Aperçu'], ['journal', 'Journal'], ['suivi', 'Suivi'], ['aliments', 'Aliments']];
   let tab = $state(new URLSearchParams(location.hash.split('?')[1] ?? '').get('t') ?? 'apercu');
-  let data = $state(null);
+  let data = $state(peek('/api/nutrition'));
   let error = $state('');
   let selected = $state(null);       // day shown (ISO), null = today
   let month = $state(null);
@@ -156,10 +157,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r=".6" /></svg>
         <span class="wide">Objectifs</span>
       </button>
-      <button class="pill" class:on={coach} aria-expanded={coach} aria-label="Milon" onclick={() => (coach = !coach)}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V15h.5A2.5 2.5 0 0 1 5 12.5z" /></svg>
-        <span class="name">Milon</span>
-      </button>
+      <AgentButton id="coach" name="Milon" compact on={coach} onclick={() => (coach = !coach)} />
       <button class="pill add" onclick={() => add('photo')} disabled={!data}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         <span class="wide">Ajouter</span>
@@ -540,7 +538,7 @@
   empty="Demande un complément, une correction de repas, un bilan…" ondone={load} {onunauthorized} />
 
 <style>
-  .nut { container: nut / inline-size; width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.2rem 1rem 6rem; display: flex; flex-direction: column; gap: 1rem; }
+  .nut { container: nut / inline-size; width: 100%; max-width: var(--page); margin: 0 auto; padding: 1.2rem var(--gutter) 6rem; display: flex; flex-direction: column; gap: 1rem; }
   .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0.6rem 1rem; animation: enter 0.7s var(--ease-out) both; }
   .eyebrow { margin: 0; font-size: 0.76rem; color: var(--muted); letter-spacing: 0.02em; }
   h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }

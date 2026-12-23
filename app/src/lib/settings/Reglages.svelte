@@ -3,6 +3,7 @@
   // mail and files providers (used by Iris later), appearance (liquid glass), goals, and Thémis, the agent
   // that changes settings in plain words. Each option comes from the server's registry (core/settings.py),
   // so a new option or provider shows up here without a new page.
+  import AgentButton from '../look/AgentButton.svelte';
   import { onMount } from 'svelte';
   import { fly } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
@@ -170,9 +171,7 @@
       <p class="eyebrow">Système</p>
       <h1>Réglages</h1>
     </div>
-    <button class="pill" class:on={themis} aria-expanded={themis} onclick={() => (themis = !themis)}>
-      <span class="seal" aria-hidden="true">T</span><span class="hide-phone">Demander à Thémis</span><span class="only-phone">Thémis</span>
-    </button>
+    <AgentButton id="reglages" name="Thémis" on={themis} onclick={() => (themis = !themis)} />
   </header>
 
   <div class="layout">
@@ -600,10 +599,10 @@
   empty="Dis ce que tu veux changer : une habitude, une séance, ton objectif d’eau, une option. Thémis te montre le changement avant de l’appliquer." />
 
 <style>
-  .reglages { width: 100%; max-width: 72rem; margin: 0 auto; padding: 1.2rem 1rem 7rem; display: flex; flex-direction: column; gap: 1.2rem; }
+  .reglages { width: 100%; max-width: var(--page); margin: 0 auto; padding: 1.2rem var(--gutter) 6rem; display: flex; flex-direction: column; gap: 1.2rem; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; animation: enter 0.7s var(--ease-out) both; }
   .eyebrow { margin: 0; font-size: 0.76rem; color: var(--muted); letter-spacing: 0.02em; }
-  h1 { margin: 0.1rem 0 0; font: 300 clamp(2.6rem, 8vw, 4.4rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
+  h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
   .pill { display: inline-flex; align-items: center; gap: 0.5rem; border: 1px solid var(--line); background: var(--surface-strong); border-radius: 999px;
     padding: 0.45rem 1rem 0.45rem 0.45rem; font-size: 0.9rem; color: var(--text); transition: transform 0.25s var(--spring), background 0.2s; }
   .pill:hover { background: var(--hover); }

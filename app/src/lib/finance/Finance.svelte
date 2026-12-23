@@ -1,8 +1,9 @@
 <script>
   // Page Finance, 5 tabs. `data` is the whole page as the server sends it; every change goes through `act`, which
   // puts the new page in place. Prices are refreshed in the background once the page is shown.
+  import AgentButton from '../look/AgentButton.svelte';
   import { onMount } from 'svelte';
-  import { api, ApiError, sendJoseph } from '../api.js';
+  import { api, ApiError, sendJoseph, peek } from '../api.js';
   import Icon from '../look/Icon.svelte';
   import AgentPanel from '../agent/AgentPanel.svelte';
   import sprites from '../monde/sprites.json';
@@ -22,7 +23,7 @@
   const params = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
   const wanted = (p) => (TABS.some(([id]) => id === p.get('t')) ? p.get('t') : 'apercu');
   let tab = $state(wanted(params()));
-  let data = $state.raw(null);
+  let data = $state.raw(peek('/api/finance'));
   let failed = $state([]);
   let error = $state('');
   let subId = $state(null);
@@ -89,9 +90,9 @@
 
 <div class="finance" bind:this={page}>
   <header class="head">
-    <h1>Finance</h1>
+    <div><p class="eyebrow">{new Date().toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}</p><h1>Finance</h1></div>
     <div class="acts">
-      <button class="fbtn ask" onclick={() => (chat = true)}>{#if head}<img src={head} alt="" />{/if}<span>Joseph</span></button>
+      <AgentButton id="joseph" name="Joseph" compact={tab === 'apercu' || tab === 'abonnements'} on={chat} onclick={() => (chat = !chat)} />
       {#if tab === 'apercu' || tab === 'abonnements'}<button class="fbtn main" onclick={() => add()}><Icon name="plus" size={16} />Abonnement</button>{/if}
     </div>
   </header>
@@ -119,9 +120,10 @@
   empty="Un abonnement à noter, un arrêt à prévoir, une question d'argent : écris à Joseph. Il ne touche jamais à tes comptes." />
 
 <style>
-  .finance { container: finance / inline-size; width: 100%; max-width: 80rem; margin: 0 auto; padding: 1.2rem clamp(1rem, 3vw, 2rem) 6rem; display: flex; flex-direction: column; gap: 0.9rem; }
+  .finance { container: finance / inline-size; width: 100%; max-width: var(--page); margin: 0 auto; padding: 1.2rem var(--gutter) 6rem; display: flex; flex-direction: column; gap: 0.9rem; }
   .head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem 1rem; animation: enter 0.7s var(--ease-out) both; }
-  h1 { margin: 0.4rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
+  .eyebrow { margin: 0; font-size: 0.76rem; color: var(--muted); letter-spacing: 0.02em; } .eyebrow::first-letter { text-transform: uppercase; }
+  h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
   .acts { display: flex; gap: 0.5rem; }
   .ask { padding-left: 0.3rem; } .ask img { width: 1.8rem; height: 1.8rem; border-radius: 50%; object-fit: cover; object-position: 50% 20%; image-rendering: pixelated; background: var(--fin-soft); }
   .tabs { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); border-bottom: 1px solid var(--line); }

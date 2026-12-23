@@ -3,10 +3,11 @@
   // habits, reminders, what's coming); each one sums it up and its header opens the detailed page
   // (Calendrier, Nutrition, Salle). Modules can be hidden and reordered ("Personnaliser").
   // Every change is saved at once and is what the 21:30 review reads.
+  import AgentButton from '../look/AgentButton.svelte';
   import { onMount } from 'svelte';
   import { Tween } from 'svelte/motion';
   import { cubicOut } from 'svelte/easing';
-  import { api, ApiError } from '../api.js';
+  import { api, ApiError, peek } from '../api.js';
   import Ring from '../charts/Ring.svelte';
   import Check from './Check.svelte';
   import Segmented from './Segmented.svelte';
@@ -25,13 +26,13 @@
 
   let { onunauthorized, go } = $props();
   let coach = $state(false);
-  let data = $state(null);
+  let data = $state(peek('/api/life'));
   let error = $state('');
   let sheet = $state(null);
   let editing = $state(false);
   let newReminder = $state('');
   let vw = $state(1200);
-  let agendaData = $state(null);
+  let agendaData = $state(peek('/api/agenda/overview'));
   const loadAgenda = () => api.agenda.overview().then((d) => (agendaData = d)).catch(() => {});
   const tab = (t) => () => (location.hash = `#calendrier?t=${t}`);
 
@@ -189,9 +190,7 @@
         <button class="chip icon" class:on={editing} aria-pressed={editing} onclick={() => (editing = !editing)}>
           <Icon name="grid" size={15} /><span class="hide-phone">Personnaliser</span>
         </button>
-        <button class="chip icon" class:on={coach} aria-expanded={coach} onclick={() => (coach = !coach)}>
-          <Icon name="chat" size={15} />Milon
-        </button>
+        <AgentButton id="coach" name="Milon" compact on={coach} onclick={() => (coach = !coach)} />
       </div>
     </header>
 
@@ -337,7 +336,7 @@
 <MealSheet bind:meal={sheet} day={data?.date} onchanged={mealLogged} onfixed={fixedMeal} {onunauthorized} />
 
 <style>
-  .life { width: 100%; max-width: 84rem; margin: 0 auto; padding: 1.1rem 1rem 2.5rem; display: flex; flex-direction: column; gap: 1rem; }
+  .life { width: 100%; max-width: var(--page); margin: 0 auto; padding: 1.2rem var(--gutter) 2.5rem; display: flex; flex-direction: column; gap: 1rem; }
   .loading { padding: 3rem 0; text-align: center; }
   .eyebrow { margin: 0; font-size: 0.8rem; color: var(--muted); }
   .warn { margin: 0.4rem 0 0; font-size: 0.85rem; color: #c2410c; }

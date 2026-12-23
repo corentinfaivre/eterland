@@ -9,13 +9,27 @@ export class ApiError extends Error {
 
 // A file as it is, in the body.
 async function raw(path, body) {
+  forget();
   const response = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new ApiError(response.status, data.detail || `Erreur ${response.status}`);
   return data;
 }
 
+// The last answer of each address, in memory only: coming back to a page shows it at once, then the fresh one
+// replaces it. Any change (or ten minutes, or a new day) forgets everything, so nothing out of date is shown.
+const kept = new Map();
+let writes = 0;
+function forget() { writes += 1; kept.clear(); }
+export function peek(path) {
+  const hit = kept.get(path);
+  const fresh = hit && Date.now() - hit.at < 600000 && new Date(hit.at).getDate() === new Date().getDate();
+  return fresh ? hit.data : null;
+}
+
 async function request(method, path, body) {
+  const before = writes;
+  if (method !== 'GET') forget();
   const response = await fetch(path, {
     method,
     credentials: 'same-origin',
@@ -23,7 +37,10 @@ async function request(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401) forget();
   if (!response.ok) throw new ApiError(response.status, data.detail || `Erreur ${response.status}`, data);
+  if (method !== 'GET') forget();
+  else if (before === writes) kept.set(path, { at: Date.now(), data });
   return data;
 }
 
@@ -333,6 +350,10 @@ export function sendMeal(meal, onEvent) {
 }
 
 async function streamPost(path, body, onEvent) {
+  try { return await stream(path, body, onEvent); } finally { forget(); }
+}
+
+async function stream(path, body, onEvent) {
   const response = await fetch(path, {
     method: 'POST',
     credentials: 'same-origin',

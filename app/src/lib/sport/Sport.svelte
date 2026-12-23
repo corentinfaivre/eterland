@@ -1,8 +1,9 @@
 <script>
   // Page Sport: every activity in one place, the gym included (its details stay in the Salle). Three tabs: the week on
   // its running track, the list, the progress of each sport. Milon is the agent.
+  import AgentButton from '../look/AgentButton.svelte';
   import { onMount } from 'svelte';
-  import { api, ApiError, sendSportCoach } from '../api.js';
+  import { api, ApiError, sendSportCoach, peek } from '../api.js';
   import Icon from '../look/Icon.svelte';
   import AgentPanel from '../agent/AgentPanel.svelte';
   import WorkoutSheet from '../salle/WorkoutSheet.svelte';
@@ -21,7 +22,7 @@
   const params = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
   const wanted = () => (TABS.some(([id]) => id === params().get('t')) ? params().get('t') : 'apercu');
   let tab = $state(wanted());
-  let data = $state.raw(null);
+  let data = $state.raw(peek('/api/sport'));
   let error = $state('');
   let openId = $state(Number(params().get('a')) || null);
   let workout = $state(null);
@@ -65,9 +66,9 @@
 
 <div class="sport">
   <header class="head">
-    <h1>Sport</h1>
+    <div><p class="eyebrow">Life · cette semaine</p><h1>Sport</h1></div>
     <div class="acts">
-      <button class="spbtn ask" aria-expanded={chat} onclick={() => (chat = !chat)}>{#if head}<img src={head} alt="" />{/if}Milon</button>
+      <AgentButton id="coach" name="Milon" on={chat} onclick={() => (chat = !chat)} />
       <button class="spbtn main" onclick={add}><Icon name="plus" size={16} />Activité</button>
     </div>
   </header>
@@ -94,9 +95,10 @@
   empty="Une sortie à noter, une question de charge ou de récupération : écris à Milon." />
 
 <style>
-  .sport { container: sport / inline-size; width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.2rem clamp(1rem, 3vw, 2rem) 6rem; display: flex; flex-direction: column; gap: 1.1rem; }
+  .sport { container: sport / inline-size; width: 100%; max-width: var(--page); margin: 0 auto; padding: 1.2rem var(--gutter) 6rem; display: flex; flex-direction: column; gap: 1.1rem; }
   .head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem 1rem; }
-  h1 { margin: 0.4rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
+  .eyebrow { margin: 0; font-size: 0.76rem; color: var(--muted); letter-spacing: 0.02em; }
+  h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
   .acts { display: flex; gap: 0.5rem; }
   .ask { padding-left: 0.35rem; } .ask img { width: 1.8rem; height: 1.8rem; border-radius: 50%; object-fit: cover; object-position: 50% 20%; image-rendering: pixelated; background: var(--surface); }
   .tabs { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); }
