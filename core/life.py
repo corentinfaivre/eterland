@@ -267,13 +267,14 @@ def progress(entries: list[dict]) -> dict:
 
 # ---------------------------------------------------------------------- the page
 def week(db: Database, config: Config, program: Program, day: date, now: datetime) -> list[dict]:
-    """Monday to Sunday around `day`, with each day's ticked share (future days: none)."""
+    """Monday to Sunday around `day`, with each day's ticked share (future days and days before the tracking: none)."""
     monday = day - timedelta(days=day.weekday())
     today = current_day(now)
+    begun = tracking.start(db)      # the days before the tracking have no ring
     out = []
     for offset in range(7):
         d = monday + timedelta(days=offset)
-        p = progress(schedule(db, config, program, d, now)) if d <= today else None
+        p = progress(schedule(db, config, program, d, now)) if (begun or d) <= d <= today else None
         out.append({"date": d.isoformat(), "weekday": WEEKDAYS_SHORT[d.weekday()], "day": d.day,
                     "today": d == today, "progress": p})
     return out

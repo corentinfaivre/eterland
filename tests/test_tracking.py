@@ -42,6 +42,9 @@ def test_days_before_the_start_are_not_judged(mcp):  # noqa: F811
     assert posture["rate30"] is None
     days = nutrition.history(db, config, program, EVE - timedelta(days=2), MONDAY, now)
     assert [d["held"] for d in days] == [None] * 4
+    rings = life.week(db, config, program, MONDAY - timedelta(days=7), now)
+    assert all(d["progress"] is None for d in rings)
+    assert life.week(db, config, program, MONDAY, now)[0]["progress"] is not None
 
 
 def test_no_evening_review_before_the_start(tmp_path):
