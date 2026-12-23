@@ -61,6 +61,16 @@
   --heat-2: #f2a979;
   --heat-3: #e8590c;
   --heat-4: #a83a0b;
+  /* Finance: the green of the page, then one colour per category (validated in this order, "autre" stays grey) */
+  --fin: #3b6b57;
+  --fin-ink: #ffffff;
+  --fin-soft: #e6efe9;
+  --f-ia: #1f8a62;
+  --f-loisirs: #e0702a;
+  --f-outils: #5b6ee1;
+  --f-serveurs: #c8447e;
+  --f-quotidien: #2b8fc4;
+  --f-autre: #9a9da4;
 }
 
 /* ---------- Papier, dark: the same page at night. Warm ink-black, never pure black or pure white;
@@ -105,6 +115,15 @@
   --heat-2: #94502c;
   --heat-3: #ec7a3c;
   --heat-4: #ffb07a;
+  --fin: #2f5c4a;
+  --fin-ink: #eef5f0;
+  --fin-soft: #22302a;
+  --f-ia: #3aa57d;
+  --f-loisirs: #d9662a;
+  --f-outils: #7f8bea;
+  --f-serveurs: #d86aa6;
+  --f-quotidien: #3d9bd6;
+  --f-autre: #827d75;
 }
 
 /* ---------- Liquid glass (Réglages > Apparence, off by default): the same Papier, surfaces turned to

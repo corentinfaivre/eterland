@@ -1,4 +1,4 @@
-"""Try the Life and Salle pages without a server set up: a throwaway database with a fictional week and
+"""Try the Life, Salle and Finance pages without a server set up: a throwaway database with a fictional week and
 10 weeks of gym sessions (the example folder's Alex), served on http://127.0.0.1:8720 with the password
 "demo". Nothing real is touched.
 
@@ -652,11 +652,115 @@ def seed_studio(folder: Path, now: datetime):
     return service
 
 
+def fake_prices(today: date):
+    """The three price sources, made up: the demo never leaves the computer."""
+    import httpx
+    import math
+    import random
+    known = {"bitcoin": 78200, "ethereum": 2650, "CW8.PA": 612, "AAPL": 228, "MC.PA": 604}
+
+    def past(ref: str) -> list[tuple[int, float]]:
+        rnd, end, out = random.Random(ref), known.get(ref, 100), []
+        value = end * 0.82
+        for k in range(366):
+            value += (end - value) * 0.012 + end * rnd.gauss(0, 0.011) + end * 0.002 * math.sin(k / 23)
+            out.append((int(datetime.combine(today - timedelta(days=365 - k), time(12), PARIS).timestamp()), value))
+        return [(t, p * end / value) for t, p in out]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path, q = request.url.path, dict(request.url.params)
+        if path.endswith("/simple/price"):
+            return httpx.Response(200, json={i: {"eur": known[i], "eur_24h_change": c} for i, c in
+                                             (("bitcoin", 1.84), ("ethereum", -0.92)) if i in q["ids"]})
+        if "/market_chart" in path:
+            return httpx.Response(200, json={"prices": [[t * 1000, p] for t, p in past(path.split("/")[-2])]})
+        if "/finance/chart/" in path:
+            ref = path.split("/")[-1]
+            line = past(ref)
+            return httpx.Response(200, json={"chart": {"result": [{
+                "meta": {"regularMarketPrice": known.get(ref, 100), "currency": "EUR", "regularMarketTime": line[-1][0]},
+                "timestamp": [t for t, _ in line], "indicators": {"quote": [{"close": [p for _, p in line]}]}}]}})
+        if path.endswith("/finance/search"):
+            return httpx.Response(200, json={"quotes": [
+                {"symbol": "CW8.PA", "quoteType": "ETF", "longname": "Amundi MSCI World", "exchDisp": "Paris"},
+                {"symbol": "AAPL", "quoteType": "EQUITY", "longname": "Apple", "exchDisp": "NASDAQ"}]})
+        if path.endswith("/search"):
+            return httpx.Response(200, json={"coins": [{"id": "bitcoin", "symbol": "BTC", "name": "Bitcoin"}]})
+        return httpx.Response(200, json={"date": today.isoformat(), "rates": {"USD": 1.16, "GBP": 0.87, "CHF": 0.93}})
+    return httpx.MockTransport(handler)
+
+
+class DemoJoseph:
+    async def stream(self, text: str, brief: dict, day: str):
+        import asyncio
+        t = brief["totaux"]
+        fr = lambda v: f"{v:.2f} €".replace(".", ",")  # noqa: E731
+        await asyncio.sleep(0.8)
+        yield {"type": "delta", "text": (
+            f"Ce mois te coûte **{fr(t['month'])}**, dont {fr(t['paid'])} déjà prélevés.\n\n"
+            "Deux choses à regarder :\n\n- **Canva** : tu m'as dit t'en servir rarement.\n"
+            "- **YouTube Premium** devient payant dans 10 jours.")}
+
+
+def seed_finance(db: Database, today: date, now: datetime) -> None:
+    """Money of an invented person: every figure, card and project is made up."""
+    from core import finance as fin
+    ago = lambda n: (today - timedelta(days=n)).isoformat()  # noqa: E731
+    ahead = lambda n: (today + timedelta(days=n)).isoformat()  # noqa: E731
+    card = {name: fin.save_card(db, {"name": name, "bank": bank, "kind": kind, "network": net, "last4": last4, "look": look,
+                                     "expires": f"{today.year + years}-{month:02d}"}, now)
+            for name, bank, kind, net, last4, look, years, month in (
+                ("Quotidien", "Banque Exemple", "debit", "visa", "4821", "sauge", 2, 9),
+                ("Business", "Banque Exemple", "debit", "mastercard", "7730", "encre", 1, 4),
+                ("En ligne", "Carte virtuelle", "virtuelle", "visa", "0096", "peche", 3, 11))}
+    project = {name: fin.save_project(db, {"name": name, "color": color}, now)
+               for name, color in (("Chaîne vidéo", "#5b6ee1"), ("Boutique de modèles", "#e0702a"))}
+    subs = [  # name, service, plan, category, euros, unit, started (days ago), next payment (days), card, project, usage
+        ("Claude", "claude", "Pro", "ia", 21.60, "month", 420, 9, "Business", "Chaîne vidéo", "souvent"),
+        ("ElevenLabs", "elevenlabs", "Starter", "ia", 6.00, "month", 160, 17, "Business", "Chaîne vidéo", "souvent"),
+        ("Spotify", "spotify", "Premium", "loisirs", 12.14, "month", 900, 4, "Quotidien", None, "souvent"),
+        ("Netflix", "netflix", "Standard", "loisirs", 14.99, "month", 700, 13, "Quotidien", None, "parfois"),
+        ("Disney+", "disney", "Standard", "loisirs", 10.99, "month", 250, 1, "En ligne", None, "rare"),
+        ("Canva", "canva", "Pro", "outils", 12.00, "month", 300, 21, "Business", "Boutique de modèles", "rare"),
+        ("iCloud+", "icloud", "200 Go", "outils", 2.99, "month", 1100, 6, "Quotidien", None, "souvent"),
+        ("OVHcloud", "ovh", "VPS", "serveurs", 7.19, "month", 380, 12, "Business", "Chaîne vidéo", "souvent"),
+        ("Salle de sport", "", "12 mois", "quotidien", 29.90, "month", 200, 8, "Quotidien", None, "souvent"),
+        ("Amazon Prime", "prime", "", "quotidien", 69.90, "year", 340, 25, "Quotidien", None, "parfois"),
+        ("Notion", "notion", "Plus", "outils", 11.50, "month", 330, 19, "En ligne", None, "parfois")]
+    links = {"claude": ("https://claude.ai", "https://claude.ai/settings/billing"), "disney": ("https://www.disneyplus.com", "https://www.disneyplus.com/account"),
+             "netflix": ("https://www.netflix.com", "https://www.netflix.com/account"), "spotify": ("https://open.spotify.com", "https://www.spotify.com/account")}
+    ids = {}
+    for name, service, plan, category, euros, unit, since, soon, on, for_, usage in subs:
+        url, manage = links.get(service, ("", ""))
+        ids[name] = fin.add_sub(db, {"name": name, "service": service, "plan": plan, "category": category, "cents": round(euros * 100),
+                                     "unit": unit, "started": ago(since), "anchor": ahead(soon), "card_id": card[on],
+                                     "project_id": project.get(for_), "usage": usage, "url": url, "manage_url": manage}, now)
+    ids["Essai"] = fin.add_sub(db, {"name": "YouTube Premium", "service": "youtube", "category": "loisirs", "cents": 1299, "started": ago(20),
+                                    "trial_until": ahead(10), "card_id": card["En ligne"]}, now)
+    changed = dict(fin.get_sub(db, ids["Netflix"]), cents=1599, price_since=ago(75))
+    fin.edit_sub(db, ids["Netflix"], changed, today)
+    fin.plan_end(db, ids["Disney+"], ahead(1), False, now)
+    fin.plan_end(db, ids["Notion"], ahead(19), True, now)
+    moves = [("out", "Micro", "Matériel", 89, 210, "Chaîne vidéo"), ("out", "Crédits de voix", "Crédits", 22, 95, "Chaîne vidéo"),
+             ("out", "Publicité test", "Publicité", 40, 48, "Boutique de modèles"), ("in", "Programme créateur, octobre", "TikTok", 31.40, 62, "Chaîne vidéo"),
+             ("in", "Programme créateur, novembre", "TikTok", 58.75, 31, "Chaîne vidéo"), ("in", "3 ventes de modèles", "Vente", 87, 40, "Boutique de modèles"),
+             ("in", "5 ventes de modèles", "Vente", 145, 9, "Boutique de modèles"), ("in", "Lien partenaire", "Affiliation", 18.20, 5, "Chaîne vidéo")]
+    for way, label, source, euros, since, for_ in moves:
+        fin.save_move(db, {"way": way, "label": label, "source": source, "cents": round(euros * 100), "day": ago(since), "project_id": project[for_]}, now)
+    for kind, name, symbol, ref, trades in (
+            ("etf", "Amundi MSCI World", "CW8.PA", "CW8.PA", ((0.5, 548, 150), (0.4, 575, 60))), ("crypto", "Bitcoin", "BTC", "bitcoin", ((0.0021, 69500, 120),)),
+            ("crypto", "Ethereum", "ETH", "ethereum", ()), ("action", "Apple", "AAPL", "AAPL", ())):
+        asset = fin.add_asset(db, {"kind": kind, "name": name, "symbol": symbol, "ref": ref}, now)
+        for qty, price, since in trades:
+            fin.add_trade(db, asset, {"side": "buy", "qty": qty, "price": price, "day": ago(since)}, now)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--at", help="HH:MM: freeze the clock at that time today")
     parser.add_argument("--port", type=int, default=8720)
     parser.add_argument("--watch", action="store_true", help="a Garmin already connected, with a month of data")
+    parser.add_argument("--empty-finance", action="store_true", help="the Finance page as on the first day")
     parser.add_argument("--hevy", help="a Hevy CSV export to load instead of the fictional sessions")
     args = parser.parse_args()
 
@@ -697,10 +801,14 @@ def main() -> None:
     passwords.set("demo")
     monitor = seed_system(folder, now)
     service = LifeService(db, EXAMPLE_HOME / "config", clock=clock)
+    if not args.empty_finance:
+        seed_finance(db, now.date(), now)
+    from server.finance import FinanceService
+    money = FinanceService(service, joseph=DemoJoseph(), transport=fake_prices(now.date()))
     app = create_app(WebStore(folder / "demo.db"), passwords,
                      CoachClient(base_url="http://milon.demo", key="demo", transport=fake_milon()), life=service,
-                     monitor=monitor, studio=seed_studio(folder, now))
-    print(f"Démo : http://127.0.0.1:{args.port}/#life et /#salle  (mot de passe : demo)")
+                     monitor=monitor, studio=seed_studio(folder, now), money=money)
+    print(f"Démo : http://127.0.0.1:{args.port}/#life, /#salle, /#finance  (mot de passe : demo)")
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 

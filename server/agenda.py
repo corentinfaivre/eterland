@@ -486,7 +486,7 @@ async def alerts_loop(service: AgendaService, push, every: float = 30.0) -> None
                 due += [a for a in notify.day_alerts(service.db, life.config, life.program, service.now())]
             for alert in due:
                 await asyncio.to_thread(push.notify, alert["title"], alert["body"], alert.get("url", "/#calendrier"),
-                                        alert["tag"])
+                                        alert["tag"], **({"urgent": True} if alert.get("urgent") else {}))
         except Exception:  # noqa: BLE001 - never stop the loop
             log.exception("agenda alerts failed")
         await asyncio.sleep(every)

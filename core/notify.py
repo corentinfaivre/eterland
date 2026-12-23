@@ -1,11 +1,11 @@
 """Day notifications that come from the plan rather than from a to-do: habits at their own time, the gym
-session, the 21:00 journal. Each one is sent at most once per day (state key) and only within an hour of
-its time, so a restart never sends a pile of late ones. Turned on or off in Réglages > Notifications."""
+session, the subscriptions to cancel, the 21:00 journal. Each one is sent at most once per day (state key) and only within an hour of
+its time, so a restart never sends a pile of late ones (a cancellation to confirm waits until midnight). Turned on or off in Réglages > Notifications."""
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 
-from . import meditation, review, settings, sleep
+from . import finance, meditation, review, settings, sleep
 from .config import Config
 from .db import Database
 from .planner import build_day_plan
@@ -69,6 +69,7 @@ def day_alerts(db: Database, config: Config, program: Program, now: datetime) ->
         if not tip["done"] and _due(db, f"notified:meditation:{day}", _at(day, tip["at"], now), now):
             out.append({"title": f"🧘 {tip['label']} · {tip['minutes']} min", "body": tip["reason"],
                         "url": "/#sante?t=meditation", "tag": f"meditation-{day}"})
+    out += finance.alerts(db, now)
     if settings.get(db, "notify.journal"):
         at = _at(day, settings.get(db, "notify.journal_at") or "21:00", now)
         if not _journal_written(db, day) and _due(db, f"notified:journal:{day}", at, now):

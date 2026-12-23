@@ -474,7 +474,7 @@
                 </div>
               </div>
               <div class="group glass">
-                {#each ['notify.briefing', 'notify.habits', 'notify.gym', 'notify.meditation', 'notify.journal'] as k (k)}
+                {#each ['notify.briefing', 'notify.habits', 'notify.gym', 'notify.meditation', 'notify.journal', 'notify.subs', 'notify.renewals'] as k (k)}
                   <div class="row">
                     <div class="main"><strong>{data.options[k].label}</strong><small>{data.options[k].help}</small></div>
                     <Switch checked={opt(k)} label={data.options[k].label} onchange={(v) => setOption(k, v)} />
@@ -495,6 +495,16 @@
                       <div class="seg">
                         {#each data.options['notify.briefing_at'].choices as t (t)}
                           <button class:on={opt('notify.briefing_at') === t} aria-pressed={opt('notify.briefing_at') === t} onclick={() => setOption('notify.briefing_at', t)}>{t}</button>
+                        {/each}
+                      </div>
+                    </div>
+                  {/if}
+                  {#if k === 'notify.subs' && opt('notify.subs')}
+                    <div class="row">
+                      <div class="main"><strong>Heure des rappels d'abonnement</strong><small>2 jours avant, puis en urgence la veille et le jour même</small></div>
+                      <div class="seg">
+                        {#each data.options['notify.subs_at'].choices as t (t)}
+                          <button class:on={opt('notify.subs_at') === t} aria-pressed={opt('notify.subs_at') === t} onclick={() => setOption('notify.subs_at', t)}>{t}</button>
                         {/each}
                       </div>
                     </div>

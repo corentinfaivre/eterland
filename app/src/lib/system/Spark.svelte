@@ -21,16 +21,16 @@
   </defs>
   {#if path}
     <path class="area" d="{path}L{W},{height}L0,{height}Z" fill="url(#{id})" />
-    <path class="line" d={path} stroke={color} pathLength="1" />
+    <path class="line" d={path} stroke={color} />
   {/if}
 </svg>
 
 <style>
   svg { width: 100%; display: block; overflow: visible; }
   .line { fill: none; stroke-width: 1.8; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round;
-    stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1.1s var(--ease-out) forwards; }
+    clip-path: inset(-4px 100% -4px -4px); animation: draw 1.1s var(--ease-out) forwards; }
   .area { opacity: 0; animation: fade 0.8s 0.4s ease forwards; }
-  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @keyframes draw { to { clip-path: inset(-4px); } }
   @keyframes fade { to { opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { .line, .area { animation: none; stroke-dashoffset: 0; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .line, .area { animation: none; clip-path: none; opacity: 1; } }
 </style>
