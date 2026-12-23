@@ -1,6 +1,7 @@
 """SQLite storage: the single source of truth for what happened during the day."""
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date, datetime
 from pathlib import Path
@@ -640,8 +641,20 @@ class Database:
             "WHERE s.exercise_key = ? AND (? IS NULL OR w.date < ?) ORDER BY w.start DESC LIMIT 1",
             (key, before, before)).fetchone()
         if row is None:
-            return None, []
+            return self.start_sets(key, before)
         return row["date"], self.sets_for(row["id"], key)
+
+    def start_loads(self) -> dict:
+        """Last session of each exercise before the tracking started over (scripts/reset_tracking.py)."""
+        return json.loads(self.get_state("start_loads") or "{}")
+
+    def start_sets(self, key: str, before: str | None = None) -> tuple[str | None, list[dict]]:
+        """The start loads of an exercise, shaped like the rows of workout_sets."""
+        entry = self.start_loads().get(key)
+        if not entry or (before and entry["date"] >= before[:10]):
+            return None, []
+        return entry["date"], [{"set_type": "normal", "weight_kg": s["kg"], "reps": s["reps"], "distance_m": None,
+                                "duration_s": s.get("s"), "rpe": None} for s in entry["sets"]]
 
     def workouts_with_exercise(self, key: str, first: str, last: str) -> list[tuple[str, str]]:
         rows = self.conn.execute(
