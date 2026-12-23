@@ -329,3 +329,34 @@ def test_two_way_with_a_real_caldav_server(tmp_path, monkeypatch):
     finally:
         proc.terminate()
         proc.wait(timeout=5)
+
+
+def test_sync_tells_the_planner_how_far_the_agenda_is_known(env):
+    """The planner falls back on a default school day past `calendar_synced_through`: each sync moves it on."""
+    from core.calendar_source import Event
+    from core.planner import calendar_known
+    db = env[0]
+    db.set_state(sync.KNOWN_KEY, "2026-12-16")
+    today, last = NOW.date(), date(2027, 6, 1)
+    mark = lambda found, ok, read=True: sync._mark_known(db, found, today, last, "Cours", ok, read)  # noqa: E731
+    mark([], ok=True, read=False)                    # nothing could be read
+    assert not calendar_known(db, DAY)
+    mark([], ok=False)                               # school link down and no class kept
+    assert not calendar_known(db, DAY)
+    mark([], ok=True)                                # read, no class: holidays
+    assert calendar_known(db, today + timedelta(days=21)) and not calendar_known(db, today + timedelta(days=22))
+    exam = Event("x", "Cours", "Maths", at(date(2027, 1, 22), "08:00"), at(date(2027, 1, 22), "10:00"), "", False, "ent")
+    mark([exam], ok=False)                           # link down: known up to the last class read
+    assert db.get_state(sync.KNOWN_KEY) == "2027-01-22"
+    mark([], ok=True)                                # never moves back
+    assert db.get_state(sync.KNOWN_KEY) == "2027-01-22"
+
+
+def test_a_real_sync_moves_it_on(env, monkeypatch):
+    db, config = env[0], env[1]
+    fake = FakeProvider()
+    monkeypatch.setattr(sync, "provider_for", lambda db, acc: fake)
+    monkeypatch.setattr(sync.settings, "accounts", lambda db, school: [
+        {"id": "a", "provider": "icloud", "label": "x", "data": {}, "from_env": False}])
+    assert sync.sync(db, NOW, PARIS, config.settings.calendars.school_calendar)["ok"]
+    assert db.get_state(sync.KNOWN_KEY) == (NOW.date() + timedelta(days=21)).isoformat()
