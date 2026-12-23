@@ -21,7 +21,7 @@ from core.main import load_env
 from core import home
 from core.planner import build_day_plan, calendar_known, plan_day
 from core.program import load_program, topup
-from core import agenda, briefing, consistency, feats, meditation, notes, settings as app_settings, sleep, nutrition, overrides, review, shopping, stats
+from core import agenda, briefing, consistency, feats, meditation, notes, settings as app_settings, sleep, nutrition, overrides, review, shopping, sport, stats
 from core.qg import QGError, QGStore
 from core.rich import send_rich_sync
 from core.views import review_view, week_review_view
@@ -322,6 +322,32 @@ def log_feat(exercise: str, kind: str, value: float, day: str = "", note: str = 
 def get_feats() -> dict:
     """Ses records au poids du corps (pompes, tractions, gainage...) : meilleur, dernier essai, historique."""
     return feats.overview(DB)
+
+
+@server.tool()
+def log_activity(activity: str, minutes: float, start: str = "", km: float = 0, effort: int = 0, note: str = "") -> dict:
+    """Note une activité sportive hors salle (course, marche, vélo, natation, foot, tennis...). start = AAAA-MM-JJTHH:MM
+    (vide = elle vient de finir). effort ressenti de 1 à 10, 0 = non dit. Celles de sa montre arrivent toutes seules :
+    vérifie avec get_sport avant. Ex. « couru 5 km en 28 min » → log_activity("course", 28, km=5)."""
+    now = datetime.now()
+    key = next((s["id"] for s in sport.catalog(DB) if sport.fold(s["label"]) == sport.fold(activity)), None)
+    key = key or sport.recognise(activity) or "other"
+    try:
+        new = sport.add(DB, now, sport=key, start=start or (now - timedelta(minutes=minutes)).isoformat(), minutes=minutes,
+                        km=km or None, effort=effort or None, name="" if key != "other" else activity, note=note)
+        return sport.detail(DB, new)
+    except sport.SportError as exc:
+        return {"error": str(exc)}
+
+
+@server.tool()
+def get_sport() -> dict:
+    """Son activité physique, salle comprise : minutes actives de la semaine et objectif, activités récentes, pas,
+    charge des 7 derniers jours contre sa semaine habituelle (load.ratio : 1 = comme d'habitude), 8 dernières semaines."""
+    from core.review import current_day
+    data = sport.overview(DB, current_day(datetime.now()), 8)
+    return {k: data[k] for k in ("today", "goals", "streak", "weeks", "steps", "load", "recent")} | {
+        "week": {k: v for k, v in data["week"].items() if k != "days"}}
 
 
 @server.tool()

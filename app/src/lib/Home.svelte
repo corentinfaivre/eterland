@@ -19,6 +19,7 @@
   import sprites from './monde/sprites.json';
   import { spriteOf } from './monde/roster.js';
   import AgendaModule from './agenda/AgendaModule.svelte';
+  import SportModule from './sport/SportModule.svelte';
   import FinanceModule from './finance/FinanceModule.svelte';
   import NotesModule from './notes/NotesModule.svelte';
   import BriefingSheet from './briefing/BriefingSheet.svelte';
@@ -67,6 +68,9 @@
     { id: 'equipe', label: 'Équipe', w: 2 },
     { id: 'journee', label: "Aujourd'hui", w: 2 },
     { id: 'salle', label: 'Salle', w: 2 },
+    { id: 'sport-semaine', label: 'Sport', w: 1 },
+    { id: 'sport-pas', label: 'Pas', w: 1, hidden: true },
+    { id: 'sport-derniere', label: 'Dernière sortie', w: 1, hidden: true },
     { id: 'nutrition', label: 'Nutrition', w: 1 },
     { id: 'bilan', label: 'Bilan du soir', w: 1 },
     { id: 'sommeil', label: 'Sommeil', w: 1 },
@@ -97,7 +101,7 @@
   const reviewToday = now.getHours() < 21 || (now.getHours() === 21 && now.getMinutes() < 30);
 
   const poles = [
-    { name: 'Life', live: true }, { name: 'Salle', live: true }, { name: 'Nutrition', live: true }, { name: 'Calendrier', live: true },
+    { name: 'Life', live: true }, { name: 'Salle', live: true }, { name: 'Sport', live: true }, { name: 'Nutrition', live: true }, { name: 'Calendrier', live: true },
     { name: 'Notes', live: true }, { name: 'Finance', live: true }, { name: 'Monde', live: true },
   ];
 
@@ -322,6 +326,8 @@
           </Module>
         {:else if id.startsWith('finance-')}
           {#if money}<FinanceModule kind={id.slice(8)} data={money} {go} />{/if}
+        {:else if id.startsWith('sport-')}
+          <SportModule kind={id.slice(6)} {go} />
         {:else if id === 'notes' || id === 'notes-relire'}
           <NotesModule kind={id === 'notes' ? 'notes' : 'relire'} {go} />
         {:else if id.startsWith('agenda-')}

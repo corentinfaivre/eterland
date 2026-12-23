@@ -211,6 +211,18 @@ export const api = {
     garminCode: (ticket, code) => request('POST', '/api/watches/garmin/code', { ticket, code }),
     sync: (provider) => request('POST', `/api/watches/${provider}/sync`),
     unlink: (provider) => request('DELETE', `/api/watches/${provider}`),
+    appleKey: () => request('POST', '/api/watches/apple/key'),
+  },
+  sport: {
+    page: () => request('GET', '/api/sport'),
+    list: (before, sport) => request('GET', `/api/sport/activities?${new URLSearchParams({ ...(before ? { before } : {}), ...(sport ? { sport_id: sport } : {}) })}`),
+    activity: (id) => request('GET', `/api/sport/activities/${id}`),
+    add: (body) => request('POST', '/api/sport/activities', body),
+    edit: (id, body) => request('PATCH', `/api/sport/activities/${id}`, body),
+    remove: (id) => request('DELETE', `/api/sport/activities/${id}`),
+    progress: (sport, days) => request('GET', `/api/sport/progress/${encodeURIComponent(sport)}?days=${days}`),
+    goals: (body) => request('PUT', '/api/sport/goals', body),
+    addSport: (body) => request('POST', '/api/sport/sports', body),
   },
   nutrition: {
     page: (day, month) => request('GET', `/api/nutrition?${new URLSearchParams({ ...(day ? { day } : {}), ...(month ? { month } : {}) })}`),
@@ -279,6 +291,11 @@ export const api = {
 // A message to Coach from the Salle page (with the live session as context).
 export function sendGymCoach(text, onEvent) {
   return streamPost('/api/gym/coach', { text }, onEvent);
+}
+
+// A message to Milon from the Sport page (the week as context).
+export function sendSportCoach(text, onEvent) {
+  return streamPost('/api/sport/coach', { text }, onEvent);
 }
 
 // The AI scan of the Nutrition page: photo and/or text -> Coach; the `done` event carries `result`.
