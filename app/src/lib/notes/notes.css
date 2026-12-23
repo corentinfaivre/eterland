@@ -1,0 +1,39 @@
+/* Notes: a card catalogue. Every folder has a colour, seen on the tab of its cards. Shared by the page's components. */
+:root, [data-mode='light'] {
+  --n-sauge: #cfe3d6; --n-sauge-ink: #24543f; --n-peche: #fbdcc8; --n-peche-ink: #7a3a1d; --n-ciel: #cfe3f3; --n-ciel-ink: #1f4d70;
+  --n-lilas: #dfd9f6; --n-lilas-ink: #463a86; --n-miel: #f6e3b0; --n-miel-ink: #69490a; --n-rose: #f8d5de; --n-rose-ink: #7f2c46;
+  --n-encre: #e2e0dc; --n-encre-ink: #3c3a36; --n-main: #2c6b52; --n-main-ink: #fff; --n-mark: #fbe2a4;
+}
+[data-mode='dark'] {
+  --n-sauge: #2c4a3c; --n-sauge-ink: #bfe5d0; --n-peche: #563524; --n-peche-ink: #f8cdb2; --n-ciel: #26445a; --n-ciel-ink: #bfdff6;
+  --n-lilas: #3d3666; --n-lilas-ink: #d8d0fb; --n-miel: #53421a; --n-miel-ink: #f5dc9b; --n-rose: #57303d; --n-rose-ink: #f9c9d6;
+  --n-encre: #3a3732; --n-encre-ink: #dcd6cb; --n-main: #3f8a6b; --n-main-ink: #fff; --n-mark: #6b5317;
+}
+.nbtn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 2.4rem; padding: 0.4rem 0.95rem; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface-strong); color: var(--text); font-size: 0.86rem; font-weight: 500; white-space: nowrap; text-decoration: none;
+  transition: transform 0.25s var(--spring), background 0.2s; }
+.nbtn:hover { background: var(--hover); }
+.nbtn:active { transform: scale(0.97); }
+.nbtn.main { background: var(--n-main); color: var(--n-main-ink); border-color: transparent; }
+.nbtn.main:hover { background: color-mix(in srgb, var(--n-main) 88%, #000); }
+.nbtn.round { width: 2.4rem; padding: 0; }
+.nbtn.bare { border-color: transparent; background: none; }
+.nbtn.bare:hover { background: var(--hover); }
+.nbtn.bad { color: var(--bad); }
+.nbtn[aria-pressed='true'] { background: var(--text); color: var(--canvas); }
+.nseg { display: inline-flex; gap: 0.15rem; padding: 0.2rem; border-radius: 999px; background: var(--surface); }
+.nseg button { border: none; background: none; min-height: 2rem; padding: 0.2rem 0.85rem; border-radius: 999px; font-size: 0.82rem; color: var(--muted); transition: background 0.2s, color 0.2s; }
+.nseg button.on { background: var(--surface-strong); color: var(--text); font-weight: 500; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.09); }
+[data-mode='dark'] .nseg button.on { background: #35322d; }
+.ntag { display: inline-flex; align-items: center; border: none; border-radius: 999px; padding: 0.12rem 0.55rem; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--muted); font-size: 0.76rem; line-height: 1.5; }
+button.ntag:hover { color: var(--text); }
+.nmark { background: var(--n-mark); color: var(--text); border-radius: 4px; padding: 0 0.1em; }
+.nform { display: flex; flex-direction: column; gap: 1rem; }
+.nform label, .nform .field { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.8rem; color: var(--muted); }
+.nform :is(input:not([type='checkbox'], [type='file']), select) { width: 100%; min-height: 2.7rem; padding: 0.5rem 0.8rem; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); color: var(--text); font: 400 1rem var(--font-ui); }
+.nform .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
+.nform .actions .left { margin-right: auto; }
+.ntitle { margin: 0; font: 400 1.6rem/1.1 var(--font-display); letter-spacing: -0.02em; }
+.nnote { margin: 0; font-size: 0.84rem; line-height: 1.5; color: var(--muted); }
+.nbad { margin: 0; color: var(--bad); font-size: 0.86rem; }
+:is(.nbtn, .nseg button, .ntag, .nform input, .nform select):focus-visible { outline: 2px solid var(--n-main); outline-offset: 2px; }

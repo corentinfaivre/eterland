@@ -20,6 +20,7 @@
   import GymWeek from '../modules/GymWeek.svelte';
   import Icon from '../look/Icon.svelte';
   import AgendaModule from '../agenda/AgendaModule.svelte';
+  import NotesModule from '../notes/NotesModule.svelte';
 
   let { onunauthorized, go } = $props();
   let coach = $state(false);
@@ -43,6 +44,8 @@
     { id: 'rappels', label: 'Rappels', w: 1 },
     { id: 'habitudes', label: 'Habitudes', w: 1 },
     { id: 'note', label: 'Note du jour', w: 1 },
+    { id: 'notes', label: 'Notes', w: 1 },
+    { id: 'notes-relire', label: 'À relire', w: 1, hidden: true },
     { id: 'agenda-journal', label: 'Journal', w: 1 },
     { id: 'agenda-jour', label: "Agenda du jour", w: 2, hidden: true },
     { id: 'agenda-semaine', label: 'Charge de la semaine', w: 2, hidden: true },
@@ -306,6 +309,8 @@
               {/each}
             </ul>
           </Module>
+        {:else if id === 'notes' || id === 'notes-relire'}
+          <NotesModule kind={id === 'notes' ? 'notes' : 'relire'} {go} />
         {:else if id.startsWith('agenda-')}
           {#if agendaData}<AgendaModule kind={id.slice(7)} data={agendaData} onchanged={loadAgenda} />{/if}
         {:else if id === 'note'}
