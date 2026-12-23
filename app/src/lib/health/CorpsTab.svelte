@@ -105,7 +105,7 @@
       {/each}
     </div>
     {#if watch?.connected}
-      <p class="muted">Lu sur ta Garmin{#if watch.today?.steps != null}{` · ${fr(watch.today.steps, 0)} pas aujourd'hui`}{/if}{#if watch.today?.stress != null}{` · stress moyen ${watch.today.stress}/100`}{/if}. Le cœur de l'hologramme bat à ton pouls au repos.</p>
+      <p class="muted">Lu sur {watch.source ?? "ta montre"}{#if watch.today?.steps != null}{` · ${fr(watch.today.steps, 0)} pas aujourd'hui`}{/if}{#if watch.today?.stress != null}{` · stress moyen ${watch.today.stress}/100`}{/if}. Le cœur de l'hologramme bat à ton pouls au repos.</p>
     {:else}
       <p class="muted">Ces valeurs arrivent avec ta montre. Tant qu'elle n'est pas branchée, le cœur de l'hologramme bat à un rythme de démonstration.</p>
     {/if}

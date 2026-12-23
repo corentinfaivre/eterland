@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 from statistics import mean
 
-from . import stats
+from . import sport, stats
 from . import settings
 from .config import Config
 from .day_context import LUNCH_LABEL, TRANSPORT_LABEL, DayPlan, departure_text
@@ -365,6 +365,7 @@ def day_review(db: Database, config: Config, program: Program, training: Trainin
         "fixed_meals": fixed,
         "workouts": workouts,
         "planned_gym": planned_gym,
+        "activities": sport.day_lines(db, day.isoformat(), day.isoformat()),
         "weight": weight_info(db, day),
         "habits": habits,
         "open_questions": open_questions(meals, fixed, planned_gym, habits, labels),
@@ -438,6 +439,7 @@ def week_review(db: Database, config: Config, program: Program, training: Traini
         "kcal_avg_confirmed_days": round(mean((k[0] + k[1]) / 2 for k in kcal_days)) if kcal_days else None,
         "target_kcal": program.raw["daily"]["kcal"],
         "sessions": week["gym_sessions_done"],
+        "activities": sport.day_lines(db, start.isoformat(), end.isoformat()),
         "habits": habits_week(db, program, max(start, date.fromisoformat(since)) if since else start, end),
         "sessions_target": program.raw["training"]["sessions_per_week"],
         "adjustment_rules": program.raw["adjustments"],

@@ -28,6 +28,7 @@ from . import athena
 from .gym import GymService, gym_router
 from .finance import FinanceService, finance_router
 from .health import health_router
+from .sport import apple_router, sport_router
 from .watches import WatchService, watch_loop, watches_router
 from .life import LifeService, life_router
 from .nutrition import nutrition_router
@@ -272,6 +273,8 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         app.include_router(health_router(life, user, gym_service))
         app.include_router(finance_router(money or FinanceService(life), user, stream_agent))
         app.include_router(watches_router(watch_service, user))
+        app.include_router(sport_router(life, user, stream_coach))
+        app.include_router(apple_router(life, user))
         app.include_router(agenda_router(agenda_service, user, stream_coach))
         app.include_router(briefing_router(briefing_service, user))
         app.include_router(settings_router(agenda_service, user, stream_agent, stream_coach,
