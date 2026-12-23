@@ -911,9 +911,11 @@ def test_the_week_ends_with_a_review_and_a_choice_about_the_files(studio, outlet
     studio.clock[0] = at(4, 19)
     s.tick(studio.clock[0])
     studio.service.publish()
-    outlet.answers = [{"state": "published", "url": ""}]
+    link = "https://www.tiktok.com/@chronoglyphe.fr/video/12"
+    outlet.answers = [{"state": "published", "url": ""}, {"state": "published", "url": link}]
     studio.service.publish()
     studio.service.read_stats()
+    assert s.jobs(30)[0]["url"] == link             # the link came after the publication
     studio.clock[0] = at(10, 17)
     s.tick(studio.clock[0])
     assert s.get("review_due") == "2027-01"

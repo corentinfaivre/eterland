@@ -652,6 +652,12 @@ class AtelierStore(atelier_series.SeriesMixin):
         self.log(job_id, now, who, "publish_notify", "ok", "Publiée")
         return self.job(job_id)
 
+    @_locked
+    def keep_url(self, job_id: int, now: datetime, url: str) -> None:
+        """The link of a video already online, when it came late."""
+        if re.match(r"https://([a-z]+\.)?tiktok\.com/", url or ""):
+            self._set(job_id, now, url=url[:300])
+
     # ------------------------------------------------------------------ the clock (once a minute)
     @_locked
     def tick(self, now: datetime) -> None:
