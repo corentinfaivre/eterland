@@ -80,6 +80,7 @@ class BriefingService:
         self.paused = paused or (lambda agent: False)
         self.life, self.argos, self.push, self.journal = life, argos, push, journal
         self.running = False
+        self.mail_line = lambda: ""            # what Iris found this morning, added to the notification
 
     @property
     def db(self):
@@ -130,7 +131,8 @@ class BriefingService:
         if on and sent is None and when <= now <= when + LATE:
             with LOCK:
                 self.db.set_state(f"notified:briefing:{day}", now.isoformat(timespec="minutes"))
-            await asyncio.to_thread(self.push.notify, "📰 Briefing d'Argos", today["takeaway"] or "Ton briefing du jour est prêt.",
+            text = " · ".join(filter(None, (self.mail_line(), today["takeaway"] or "Ton briefing du jour est prêt.")))
+            await asyncio.to_thread(self.push.notify, "📰 Briefing d'Argos", text,
                                     "/#home?briefing=1", f"briefing-{day}")
 
     async def loop(self, every: float = 60.0) -> None:

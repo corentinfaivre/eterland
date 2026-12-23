@@ -16,3 +16,5 @@ pywebpush==2.5.0
 psutil==7.2.2
 # Montres (Garmin, unofficial Garmin Connect login, MIT; needs Python >= 3.12), checked on 2026-12-20
 garminconnect==0.3.22
+# Iris reads PDFs of the Drive (BSD-3, pure Python), checked on 2026-12-23
+pypdf==7.4.2
