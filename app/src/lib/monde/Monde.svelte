@@ -98,7 +98,6 @@
     { id: 'ciqual', mono: 'CQ', bg: '#3a8f5a', name: 'Ciqual', who: 'Milon (valeurs nutritionnelles)', on: true },
     { id: 'gmail', logo: LOGOS.gmail, name: 'Gmail', who: 'Iris (tri et brouillons)', on: linked.mail },
     { id: 'drive', logo: LOGOS.googledrive, name: 'Google Drive', who: 'Iris, Athéna, Milon (fichiers)', on: linked.drive },
-    { id: 'notion', logo: LOGOS.notion, name: 'Notion', who: 'Mnémosyne, à venir', on: false },
     { id: 'eb', mono: 'EB', bg: '#5a6ad8', name: 'Enable Banking', who: 'Joseph, à venir', on: false },
   ].sort((a, b) => b.on - a.on));
   const stateOf = (s) => (s.bad ? s.bad : s.on ? 'branché' : 'pas encore branché');
@@ -355,7 +354,7 @@
       <AgentCard agent={open} pole={poleOf(open)} sprite={sprites.agents[open.sprite]?.south?.src}
         alert={open.id === 'heimdall' ? alerts.find((a) => a.resolved_at === null) ?? alerts[0] : null}
         paused={pauses.some((p) => (p.scope === 'agent' && p.target === open.id) || (p.scope === 'pole' && p.target === raw[open.id]?.pole?.toLowerCase()))}
-        onclose={closeCard} onpause={() => hold(open)} onmission={['coach', 'joseph', 'themis', 'calliope'].includes(open.chat) ? () => ask(`${open.nom}, `) : null} onchat={talk} onisland={() => qg?.focus(open.pole)} />
+        onclose={closeCard} onpause={() => hold(open)} onmission={['coach', 'joseph', 'themis', 'calliope', 'iris', 'mnemosyne'].includes(open.chat) ? () => ask(`${open.nom}, `) : null} onchat={talk} onisland={() => qg?.focus(open.pole)} />
     </aside>
   {:else if wide || list}
     <aside class="side" aria-label="Agents et activité">

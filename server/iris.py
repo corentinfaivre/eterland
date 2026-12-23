@@ -122,6 +122,7 @@ class MailService:
         self.files = files or (lambda: mail.files(life.db, LOCK))
         self.push = self.journal = None
         self.refuse, self.paused = (lambda agent: None), (lambda agent: False)
+        self.recall = lambda agent, text, session: text     # the shared memory (core/qg.py), for the chat only
         self.running = False
         with LOCK:
             mail.ensure(life.db)
@@ -318,7 +319,7 @@ class MailService:
 
     async def chat(self, text: str) -> AsyncIterator[dict]:
         day = self.life.now().date().isoformat()
-        run = await self.iris.ask(f"Date : {day}. Le courrier trié :\n{mail.fence(self._brief())}\n\nMessage de la personne :\n{text}",
+        run = await self.iris.ask(f"Date : {day}. Le courrier trié :\n{mail.fence(self._brief())}\n\nMessage de la personne :\n{self.recall('iris', text, day)}",
                                   writer(), day)
         said, actions = split_actions(run.text)
         cost = run.cost_usd or 0

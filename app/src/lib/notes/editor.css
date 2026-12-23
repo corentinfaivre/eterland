@@ -1,0 +1,34 @@
+/* The text of a note, while reading and writing. */
+.prose { outline: none; min-height: 40vh; font-size: 1.04rem; line-height: 1.68; overflow-wrap: anywhere; padding-bottom: 5rem; }
+.readonly .prose { min-height: 0; padding-bottom: 1rem; }
+.prose > * + * { margin-top: 0.72em; }
+.prose p, .prose :is(h1, h2, h3, h4) { margin-bottom: 0; } .prose > :first-child { margin-top: 0; }
+.prose :is(h1, h2) { margin-top: 1.7em; font: 400 1.62rem/1.18 var(--font-display); letter-spacing: -0.018em; scroll-margin-top: 1rem; }
+.prose h3 { margin-top: 1.35em; font: 600 1.1rem/1.35 var(--font-ui); letter-spacing: -0.01em; } .prose h4 { margin-top: 1.1em; font: 600 0.98rem/1.4 var(--font-ui); color: var(--muted); }
+.prose :is(ul, ol) { margin-bottom: 0; padding-left: 1.35rem; } .prose li > p, .prose li > div > p { margin: 0; } .prose li + li { margin-top: 0.22em; } .prose li > :is(ul, ol) { margin-top: 0.22em; } .prose li::marker { color: var(--muted); }
+.prose ul[data-type='taskList'] { list-style: none; padding-left: 0; } .prose ul[data-type='taskList'] li { display: flex; gap: 0.65rem; align-items: flex-start; } .prose ul[data-type='taskList'] li > div { flex: 1; min-width: 0; }
+.prose ul[data-type='taskList'] label { flex: none; height: 1.68em; display: flex; align-items: center; }
+.prose ul[data-type='taskList'] input { appearance: none; width: 1.18rem; height: 1.18rem; margin: 0; padding: 0; border: 1.6px solid var(--muted); border-radius: 6px; background: none center / 78% no-repeat; cursor: pointer; transition: background-color 0.2s, border-color 0.2s, transform 0.25s var(--spring); }
+.prose ul[data-type='taskList'] input:active { transform: scale(0.85); }
+.prose ul[data-type='taskList'] input:checked { background-color: var(--n-main); border-color: var(--n-main); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.prose li[data-checked='true'] > div > p { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.prose blockquote { margin: 0.9em 0 0; padding: 0.1rem 0 0.1rem 1.1rem; border-left: 3px solid var(--n-peche); font: 400 1.14rem/1.55 var(--font-display); }
+.prose .box { --tone: var(--n-ciel); --tone-ink: var(--n-ciel-ink); margin-top: 0.9em; padding: 0.75rem 1rem 0.85rem; border-radius: 16px; background: color-mix(in srgb, var(--tone) 48%, transparent); }
+.prose .box::before { content: attr(data-label); display: block; margin-bottom: 0.2rem; font: 600 0.84rem var(--font-ui); color: var(--tone-ink); }
+.prose .box > * + * { margin-top: 0.5em; } .prose .box > :first-child { margin-top: 0; }
+.prose .box:is([data-callout='tip'], [data-callout='success']) { --tone: var(--n-sauge); --tone-ink: var(--n-sauge-ink); }
+.prose .box:is([data-callout='warning'], [data-callout='important'], [data-callout='caution']) { --tone: var(--n-miel); --tone-ink: var(--n-miel-ink); } .prose .box[data-callout='danger'] { --tone: var(--n-rose); --tone-ink: var(--n-rose-ink); }
+.prose code { font: 0.86em ui-monospace, 'SF Mono', Menlo, monospace; padding: 0.1rem 0.35rem; border-radius: 6px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.prose pre { margin: 0.9em 0 0; padding: 0.95rem 1.1rem; border-radius: 16px; overflow-x: auto; background: #17191c; color: #e9e6df; font-size: 0.92rem; line-height: 1.55; } [data-mode='dark'] .prose pre { background: #0d0c0b; } .prose pre code { padding: 0; background: none; white-space: pre; }
+.prose hr { border: none; border-top: 1px solid var(--line); margin: 1.6em 0; } .prose hr.ProseMirror-selectednode { border-color: var(--n-main); }
+.prose img { display: block; max-width: 100%; height: auto; border-radius: 16px; margin: 1em 0 0; } .prose img.ProseMirror-selectednode { outline: 3px solid var(--n-main); outline-offset: 2px; }
+.prose a:not(.wiki) { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
+.prose .wiki { padding: 0.04rem 0.32rem; border-radius: 7px; background: color-mix(in srgb, var(--n-sauge) 62%, transparent); color: var(--n-sauge-ink); font-weight: 500; text-decoration: none; cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background 0.2s; }
+.prose .wiki:hover { background: var(--n-sauge); } .prose .wiki.missing { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 55%, transparent); color: var(--muted); }
+.prose .tableWrapper { margin-top: 0.9em; overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; } .prose table { width: 100%; border-collapse: collapse; font-size: 0.93rem; line-height: 1.5; }
+.prose :is(th, td) { min-width: 6rem; padding: 0.5rem 0.8rem; text-align: left; vertical-align: top; } .prose :is(th, td) p { margin: 0; } .prose th { font-weight: 500; color: var(--muted); font-size: 0.84rem; background: color-mix(in srgb, var(--text) 3%, transparent); }
+.prose tr + tr > * { border-top: 1px solid var(--line); } .prose :is(th, td) + :is(th, td) { border-left: 1px solid var(--line); } .prose .selectedCell { background: color-mix(in srgb, var(--n-main) 14%, transparent); }
+.prose .tiptap-mathematics-render { cursor: pointer; border-radius: 7px; } .prose [data-type='block-math'] { overflow-x: auto; overflow-y: hidden; padding: 0.35rem 0; }
+.prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; color: var(--muted); opacity: 0.8; pointer-events: none; }
+.prose .suggestion { color: var(--n-main); }
+@media (max-width: 899px) { .prose { font-size: 1.06rem; } }
