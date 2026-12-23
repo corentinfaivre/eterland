@@ -52,7 +52,7 @@ def day_alerts(db: Database, config: Config, program: Program, now: datetime) ->
             if _habit_done(db, key, day):
                 continue
             if _due(db, f"notified:habit:{key}:{day}", _at(day, at, now), now):
-                out.append({"title": h["label"], "body": h.get("detail") or "C'est le moment.", "url": "/#calendrier?v=todo",
+                out.append({"title": h["label"], "body": h.get("detail") or "C'est le moment.", "url": "/#calendrier?t=todo",
                             "tag": f"habit-{key}"})
     if settings.get(db, "notify.gym"):
         plan = build_day_plan(db, config, day)
@@ -76,5 +76,5 @@ def day_alerts(db: Database, config: Config, program: Program, now: datetime) ->
         at = _at(day, settings.get(db, "notify.journal_at") or "21:00", now)
         if not _journal_written(db, day) and _due(db, f"notified:journal:{day}", at, now):
             out.append({"title": "✍️ Journal", "body": "Deux minutes pour ta journée : humeur, énergie, ce qui a compté. "
-                        "Milon le lira au bilan de 21:30.", "url": "/#calendrier?v=journal", "tag": f"journal-{day}"})
+                        "Milon le lira au bilan de 21:30.", "url": "/#calendrier?t=journal", "tag": f"journal-{day}"})
     return out

@@ -1,8 +1,9 @@
 """core.tracking: before the first day of the tracking, nothing is asked and nothing is judged."""
 import asyncio
+import json
 from datetime import timedelta
 
-from core import agenda, consistency, life, notify, nutrition, review, tracking
+from core import agenda, consistency, gym, life, notify, nutrition, review, tracking
 from server.checkins import Checkins
 from server.store import WebStore
 from tests.test_day_boundary import mcp  # noqa: F401  (fixture)
@@ -55,3 +56,23 @@ def test_no_evening_review_before_the_start(tmp_path):
     assert asyncio.run(checkins.tick(at(EVE, "21:30"))) == []
     assert asyncio.run(checkins.tick(at(MONDAY, "21:30"))) == ["evening"]
     assert ran == ["evening"]
+
+
+def test_the_start_loads_are_the_first_targets(mcp):  # noqa: F811
+    db, training = mcp.DB, mcp.TRAINING
+    ex = next(e for s in training.sessions.values() for e in s if e.reps)
+    free = "Bench Press (Barbell)"
+    sets = [{"kg": 24.0, "reps": ex.reps[0], "s": None}] * ex.sets
+    db.set_state("start_loads", json.dumps({ex.id: {"name": ex.name, "date": "2026-12-19", "sets": sets},
+                                            free: {"name": free, "date": "2026-12-18", "sets": sets}}))
+    catalog = gym.load_catalog(db)
+    info = gym.exercise_info(db, catalog, training, gym.program_ref(catalog, ex))
+    assert info["previous_date"] == "2026-12-19" and info["previous"][0]["kg"] == 24
+    assert "24" in info["target"]["text"]
+    assert gym.exercise_info(db, catalog, training, catalog.resolve(free).id)["previous_date"] == "2026-12-18"
+    assert db.last_sets(ex.id)[0] == "2026-12-19" and db.last_sets(ex.id, "2026-12-19") == (None, [])
+
+
+def test_notifications_open_the_right_tab(mcp):  # noqa: F811
+    urls = [a["url"] for a in notify.day_alerts(mcp.DB, mcp.CONFIG, mcp.PROGRAM, at(MONDAY, "21:00"))]
+    assert "/#calendrier?t=journal" in urls
