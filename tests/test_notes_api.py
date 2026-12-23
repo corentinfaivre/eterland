@@ -1,4 +1,5 @@
 """Notes over HTTP (/api/notes) and through the shared tools Mnémosyne uses."""
+import time
 import importlib
 
 import pytest
@@ -100,3 +101,15 @@ def test_mcp_tools(tmp_path, monkeypatch):
     assert server.notes_search("suite")["notes"][0]["id"] == made["id"]
     assert server.notes_search(folder="livres")["notes"] and "error" in server.notes_search(folder="rien")
     assert "error" in server.notes_read(title="absente")
+
+
+def test_athena_can_give_her_a_mission(api):
+    client, seen = api
+    before = len(seen)
+    client.post("/api/qg/missions", json={"text": "Résume mes notes sur Rome"})
+    for _ in range(100):
+        if len(seen) > before:
+            break
+        time.sleep(0.02)
+    asked = seen[before]["messages"][-1]["content"]
+    assert "mnemosyne = Mnémosyne" in asked and "iris = Iris" in asked

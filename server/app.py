@@ -32,7 +32,7 @@ from .health import health_router
 from .sport import apple_router, sport_router
 from .watches import WatchService, watch_loop, watches_router
 from .life import LifeService, life_router
-from .notes import notes_router
+from .notes import mnemosyne_prompt, notes_router
 from .nutrition import nutrition_router
 from .push import Push
 from .coach import CoachClient, CoachError, session_id
@@ -126,7 +126,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
     mail_service = None
     if life is not None:
         mail_service = mail or MailService(life)
-        mail_service.push, mail_service.journal = push, journal
+        mail_service.push, mail_service.journal, mail_service.recall = push, journal, recall
         if studio is not None:
             mail_service.refuse, mail_service.paused = studio.refuse, studio.paused
         briefing_service.mail_line = mail_service.line
@@ -298,7 +298,7 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         finance_service = money or FinanceService(life)
         finance_service.joseph.memory = memory
         app.include_router(finance_router(finance_service, user, stream_agent))
-        app.include_router(notes_router(life, coach, user, stream_agent))
+        app.include_router(notes_router(life, coach, user, stream_agent, recall))
         app.include_router(watches_router(watch_service, user))
         app.include_router(sport_router(life, user, stream_coach))
         app.include_router(apple_router(life, user))
@@ -319,6 +319,9 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         runners = {
             "athena": athena_runner(coach, lambda: day_session("athena"), memory),
             "coach": lambda text: (session_id(), coach.stream(recall("coach", text, session_id()), session_id())),
+            "mnemosyne": lambda text: (f"mnemosyne-{today()}", coach.stream(
+                mnemosyne_prompt(life, recall("mnemosyne", text, f"mnemosyne-{today()}")), f"mnemosyne-{today()}")),
+            "iris": lambda text: (f"iris-{life.now().date()}", mail_service.chat(text)),
             "joseph": lambda text: (f"joseph-{finance_service.today()}", finance_service.chat(text)),
         }
         if themis.available:

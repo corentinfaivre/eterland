@@ -46,7 +46,15 @@ class AskBody(BaseModel):
     note: int | None = None
 
 
-def notes_router(life: LifeService, coach, user, stream_agent) -> APIRouter:
+def mnemosyne_prompt(life: LifeService, text: str, note: int | None = None) -> str:
+    """A message for Mnémosyne, with her role, the folders, the tags and the note open on the screen."""
+    with LOCK:
+        data = notes.page(life.db, life.now())
+    shown = next((n for n in data["notes"] if n["id"] == note), None)
+    return mnemosyne.wrap(text, life.now(), [f["name"] for f in data["folders"]], [t["tag"] for t in data["tags"]], shown)
+
+
+def notes_router(life: LifeService, coach, user, stream_agent, recall=lambda agent, text, session: text) -> APIRouter:
     router = APIRouter(prefix="/api/notes", dependencies=[Depends(user)])
     files: Path = home.data_dir() / "notes"
     with LOCK:
@@ -151,11 +159,8 @@ def notes_router(life: LifeService, coach, user, stream_agent) -> APIRouter:
     # ------------------------------------------------------------------ Mnémosyne
     @router.post("/mnemosyne")
     async def ask(body: AskBody):
-        def told() -> str:
-            data = run(notes.page, life.now())
-            open_note = next((n for n in data["notes"] if n["id"] == body.note), None)
-            return mnemosyne.wrap(body.text, life.now(), [f["name"] for f in data["folders"]], [t["tag"] for t in data["tags"]], open_note)
-        prompt, sid = await run_in_threadpool(told), f"mnemosyne-{life.day(None)}"
+        sid = f"mnemosyne-{life.day(None)}"
+        prompt = await run_in_threadpool(lambda: mnemosyne_prompt(life, recall("mnemosyne", body.text, sid), body.note))
         return await stream_agent("mnemosyne", lambda: coach.stream(prompt, sid), body.text, sid)
 
     # ------------------------------------------------------------------ one note

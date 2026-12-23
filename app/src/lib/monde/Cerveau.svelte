@@ -59,7 +59,7 @@
 
 {#if error}<p class="err" role="alert">{error}</p>{/if}
 {#if data}
-  <p class="lead">Ce que tu écris ici, tous tes agents le lisent avant de te répondre.</p>
+  <p class="lead">Ce que tu écris ici, les agents avec qui tu parles le lisent avant de te répondre.</p>
   <svg class="sky" viewBox="0 0 {W} {H}" aria-hidden="true">
     <defs><radialGradient id="core"><stop offset="0" stop-color="#fff3cf" /><stop offset="0.35" stop-color="#ffcf7a" stop-opacity="0.75" /><stop offset="1" stop-color="#ffb347" stop-opacity="0" /></radialGradient></defs>
     {#each map.heads as h (h.a.id)}<line x1={W / 2} y1={H / 2} x2={h.x} y2={h.y} class="link" />{/each}
