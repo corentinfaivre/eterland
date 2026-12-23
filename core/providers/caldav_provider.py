@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
+from .. import dav
 from ..calendar_source import Event, component_to_event
 from .base import ProviderError, RemoteCalendar, RemoteEvent, from_vevent, semantic_tag, to_ical
 
@@ -25,11 +26,10 @@ class CalDAVProvider:
 
     @contextmanager
     def _principal(self):
-        import caldav  # only needed when a CalDAV account is linked
         from caldav.lib.error import AuthorizationError
 
         try:
-            with caldav.DAVClient(url=self.url, username=self.username, password=self.password) as client:
+            with dav.client(self.url, self.username, self.password) as client:
                 yield client.principal()
         except AuthorizationError:
             raise ProviderError("identifiants refusés (pour iCloud : mot de passe pour app, pas celui du compte)") \

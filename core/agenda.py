@@ -21,7 +21,7 @@ import threading
 from calendar import monthrange
 from datetime import date, datetime, time, timedelta
 
-from . import overrides, review
+from . import overrides, review, tracking
 from . import settings
 from .config import Config
 from .db import Database
@@ -797,6 +797,12 @@ def _streaks(h: dict, log_: dict[str, bool], today: date, first: date) -> tuple[
     return run, best
 
 
+def _judged_from(db: Database, first: date) -> date:
+    """A habit is never judged on the days before the tracking (re)started."""
+    begun = tracking.start(db)
+    return max(first, begun) if begun else first
+
+
 def habits(db: Database, program: Program, now: datetime, day: date | None = None) -> list[dict]:
     """Each habit with the day's state, the week (Mon→Sun), its streaks and 30-day rate."""
     today = current_day(now)
@@ -807,9 +813,10 @@ def habits(db: Database, program: Program, now: datetime, day: date | None = Non
         log_ = _habit_log(db, key)
         first_logged = min((date.fromisoformat(k) for k in log_), default=today)
         since = date.fromisoformat(h["since"]) if h.get("since") else first_logged
-        current, best = _streaks(h, log_, today, min(since, first_logged))
+        start = _judged_from(db, min(since, first_logged))
+        current, best = _streaks(h, log_, today, start)
         planned = [today - timedelta(days=k) for k in range(30) if _planned(h, today - timedelta(days=k))
-                   and today - timedelta(days=k) >= min(since, first_logged)]
+                   and today - timedelta(days=k) >= start]
         said = [d for d in planned if not (d == today and log_.get(d.isoformat()) is None)]
         rate = round(sum(1 for d in said if log_.get(d.isoformat())) / len(said) * 100) if said else None
         week = []
@@ -835,7 +842,7 @@ def habit_stats(db: Database, program: Program, now: datetime, key: str) -> dict
     log_ = _habit_log(db, key)
     first_logged = min((date.fromisoformat(k) for k in log_), default=today)
     since = date.fromisoformat(h["since"]) if h.get("since") else first_logged
-    start = min(since, first_logged)
+    start = _judged_from(db, min(since, first_logged))
     current, best = _streaks(h, log_, today, start)
     monday = today - timedelta(days=today.weekday())
     weeks = []

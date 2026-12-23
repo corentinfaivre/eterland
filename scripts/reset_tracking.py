@@ -1,8 +1,9 @@
-"""Start the tracking over on a given day (Dec 2026: Monday 21, "pour un test clean").
+"""Start the tracking over on a given day (Dec 2026: "pour un test clean").
 
-Backs the database up first, then empties what is tracked day by day: meals (and their foods), weights,
-workouts and sets, how sessions felt, habit ticks, Life marks and the journal, day overrides, the
-review state. Kept: program and config overrides, foods and custom foods, agendas and to-dos, settings,
+Backs the database up first, then empties what is tracked day by day before that day: meals (and their
+foods), weights, workouts and sets, how sessions felt, habit ticks, Life marks and the journal, sleep,
+meditations, day overrides, the review state. Until that day the app asks for nothing (core.tracking).
+Kept: records, body measures, watch data, program and config overrides, foods and custom foods, agendas and to-dos, settings,
 accounts, chats, system history. Before emptying, the last load of each exercise is kept in the state
 (`start_loads`) so Milon does not start blind; `get_start_loads` gives it back.
 
@@ -13,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import sqlite3
 import sys
 from datetime import date, datetime
@@ -23,8 +23,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core import home  # noqa: E402
 
-WIPE = ("meal_items", "meals", "weights", "workout_sets", "workouts", "gym_feel", "gym_marks", "habits",
-        "life_marks", "day_overrides", "day_items")
+# Only the days before the start are emptied: what is already planned from that day on stays.
+WIPE = {
+    "meal_items": "meal_id IN (SELECT id FROM meals WHERE date < :start)", "meals": "date < :start",
+    "weights": "date < :start",
+    "workout_sets": "workout_id IN (SELECT id FROM workouts WHERE date < :start)",
+    "gym_feel": "workout_id IN (SELECT id FROM workouts WHERE date < :start)", "workouts": "date < :start",
+    "gym_marks": "date < :start", "habits": "date < :start", "life_marks": "date < :start",
+    "day_overrides": "date < :start", "day_items": "date < :start",
+    "sleep": "date < :start", "meditations": "date < :start",
+}
 STATE_PREFIXES = ("review_card:", "review_note:", "notified:", "web_checkin:")
 STATE_KEYS = ("gym_next_index", "gym_rotation_day")
 
@@ -58,14 +66,20 @@ def main() -> None:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    for t in WIPE:
+    day = {"start": start.isoformat()}
+    for t, where in WIPE.items():
         if t in tables:
-            print(f"{t:16} {conn.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0]:6} lignes")
-    loads = start_loads(conn) if "workout_sets" in tables else {}
+            print(f"{t:16} {conn.execute(f'SELECT COUNT(*) FROM {t} WHERE {where}', day).fetchone()[0]:6} lignes")
+    kept = conn.execute("SELECT value FROM state WHERE key = 'start_loads'").fetchone()
+    # the loads of an earlier reset stay, unless the exercise was done again since
+    loads = {**(json.loads(kept[0]) if kept and kept[0] else {}), **start_loads(conn)}
+    live = conn.execute("SELECT value FROM state WHERE key = 'gym_live'").fetchone()
     print(f"charges de départ gardées : {len(loads)} exercices")
     if not args.yes:
         print("(simulation : rien n'est vidé ; ajoute --yes)")
         return
+    if live and live[0]:
+        sys.exit("une séance est en cours dans la page Salle : termine-la d'abord (rien n'est vidé)")
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     backup = path.parent / "backups" / f"eterland-avant-reset-{stamp}.db"
     n = 1
@@ -77,9 +91,9 @@ def main() -> None:
     print(f"sauvegarde : {backup}")
     with conn:
         conn.execute("PRAGMA foreign_keys = ON")
-        for t in WIPE:
+        for t, where in WIPE.items():
             if t in tables:
-                conn.execute(f"DELETE FROM {t}")
+                conn.execute(f"DELETE FROM {t} WHERE {where}", day)
         for p in STATE_PREFIXES:
             conn.execute("DELETE FROM state WHERE key LIKE ?", (p + "%",))
         for k in STATE_KEYS:
@@ -89,9 +103,9 @@ def main() -> None:
         put("review_mode_since", start.isoformat())
         put("tracking_start", start.isoformat())
         put("hevy_synced_at", datetime.combine(start, datetime.min.time()).isoformat())
-        if loads or not conn.execute("SELECT 1 FROM state WHERE key = 'start_loads'").fetchone():
-            put("start_loads", json.dumps(loads, ensure_ascii=False))   # a second run keeps the first loads
+        put("start_loads", json.dumps(loads, ensure_ascii=False))
         if "gym_marks" in tables:
+            conn.execute("DELETE FROM gym_marks WHERE date = ? AND label = 'Début du suivi'", (start.isoformat(),))
             conn.execute("INSERT INTO gym_marks (date, kind, label, created_at) VALUES (?, 'start', ?, ?)",
                          (start.isoformat(), "Début du suivi", datetime.now().isoformat(timespec="minutes")))
     print(f"fait : le suivi commence le {start.isoformat()}")

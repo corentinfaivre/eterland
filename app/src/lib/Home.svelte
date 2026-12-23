@@ -159,7 +159,7 @@
   const share = $derived(day ? day.progress.done / Math.max(day.progress.total, 1) : 0);
   const kcal = $derived(day ? Math.round((day.nutrition.kcal[0] + day.nutrition.kcal[1]) / 2) : 0);
   const nextLine = $derived(day ? day.schedule.find((e) => e.time > day.now && e.kind !== 'class') : null);
-  const summary = $derived(
+  const summary = $derived(day?.starts_on ? `Le suivi commence ${day.starts_on}.` :
     (day ? `${day.progress.done} sur ${day.progress.total} de ta journée faits. ` : '') +
     `Bilan ${reviewToday ? 'ce soir à 21:30' : 'demain à 21:30'}.`);
   const nf = (n) => Math.round(n).toLocaleString('fr-FR');
@@ -249,7 +249,7 @@
         {:else if id === 'bilan'}
           <Module title="Bilan du soir" icon="moon" tone="ink">
             <p class="big">21:30</p>
-            <p class="sub">{reviewToday ? "aujourd'hui" : 'demain'} avec Milon. Revue de la semaine le dimanche : tes jours de salle s'y décident.</p>
+            <p class="sub">{day?.starts_on ? `Le premier : ${day.starts_on},` : reviewToday ? "aujourd'hui" : 'demain'} avec Milon. Revue de la semaine le dimanche : tes jours de salle s'y décident.</p>
           </Module>
         {:else if id === 'avenir'}
           <Module title="À venir" icon="calendar" to="calendrier" {go} linkLabel="ouvrir le calendrier">

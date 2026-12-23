@@ -251,6 +251,18 @@ def last_session_sets(db: Database, ref: str, before: str | None = None) -> tupl
     return row["date"], sets
 
 
+def previous_sets(db: Database, catalog: Catalog, ref: str, planned: Exercise | None,
+                  before: str | None = None) -> tuple[str | None, list]:
+    """The last session of an exercise; none since the tracking started over: its start loads."""
+    day, sets = last_session_sets(db, ref, before)
+    if sets:
+        return day, sets
+    if planned is not None:
+        return db.start_sets(planned.id, before)
+    key = next((k for k, e in db.start_loads().items() if catalog.resolve(e["name"]).id == ref), None)
+    return db.start_sets(key, before) if key else (None, [])
+
+
 def target_for(entry: Entry, planned: Exercise | None, sets, increment: float) -> dict:
     """What to aim for next time: per set kg × reps, and one line of text. Program exercises follow the
     program's double progression; others aim one more rep on each set at the same load."""
@@ -277,7 +289,7 @@ def target_for(entry: Entry, planned: Exercise | None, sets, increment: float) -
 def exercise_info(db: Database, catalog: Catalog, training: Training, ref: str, before: str | None = None) -> dict:
     entry = catalog.by_id.get(ref) or guess(ref)
     planned = program_by_ref(catalog, training).get(ref)
-    day, sets = last_session_sets(db, ref, before)
+    day, sets = previous_sets(db, catalog, ref, planned, before)
     return {
         "ref": ref, "name": entry.name, "equipment": entry.equipment, "primary": list(entry.primary),
         "secondary": list(entry.secondary),
@@ -547,7 +559,7 @@ def session_card(db: Database, catalog: Catalog, training: Training, name: str) 
     for e in training.sessions.get(name, []):
         ref = program_ref(catalog, e)
         entry = catalog.by_id.get(ref) or guess(e.name)
-        _, sets = last_session_sets(db, ref)
+        _, sets = previous_sets(db, catalog, ref, e)
         target = target_for(entry, e, sets, training.increment_kg)
         for m in entry.primary:
             muscles[m] = muscles.get(m, 0) + e.sets
