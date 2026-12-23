@@ -1,5 +1,5 @@
 <script>
-  // The end of the week: what each video did, what Calliope concludes, and which files may leave the server.
+  // The end of the week: what each video did, the conclusions, and which files may leave the server.
   import { api } from '../api.js';
   import { renderMarkdown } from '../markdown.js';
   import { percent, dayName } from './format.js';
@@ -52,7 +52,7 @@
 
 {#if review?.text}
   <!-- eslint-disable-next-line svelte/no-at-html-tags (markdown.js escapes everything first) -->
-  <section class="review"><h4>Le bilan de Calliope</h4><div class="rich">{@html renderMarkdown(review.text)}</div></section>
+  <section class="review"><h4>{review.by ? `Le bilan d'${review.by}` : 'Le bilan de Calliope'}</h4><div class="rich">{@html renderMarkdown(review.text)}</div></section>
 {/if}
 
 {#if storage.length}

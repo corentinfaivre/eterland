@@ -10,6 +10,7 @@ One video = <name>.mp4 (95 MB at most) + <name>.yaml: {title, caption, day?, slo
 a video of that title, the file takes its place: same day, same hour, same series. `day` and `slot` ask for another moment,
 `replace: true` also takes the place of a video that is already ready. A file with a wrong size, length or no sound is
 refused, with a notification. In the evening, a video still missing for the next day is announced once.
+The Sunday review also travels with it: see server/weekly.py.
 Nothing is published here: the Studio does it at the hour of the video, if automatic publishing is on.
 """
 from __future__ import annotations
@@ -29,6 +30,7 @@ import yaml
 from core import atelier, pauses
 from core.atelier import AtelierError, AtelierStore, slugify
 from core.system import SystemStore
+from server import weekly
 from server.atelier import AtelierService
 
 log = logging.getLogger(__name__)
@@ -170,7 +172,9 @@ def main() -> int:
         return 0
     seen = {"at": now.isoformat(timespec="seconds"), "ok": True}
     try:
-        take_all(AtelierService(store, runs=SystemStore(a.db)), Box(a.repo), now)
+        service, box = AtelierService(store, runs=SystemStore(a.db)), Box(a.repo)
+        take_all(service, box, now)
+        weekly.run(service, box, now)
     except (subprocess.SubprocessError, OSError) as exc:
         log.error("%s", type(exc).__name__)
         seen["ok"] = False

@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS video_stats (    -- one reading a day; the figures ar
     PRIMARY KEY (job_id, day)
 );
 """
+STATS_ADDED = {"at": "TEXT"}           # hour of the last reading of the day (null before this column existed)
 FIGURES = ("views", "likes", "comments", "shares", "saves", "follows", "avg_s", "full")
 AHEAD = 7                               # days of the queue filled from the series
 PUBLISH_TRIES = 4
@@ -269,8 +270,9 @@ class SeriesMixin:
         got = [figures.get(k) if isinstance(figures.get(k), (int, float)) else None for k in FIGURES]
         if any(v is not None for v in got):     # a figure missing today keeps the value read earlier the same day
             sets = ", ".join(f"{k} = COALESCE(excluded.{k}, {k})" for k in FIGURES)
-            self.conn.execute(f"INSERT INTO video_stats (job_id, day, {', '.join(FIGURES)}) VALUES (?, ?{', ?' * len(FIGURES)}) "
-                              f"ON CONFLICT(job_id, day) DO UPDATE SET {sets}", (job_id, now.date().isoformat(), *got))
+            self.conn.execute(f"INSERT INTO video_stats (job_id, day, at, {', '.join(FIGURES)}) VALUES (?, ?, ?{', ?' * len(FIGURES)}) "
+                              f"ON CONFLICT(job_id, day) DO UPDATE SET at = excluded.at, {sets}",
+                              (job_id, now.date().isoformat(), now.isoformat(timespec="seconds"), *got))
 
     @_locked
     def stats(self, since: datetime | None = None) -> list[dict]:
@@ -283,6 +285,12 @@ class SeriesMixin:
             if rows:
                 out.append(dict(j) | {k: next((r[k] for r in rows if r[k] is not None), None) for k in FIGURES})
         return out
+
+    @_locked
+    def daily(self, job_id: int) -> list[dict]:
+        """Every reading of a video, oldest first: to compare two videos at the same age."""
+        return [{k: r[k] for k in ("day", "at", *FIGURES)} for r in
+                self.conn.execute("SELECT * FROM video_stats WHERE job_id = ? ORDER BY day", (job_id,))]
 
     # ------------------------------------------------------------------ files that can leave the server
     @_locked
