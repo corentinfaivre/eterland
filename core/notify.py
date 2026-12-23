@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 
-from . import finance, meditation, review, settings, sleep
+from . import finance, meditation, review, settings, sleep, tracking
 from .config import Config
 from .db import Database
 from .planner import build_day_plan
@@ -40,6 +40,8 @@ def _journal_written(db: Database, day: date) -> bool:
 
 def day_alerts(db: Database, config: Config, program: Program, now: datetime) -> list[dict]:
     day = now.date()
+    if tracking.waiting(db, now):   # the plan starts later: only the money does not wait
+        return finance.alerts(db, now)
     out: list[dict] = []
     wd = review.DAY_ABBR[day.weekday()]
     if settings.get(db, "notify.habits"):

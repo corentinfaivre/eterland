@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, time, timedelta
 
-from . import review
+from . import review, tracking
 from .calendar_source import Event
 from .config import Config
 import json
@@ -393,6 +393,15 @@ def reminders(db: Database, now: datetime) -> list[dict]:
             for r in db.life_reminders(done_since=since)]
 
 
+def starts_on(db: Database, now: datetime) -> str | None:
+    """« demain, jeudi 24 décembre 2026 » while the tracking has not started yet."""
+    first = tracking.waiting(db, now)
+    if not first:
+        return None
+    near = "demain, " if (first - current_day(now)).days == 1 else "le "
+    return near + review.date_fr(first)
+
+
 def day_page(db: Database, config: Config, program: Program, day: date, now: datetime) -> dict:
     plan = build_day_plan(db, config, day)
     entries = schedule(db, config, program, day, now, plan)
@@ -405,6 +414,7 @@ def day_page(db: Database, config: Config, program: Program, day: date, now: dat
         "today": current_day(now).isoformat(),
         "now": f"{now:%H:%M}",
         "day_label": review.date_fr(day),
+        "starts_on": starts_on(db, now),
         "day_is": review.relative_day(day, now),
         "day_type": plan.day_type,
         "calendar_known": plan.calendar_known,

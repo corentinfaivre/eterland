@@ -79,11 +79,16 @@ class Checkins:
         self.store.conn.execute("INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE "
                                 "SET value = excluded.value", (f"web_checkin:{checkin.id}", day))
 
+    def _before_start(self, now: datetime) -> bool:
+        """The tracking starts on a later day (core.tracking): nothing to review yet."""
+        row = self.store.conn.execute("SELECT value FROM state WHERE key = 'tracking_start'").fetchone()
+        return bool(row and row[0] and now.date().isoformat() < row[0])
+
     async def tick(self, now: datetime | None = None) -> list[str]:
         now = now or datetime.now(PARIS)
         ran = []
         for checkin in self.checkins:
-            if due(checkin, now, self._last(checkin)) and not self.paused("coach"):
+            if due(checkin, now, self._last(checkin)) and not self.paused("coach") and not self._before_start(now):
                 self._mark(checkin, now.date().isoformat())   # before running: never twice, even on a crash
                 await self.run(checkin, now)
                 ran.append(checkin.id)

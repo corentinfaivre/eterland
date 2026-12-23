@@ -477,9 +477,11 @@ def history(db: Database, config: Config, program: Program, first: date, last: d
     """One entry per day: kcal eaten (fixed meals assumed as on the Life page), share of the target, held or not.
     Held = at least kcal_success_ratio (90 %) of the target. A past day under it is missed, even when lunch or
     dinner was never logged (a day not noted is not a day held). Not judged: today while under the target, and
-    the days before the first meal ever logged."""
+    the days before the first meal ever logged or before the start of the tracking."""
+    from . import tracking
     from .review import current_day, meals_summary
     today = current_day(now)
+    first_day = tracking.start(db)
     target = program.raw["daily"]["kcal"][0]
     ratio = program.raw["daily"].get("kcal_success_ratio", 0.9)
     started = db.conn.execute("SELECT MIN(date) FROM meals").fetchone()[0]
@@ -493,6 +495,7 @@ def history(db: Database, config: Config, program: Program, first: date, last: d
             kcal = sum(s["kcal_total"]) / 2
             good = bool(target) and kcal >= target * ratio
             judged = good or (d < today and started is not None and d.isoformat() >= started)
+            judged = judged and (first_day is None or d >= first_day)
             out.append({"date": d.isoformat(), "kcal": round(kcal), "share": round(kcal / target, 3) if target else None,
                         "held": good if judged else None, "protein": round(s["protein_total_g"]), "good": good})
         d += timedelta(days=1)

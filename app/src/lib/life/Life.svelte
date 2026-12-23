@@ -172,6 +172,7 @@
       <div class="titles">
         <p class="eyebrow">Life · {data.day_is}</p>
         <h1>{title}</h1>
+        {#if data.starts_on}<p class="muted">Le suivi commence {data.starts_on}. Rien n'est demandé ni compté d'ici là.</p>{/if}
         {#if data.warnings.length}<p class="warn">{data.warnings.join(' · ')}</p>{/if}
       </div>
       <div class="weeknav">
