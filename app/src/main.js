@@ -1,9 +1,7 @@
 import { mount } from 'svelte';
 import App from './App.svelte';
-import '@fontsource-variable/inter';
 import '@fontsource-variable/geist';
 import '@fontsource-variable/fraunces';
-import '@fontsource/instrument-serif';
 import './app.css';
 import './lib/theme.svelte.js';
 import { installCopyButtons } from './lib/markdown.js';

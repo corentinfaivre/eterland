@@ -429,6 +429,61 @@ def day_page(db: Database, config: Config, program: Program, day: date, now: dat
     }
 
 
+# ---------------------------------------------------------------------- the last days (detailed views of the page)
+def _compare(days: list[dict], key: str, test, more: str, less: str, text: str) -> dict | None:
+    """Two groups of days and the average of `key` in each. Kept only when both hold at least four days and the
+    gap is worth a sentence; it says what goes together, never why."""
+    known = [(d[key], test(d)) for d in days if d[key] is not None and test(d) is not None]
+    yes, no = [v for v, t in known if t], [v for v, t in known if not t]
+    if len(yes) < 4 or len(no) < 4:
+        return None
+    a, b = sum(yes) / len(yes), sum(no) / len(no)
+    if abs(a - b) < 0.4:
+        return None
+    return {"text": text, "key": key, "groups": [{"label": more, "avg": round(a, 1), "days": len(yes)},
+                                                 {"label": less, "avg": round(b, 1), "days": len(no)}]}
+
+
+def history(db: Database, config: Config, program: Program, now: datetime, days: int = 30) -> dict:
+    """The last `days` days, oldest first: water, mood, energy, sleep, gym. A day with nothing noted keeps None:
+    it is left out of every average."""
+    from core import sleep
+    sleep.ensure(db)
+    today = current_day(now)
+    first = today - timedelta(days=days - 1)
+    marks = db.life_marks(first.isoformat(), today.isoformat())
+    nights = {r["date"]: sleep.minutes(r["bed"], r["wake"]) for r in db.conn.execute(
+        "SELECT date, bed, wake FROM sleep WHERE date BETWEEN ? AND ?", (first.isoformat(), today.isoformat()))}
+    gym = {w["date"] for w in db.workouts_between(first.isoformat(), today.isoformat())}
+    number = lambda iso, key: int(marks[(iso, key)]) if marks.get((iso, key)) else None  # noqa: E731
+    out = []
+    for i in range(days):
+        d = first + timedelta(days=i)
+        iso = d.isoformat()
+        out.append({"date": iso, "weekday": WEEKDAYS_SHORT[d.weekday()], "day": d.day, "water": number(iso, "water"),
+                    "mood": number(iso, "mood"), "energy": number(iso, "energy"), "sleep": nights.get(iso), "gym": iso in gym})
+    water = water_target(program, db)
+    past = out[:-1]                                    # today is not over: it breaks no streak and lowers no average
+    held = [d["water"] is not None and d["water"] >= water["glasses"] for d in past]
+    streak = next((i for i, ok in enumerate(reversed(held)) if not ok), len(held))
+    if (out[-1]["water"] or 0) >= water["glasses"]:
+        streak += 1
+    noted = [d["water"] for d in past if d["water"] is not None]
+    average = lambda key: (round(sum(v) / len(v), 1) if (v := [d[key] for d in out if d[key] is not None]) else None)  # noqa: E731
+    slept = lambda d: None if d["sleep"] is None else d["sleep"] >= 450  # noqa: E731
+    drunk = lambda d: None if d["water"] is None else d["water"] >= water["glasses"]  # noqa: E731
+    links = [_compare(past, "mood", slept, "7 h 30 ou plus", "moins de 7 h 30", "Ton humeur selon ta nuit"),
+             _compare(past, "energy", slept, "7 h 30 ou plus", "moins de 7 h 30", "Ton énergie selon ta nuit"),
+             _compare(past, "mood", lambda d: d["gym"], "jours de salle", "autres jours", "Ton humeur et la salle"),
+             _compare(past, "energy", drunk, "objectif d'eau atteint", "pas atteint", "Ton énergie et l'eau")]
+    return {"today": today.isoformat(), "days": out, "labels": list(MOODS),
+            "water": {**water, "avg": round(sum(noted) / len(noted), 1) if noted else None, "noted": len(noted),
+                      "held": sum(held) + int((out[-1]["water"] or 0) >= water["glasses"]), "streak": streak},
+            "mood": {"avg": average("mood"), "noted": sum(d["mood"] is not None for d in out)},
+            "energy": {"avg": average("energy"), "noted": sum(d["energy"] is not None for d in out)},
+            "links": [x for x in links if x]}
+
+
 # ---------------------------------------------------------------------- changes from the page
 class LifeError(ValueError):
     pass

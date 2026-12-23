@@ -94,7 +94,7 @@
   const consistency = $derived(data ? Math.round(data.weeks.slice(0, -1).filter((w) => w.sessions >= data.success).length / 15 * 100) : 0);
   const calDays = $derived(data ? calendarDays(data.calendar, data.marks) : {});
   const ranked = $derived(data ? Object.entries(data.muscles[muscleRange]).filter(([m]) => m !== 'cardio').sort((a, b) => b[1] - a[1]) : []);
-  const lagging = $derived(data && catalog ? Object.keys(labels).filter((m) => !['cardio', 'neck', 'adductors', 'abductors'].includes(m) && (data.muscles[muscleRange][m] ?? 0) < 4) : []);
+  const lagging = $derived(data && catalog ? Object.keys(labels).filter((m) => !['cardio', 'other', 'neck', 'adductors', 'abductors'].includes(m) && (data.muscles[muscleRange][m] ?? 0) < 4) : []);
 
   // history tab
   let past = $state([]);
@@ -217,12 +217,12 @@
         </div>
         <div class="stat">
           <span class="label">Ce mois</span>
-          <strong>{data.month_count}<small> séances</small></strong>
+          <strong>{data.month_count}<small>&nbsp;séances</small></strong>
           <span class="sub">semaine passée : {data.last_week.sessions}</span>
         </div>
         <div class="stat">
           <span class="label">Volume sem. passée</span>
-          <strong>{(data.last_week.volume / 1000).toFixed(1).replace('.', ',')}<small> t</small></strong>
+          <strong>{(data.last_week.volume / 1000).toFixed(1).replace('.', ',')}<small>&nbsp;t</small></strong>
           <span class="sub">{data.last_week.sets} séries · {minutes(data.last_week.minutes)}</span>
         </div>
       </button>
@@ -265,11 +265,11 @@
         <div class="sk">
           <div class="flame">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path class="f1" d="M12 2.5c.6 3.2 4.8 5.3 4.8 10.2A4.8 4.8 0 0 1 12 17.5a4.8 4.8 0 0 1-4.8-4.8c0-2.2 1.2-3.5 2.2-4.6.3 1.5 1 2.3 1.8 2.6C11 8.3 10.8 5.2 12 2.5z" /><path class="f2" d="M12 11.2c.3 1.6 2.2 2.4 2.2 4.4a2.2 2.2 0 0 1-4.4 0c0-1 .5-1.6 1-2.1.1.6.4 1 .8 1.1-.2-1.2-.1-2.3.4-3.4z" /></svg>
-            <div><strong>{data.streaks.current}<small> sem.</small></strong><span>série en cours</span></div>
+            <div><strong>{data.streaks.current}<small>&nbsp;sem.</small></strong><span>série en cours</span></div>
           </div>
           <div class="flame best">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v3a5 5 0 0 1-10 0zM7 5H4.5v1.5A3 3 0 0 0 7.4 9.5M17 5h2.5v1.5a3 3 0 0 1-2.9 3M12 12v4M8.5 20h7M10 16h4v4h-4z" /></svg>
-            <div><strong>{data.streaks.best}<small> sem.</small></strong><span>record</span></div>
+            <div><strong>{data.streaks.best}<small>&nbsp;sem.</small></strong><span>record</span></div>
           </div>
           <div class="flame">
             <Ring value={data.week.minutes / data.week.target} size={46} stroke={6} color="var(--heat-3)" track="color-mix(in srgb, var(--heat-3) 15%, transparent)" />
@@ -430,7 +430,6 @@
   .pill.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
   .pill:hover { background: var(--hover); }
   .pill:active { transform: scale(0.96); }
-  .pill svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
   .tabs { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
   .tabs button { border: none; background: none; padding: 0.6rem 0.2rem 0.7rem; font-size: 0.9rem; color: var(--muted); transition: color 0.25s; }
   .tabs button.on { color: var(--text); }
@@ -441,7 +440,7 @@
 
   .grid { display: grid; gap: 0.8rem; }
   @container salle (min-width: 1000px) {
-    .grid { grid-template-columns: repeat(6, 1fr); align-items: start; }
+    .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: start; }
     .next { grid-column: 1 / 5; grid-row: span 2; }
     .stats { grid-column: 5 / 7; }
     .muscles { grid-column: 5 / 7; }
@@ -454,7 +453,7 @@
     .featcell { grid-column: 1 / -1; }
   }
   @container salle (min-width: 700px) and (max-width: 999px) {
-    .grid { grid-template-columns: 1fr 1fr; }
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .next, .muscles, .weeks, .featcell { grid-column: 1 / -1; }
   }
   .card { background: var(--surface-strong); border: 1px solid var(--line); border-radius: 22px; padding: 1.05rem 1.1rem 1.15rem; min-width: 0;
@@ -535,9 +534,10 @@
   .pips i.full { background: var(--heat-3); animation: grow 0.6s var(--ease-out) both; animation-delay: calc(0.4s + var(--i) * 90ms); transform-origin: left; }
 
   /* muscles */
-  .map { display: grid; grid-template-columns: 1fr 8.5rem; gap: 0.8rem; align-items: center; }
+  .map { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.8rem; align-items: center; }
   .goal { margin: 0.3rem 0 0; }
-  .side { display: flex; flex-direction: column; gap: 0.4rem; min-width: 7.5rem; }
+  .map :global(figure) { flex: 0 1 8rem; min-width: 0; } .map :global(figure svg) { width: 100%; height: auto; max-height: 250px; }     /* as wide as the card allows, the legend keeps its place */
+  .side { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
   .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.72rem; color: var(--muted); }
   .legend li { display: flex; align-items: center; gap: 0.4rem; }
   .legend i { width: 0.75rem; height: 0.75rem; border-radius: 4px; background: var(--body-base); }

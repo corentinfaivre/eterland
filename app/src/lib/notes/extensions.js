@@ -149,7 +149,7 @@ const Menus = Extension.create({
 export function extensions({ menu, titles, ask, exists, open, placeholder }) {
   return [
     StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, link: { openOnClick: false, defaultProtocol: 'https', HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' } } }),
-    TaskList, TaskItem.configure({ nested: true }), TableKit.configure({ table: { resizable: false } }), Image,
+    TaskList, TaskItem.configure({ nested: true, a11y: { checkboxLabel: (node) => `Cocher ${node.textContent || 'cette ligne'}` } }), TableKit.configure({ table: { resizable: false } }), Image,
     Formula.configure({ katexOptions: { throwOnError: false } }), BlockMath.configure({ katexOptions: { throwOnError: false } }),
     WikiLink.configure({ exists, open }), Callout, Placeholder.configure({ placeholder }),
     Menus.configure({ menu, titles, ask }), Markdown,

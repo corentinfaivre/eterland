@@ -22,7 +22,7 @@
 <section class="stadium" aria-label="Ta semaine">
   <div class="oval">
     <Track {lanes} bind:active={lane}>
-      <p class="min">{fr(data.week.minutes)}<small> min</small></p>
+      <p class="min">{fr(data.week.minutes)}<small>&nbsp;min</small></p>
       <p class="say in">{weekLine(data)}</p>
     </Track>
     <p class="say under">{weekLine(data)}</p>

@@ -51,6 +51,7 @@ export const api = {
   history: (agent, before) => request('GET', `/api/chat/${agent}${before ? `?before=${before}` : ''}`),
   life: {
     day: (day) => request('GET', `/api/life${day ? `?day=${day}` : ''}`),
+    history: (days = 30) => request('GET', `/api/life/history?days=${days}`),
     check: (day, id, checked) => request('POST', '/api/life/check', { day, id, checked }),
     water: (day, count) => request('POST', '/api/life/water', { day, count }),
     waterTarget: (day, target) => request('PUT', `/api/life/water/target?day=${day}`, target ?? {}),

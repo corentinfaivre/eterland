@@ -125,12 +125,11 @@
   .eyebrow { margin: 0; font-size: 0.76rem; color: var(--muted); letter-spacing: 0.02em; } .eyebrow::first-letter { text-transform: uppercase; }
   h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; }
   .acts { display: flex; gap: 0.5rem; }
-  .ask { padding-left: 0.3rem; } .ask img { width: 1.8rem; height: 1.8rem; border-radius: 50%; object-fit: cover; object-position: 50% 20%; image-rendering: pixelated; background: var(--fin-soft); }
   .tabs { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); border-bottom: 1px solid var(--line); }
   .tabs button { border: none; background: none; padding: 0.6rem 0.1rem 0.7rem; font-size: 0.9rem; color: var(--muted); white-space: nowrap; transition: color 0.25s; } .tabs button.on { color: var(--text); }
   .ink { position: absolute; bottom: -1px; left: 0; width: 20%; height: 2px; border-radius: 2px; background: var(--text); transform: translateX(calc(var(--x) * 100%)); transition: transform 0.45s var(--spring); }
   @media (min-width: 700px) { .tabs { width: 38rem; } } @media (max-width: 460px) { .tabs { grid-template-columns: repeat(5, auto); } .ink { display: none; } .tabs button { font-size: 0.82rem; } .tabs button.on { box-shadow: inset 0 -2px var(--text); } }
-  @media (max-width: 520px) { .head { align-items: center; } .ask:has(+ .fbtn) { padding-right: 0.3rem; } .ask:has(+ .fbtn) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+  @media (max-width: 520px) { .head { align-items: center; } }
   .err { margin: 0; color: var(--bad); }
   .wait { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.9rem; } .wait i { height: 7rem; border-radius: 22px; background: var(--surface); animation: soft 1.4s ease-in-out infinite alternate; }
   @keyframes soft { to { opacity: 0.45; } }

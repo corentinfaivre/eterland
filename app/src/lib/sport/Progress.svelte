@@ -40,9 +40,9 @@
   {#if d}
     <dl class="sums">
       <div><dt>Sorties</dt><dd class="spnum">{d.totals.count}</dd></div>
-      {#if far}<div><dt>Distance</dt><dd class="spnum">{fr(d.totals.distance_m / 1000, 1)}<small> km</small></dd></div>{/if}
+      {#if far}<div><dt>Distance</dt><dd class="spnum">{fr(d.totals.distance_m / 1000, 1)}<small>&nbsp;km</small></dd></div>{/if}
       <div><dt>Temps</dt><dd class="spnum">{minutes(d.totals.minutes)}</dd></div>
-      {#if d.totals.elev_m}<div><dt>Dénivelé</dt><dd class="spnum">{fr(d.totals.elev_m)}<small> m</small></dd></div>{/if}
+      {#if d.totals.elev_m}<div><dt>Dénivelé</dt><dd class="spnum">{fr(d.totals.elev_m)}<small>&nbsp;m</small></dd></div>{/if}
     </dl>
     <div class="cols" style="--heat-3:{colorOf(d.sport)}">
       <section class="spcard"><header><h2>{far ? 'Distance' : 'Temps'} par semaine</h2></header>

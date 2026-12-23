@@ -65,7 +65,7 @@
       <div><dt>Début</dt><dd>{dayYear(sub.started)}</dd></div>
       <div><dt>{sub.state === 'ended' ? 'Dernier prélèvement' : 'Prochain'}</dt><dd>{sub.state === 'ended' ? (sub.last ? dayYear(sub.last) : 'Aucun') : sub.next ? `${dayShort(sub.next)}, ${inDays(between(data.today, sub.next))}` : 'Aucun'}</dd></div>
       <div><dt>Fin</dt><dd>{sub.end_on ? dayYear(sub.end_on) : sub.state === 'trial' ? `essai jusqu'au ${dayShort(sub.trial_until)}` : 'Pas prévue'}</dd></div>
-      <div><dt>Déjà payé</dt><dd>{eur(sub.spent_cents)}<small> en {sub.payments} fois</small></dd></div>
+      <div><dt>Déjà payé</dt><dd>{eur(sub.spent_cents)}<small>&nbsp;en {sub.payments} fois</small></dd></div>
       <div><dt>Carte</dt><dd>{card ? `${card.name}${card.last4 ? ` ·· ${card.last4}` : ''}` : 'Pas précisée'}</dd></div>
       <div><dt>Catégorie</dt><dd><i style="background:{CATEGORY_COLOR(sub.category)}"></i>{category?.label}</dd></div>
       {#if project}<div><dt>Projet</dt><dd>{project.name}</dd></div>{/if}

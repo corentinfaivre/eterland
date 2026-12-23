@@ -116,7 +116,7 @@
   // follow-up
   const hist = $derived(data ? data.history.filter((h) => h.kcal !== null) : []);
   const spanDays = $derived(hist.slice(-(span === 'all' ? hist.length : Number(span))));
-  const shortDay = (iso) => { const d = parse(iso); return `${['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'][d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 4)}.`; };
+  const shortDay = (iso) => { const d = parse(iso); return `${['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'][d.getDay()]} ${d.getDate()} ${d.toLocaleDateString('fr-FR', { month: 'short' })}`; };
   const avg = (list, k) => { const v = list.filter((h) => h[k]).map((h) => h[k]); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   const monthsBack = $derived.by(() => {
     if (!data) return [];
@@ -345,11 +345,11 @@
         <div class="sk">
           <div class="flame">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path class="f1" d="M12 2.5c.6 3.2 4.8 5.3 4.8 10.2A4.8 4.8 0 0 1 12 17.5a4.8 4.8 0 0 1-4.8-4.8c0-2.2 1.2-3.5 2.2-4.6.3 1.5 1 2.3 1.8 2.6C11 8.3 10.8 5.2 12 2.5z" /><path class="f2" d="M12 11.2c.3 1.6 2.2 2.4 2.2 4.4a2.2 2.2 0 0 1-4.4 0c0-1 .5-1.6 1-2.1.1.6.4 1 .8 1.1-.2-1.2-.1-2.3.4-3.4z" /></svg>
-            <div><strong>{data.streaks.current}<small> j</small></strong><span>série en cours</span></div>
+            <div><strong>{data.streaks.current}<small>&nbsp;j</small></strong><span>série en cours</span></div>
           </div>
           <div class="flame best">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v3a5 5 0 0 1-10 0zM7 5H4.5v1.5A3 3 0 0 0 7.4 9.5M17 5h2.5v1.5a3 3 0 0 1-2.9 3M12 12v4M8.5 20h7M10 16h4v4h-4z" /></svg>
-            <div><strong>{data.streaks.best}<small> j</small></strong><span>record</span></div>
+            <div><strong>{data.streaks.best}<small>&nbsp;j</small></strong><span>record</span></div>
           </div>
           <div class="flame wide-2">
             <Ring value={(data.streaks.rate_30 ?? 0) / 100} size={44} stroke={6} color="var(--good)" track="color-mix(in srgb, var(--good) 15%, transparent)" />
@@ -416,7 +416,7 @@
       </section>
 
       <!-- top foods -->
-      <section class="card top" style="--i:9">
+      <section class="card tops" style="--i:9">
         <div class="card-head"><h3>Tes aliments du mois</h3><button class="link" onclick={() => select('aliments')}>Tous</button></div>
         {#if data.top_foods.length}
           <ol>
@@ -458,10 +458,10 @@
   {:else if tab === 'suivi'}
     <div class="suivi">
       <div class="tiles">
-        <div class="tile"><span>Moyenne {span === 'all' ? '' : `${span} j`}</span><strong>{nf(avg(spanDays, 'kcal'))}<small> kcal</small></strong></div>
-        <div class="tile"><span>Protéines / jour</span><strong>{nf(avg(spanDays, 'protein'))}<small> g</small></strong></div>
+        <div class="tile"><span>Moyenne {span === 'all' ? '' : `${span} j`}</span><strong>{nf(avg(spanDays, 'kcal'))}<small>&nbsp;kcal</small></strong></div>
+        <div class="tile"><span>Protéines / jour</span><strong>{nf(avg(spanDays, 'protein'))}<small>&nbsp;g</small></strong></div>
         <div class="tile"><span>Jours tenus</span><strong>{spanDays.filter((h) => h.held).length}<small>/{spanDays.filter((h) => h.held !== null).length}</small></strong></div>
-        <div class="tile"><span>Série · record</span><strong>{data.streaks.current}<small> j · {data.streaks.best} j</small></strong></div>
+        <div class="tile"><span>Série · record</span><strong>{data.streaks.current}<small>&nbsp;j · {data.streaks.best} j</small></strong></div>
       </div>
       <section class="card">
         <div class="card-head"><h3>Calories par jour</h3><Period bind:value={span} options={[['7', '7 j'], ['30', '30 j'], ['90', '90 j'], ['all', 'Tout']]} /></div>
@@ -565,9 +565,9 @@
   .grid { display: flex; flex-direction: column; gap: 0.8rem; }
   .col { display: contents; }
   .week { order: 0; } .hero { order: 1; } .quick { order: 2; } .meals { order: 3; } .streak { order: 4; } .weight { order: 5; }
-  .cal { order: 6; } .trend { order: 7; } .split { order: 8; } .top { order: 9; } .milon { order: 10; }
+  .cal { order: 6; } .trend { order: 7; } .split { order: 8; } .tops { order: 9; } .milon { order: 10; }
   @container nut (min-width: 900px) {
-    .grid { display: grid; grid-template-columns: 2fr 1fr; align-items: start; }
+    .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
     .col { display: flex; flex-direction: column; gap: 0.8rem; min-width: 0; }
   }
   .card { background: var(--surface-strong); border: 1px solid var(--line); border-radius: 22px; padding: 1.05rem 1.1rem 1.15rem; min-width: 0;
@@ -724,11 +724,11 @@
   .donut b { color: var(--text); font-size: 1rem; margin-right: 0.35rem; font-variant-numeric: tabular-nums; }
 
   /* top */
-  .top ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.15rem; }
-  .top li { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0; font-size: 0.88rem; animation: rise 0.4s var(--ease-out) both; animation-delay: calc(0.3s + var(--i) * 40ms); }
-  .top .r { width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-size: 0.7rem; color: var(--muted); flex: none; }
-  .top .tn { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .top .tc { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tops ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.15rem; }
+  .tops li { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0; font-size: 0.88rem; animation: rise 0.4s var(--ease-out) both; animation-delay: calc(0.3s + var(--i) * 40ms); }
+  .tops .r { width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-size: 0.7rem; color: var(--muted); flex: none; }
+  .tops .tn { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tops .tc { color: var(--muted); font-variant-numeric: tabular-nums; }
 
   /* milon */
   .milon { display: flex; flex-wrap: wrap; align-items: center; gap: 0.9rem; }
@@ -770,7 +770,7 @@
 
   /* foods */
   .foods { display: grid; gap: 0.8rem; align-items: start; }
-  @container nut (min-width: 900px) { .foods { grid-template-columns: 2fr 1fr; } }
+  @container nut (min-width: 900px) { .foods { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
   .about { display: flex; flex-direction: column; gap: 0.6rem; }
   .about p { margin: 0; line-height: 1.45; }
 

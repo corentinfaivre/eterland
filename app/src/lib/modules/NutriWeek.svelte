@@ -19,7 +19,7 @@
     {/each}
   </ol>
   {#if showStreak}
-    <p class="streak" class:on={streak > 0}><span aria-hidden="true">🔥</span><strong>{streak}</strong> j</p>
+    {#if streak > 0}<p class="streak" class:on={streak > 0}><span aria-hidden="true">🔥</span><strong>{streak}</strong> j</p>{/if}
   {/if}
 </div>
 

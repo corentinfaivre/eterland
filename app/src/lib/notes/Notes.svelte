@@ -21,8 +21,10 @@
   let { onunauthorized } = $props();
   let data = $state.raw(peek('/api/notes'));
   let error = $state('');
-  let place = $state({ kind: 'all' });
-  let openId = $state(null);
+  // read before the first drawing: a link to a note opens it straight away, not after the whole list
+  const linked = new URLSearchParams(location.hash.startsWith('#notes') ? location.hash.split('?')[1] ?? '' : '');
+  let place = $state(linked.get('f') ? { kind: 'folder', id: Number(linked.get('f')) } : linked.get('t') ? { kind: 'tag', id: linked.get('t') } : { kind: 'all' });
+  let openId = $state(Number(linked.get('n')) || null);
   let fresh = $state(false);
   let query = $state('');
   let hits = $state.raw(null);
@@ -183,7 +185,6 @@
   .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.8rem; animation: enter 0.7s var(--ease-out) both; } .railed .head { flex-direction: column; align-items: flex-start; }
   .eyebrow { margin: 0; font-size: 0.76rem; color: var(--muted); letter-spacing: 0.02em; }
   h1 { margin: 0.1rem 0 0; font: 300 clamp(2.8rem, 8vw, 4.6rem)/0.95 var(--font-display); letter-spacing: -0.035em; font-variation-settings: 'SOFT' 100, 'opsz' 144; overflow-wrap: anywhere; min-width: 0; }
-  .ask { padding-left: 0.3rem; } .ask img { width: 1.8rem; height: 1.8rem; border-radius: 50%; object-fit: cover; object-position: 50% 20%; image-rendering: pixelated; background: var(--n-sauge); }
   .find { position: relative; flex: none; } .find > :global(svg) { position: absolute; left: 0.85rem; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; } .find input { padding: 0.6rem 0.8rem 0.6rem 2.4rem; border-radius: 999px; background: var(--surface); border-color: transparent; font-size: 0.92rem; } .find input:focus { background: var(--surface-strong); border-color: var(--line); outline-color: var(--n-main); } .find kbd { position: absolute; right: 0.8rem; top: 50%; translate: 0 -50%; padding: 0.05rem 0.4rem; border: 1px solid var(--line); border-radius: 6px; font: 500 0.72rem var(--font-ui); color: var(--muted); }
   .right { min-width: 0; display: flex; flex-direction: column; gap: 1.2rem; } .railed .right { padding-top: 0.6rem; }
   .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; min-height: 2.6rem; } .where { display: flex; align-items: center; gap: 0.3rem; margin-right: auto; min-width: 0; } .where p { display: flex; align-items: baseline; gap: 0.6rem; margin: 0; min-width: 0; } .where b { font: 400 1.5rem/1.15 var(--font-display); letter-spacing: -0.015em; } .where span { font-size: 0.84rem; color: var(--muted); white-space: nowrap; }

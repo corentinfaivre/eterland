@@ -117,7 +117,7 @@
       <button class="pill" onclick={() => { focus = null; sheet = true; }}><Icon name="plus" size={15} />Noter</button>
     </div>
     <div class="big">
-      <strong>{data?.weight ? fr(data.weight.kg) : '—'}<small> kg</small></strong>
+      <strong>{data?.weight ? fr(data.weight.kg) : '—'}<small>&nbsp;kg</small></strong>
       <span class:up={data?.weight_month_delta > 0} class:down={data?.weight_month_delta < 0}>
         {data?.weight_month_delta != null ? `${sign(data.weight_month_delta)} kg en 4 semaines` : data?.weight ? `noté le ${dayFr(data.weight.date)}` : 'pas encore noté'}
       </span>

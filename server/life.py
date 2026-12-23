@@ -12,7 +12,7 @@ import threading
 from datetime import date, datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from core import life, overrides
@@ -142,6 +142,12 @@ def life_router(service: LifeService, user, stream_coach) -> APIRouter:
     @locked
     def get_day(day: str | None = None):
         return page(service.day(day))
+
+    @router.get("/history")
+    @locked
+    def get_history(days: int = Query(30, ge=7, le=365)):
+        service.reload()
+        return life.history(service.db, service.config, service.program, service.now(), days)
 
     @router.post("/check")
     @locked

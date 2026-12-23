@@ -16,6 +16,9 @@
   import MealSheet from './MealSheet.svelte';
   import NutriWeek from '../modules/NutriWeek.svelte';
   import AgentPanel from '../agent/AgentPanel.svelte';
+  import Skeleton from '../look/Skeleton.svelte';
+  import Waiting from '../modules/Waiting.svelte';
+  import DetailSheet from './DetailSheet.svelte';
   import Board from '../modules/Board.svelte';
   import Module from '../modules/Module.svelte';
   import GymWeek from '../modules/GymWeek.svelte';
@@ -29,6 +32,7 @@
   let data = $state(peek('/api/life'));
   let error = $state('');
   let sheet = $state(null);
+  let detail = $state(null);        // 'planning' | 'eau' | 'humeur': the detailed view of a module without a page of its own
   let editing = $state(false);
   let newReminder = $state('');
   let vw = $state(1200);
@@ -59,6 +63,12 @@
     { id: 'agenda-stats', label: 'Constance', w: 2, hidden: true },
   ];
 
+  const MODELS = [
+    { name: "L'essentiel", ids: ['planning', 'nutrition', 'eau', 'humeur', 'rappels', 'habitudes'] },
+    { name: 'Forme', ids: ['salle', 'nutrition', 'sport-semaine', 'sport-pas', 'eau', 'humeur', 'sport-derniere'] },
+    { name: 'Études', ids: ['planning', 'agenda-semaine', 'avenir', 'rappels', 'notes', 'notes-relire', 'note'] },
+  ];
+
   const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
   const parse = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
   const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -79,7 +89,7 @@
   onMount(() => {
     load();
     loadAgenda();
-    const again = () => document.visibilityState === 'visible' && !sheet && !editing && load(data?.date);
+    const again = () => document.visibilityState === 'visible' && !sheet && !detail && !editing && load(data?.date);
     document.addEventListener('visibilitychange', again);
     return () => document.removeEventListener('visibilitychange', again);
   });
@@ -108,8 +118,9 @@
     return list.slice(start, start + 5).map((e, k) => ({ ...e, index: start + k }));
   });
   function tick(entry) {
-    if (entry.kind === 'meal' && !entry.fixed) return openMeal(entry.slot);
-    if (entry.kind === 'weight' || entry.kind === 'class') return go('calendrier');
+    if (entry.kind === 'meal' && !entry.fixed) { detail = null; return openMeal(entry.slot); }
+    if (entry.kind === 'weight') return go('sante');
+    if (entry.kind === 'class') return go('calendrier');
     const real = data.schedule.find((e) => e.id === entry.id);
     const checked = !on(real.state);
     real.state = checked ? 'done' : 'off';
@@ -174,7 +185,7 @@
 
 <div class="life">
   {#if !data}
-    <p class="loading muted">{error || '…'}</p>
+    {#if error}<div class="center"><p class="error">{error}</p><button onclick={() => load()}>Réessayer</button></div>{:else}<Skeleton cards={8} />{/if}
   {:else}
     <header class="head">
       <div class="titles">
@@ -210,10 +221,10 @@
 
     {#if error}<p class="error">{error}</p>{/if}
 
-    <Board page="life" modules={MODULES} bind:editing saved={data.layout}>
+    <Board page="life" modules={MODULES} models={MODELS} bind:editing saved={data.layout}>
       {#snippet cell(id)}
         {#if id === 'planning'}
-          <Module title="Planning" icon="calendar" count="{data.progress.done}/{data.progress.total}" to="calendrier" {go} linkLabel="ouvrir le calendrier">
+          <Module title="Planning" icon="calendar" count="{data.progress.done}/{data.progress.total}" to="planning" go={(k) => (detail = k)} linkLabel="voir toute la journée">
             <div class="plan">
               <div class="plan-ring">
                 <Ring value={data.progress.done / Math.max(data.progress.total, 1)} size={vw < 520 ? 64 : 92} stroke={vw < 520 ? 6 : 7} color="var(--good)" track="var(--line)">
@@ -260,12 +271,12 @@
             <GymWeek gym={data.gym} today={data.today} onchoose={chooseGymDays} />
           </Module>
         {:else if id === 'eau'}
-          <Module title="Eau" icon="drop" count="{data.water.litres.toLocaleString('fr-FR')} L visés">
+          <Module title="Eau" icon="drop" count="{data.water.litres.toLocaleString('fr-FR')} L visés" to="eau" go={(k) => (detail = k)} linkLabel="voir le mois">
             <Water {...data.water} compact onchange={(n) => { data.water.count = n; call(api.life.water(data.date, n)); }}
               ontarget={(t) => call(api.life.waterTarget(data.date, t))} />
           </Module>
         {:else if id === 'humeur'}
-          <Module title="Humeur" icon="mood" count={data.mood.value ? data.mood.labels[data.mood.value - 1] : ''}>
+          <Module title="Humeur" icon="mood" count={data.mood.value ? data.mood.labels[data.mood.value - 1] : ''} to="humeur" go={(k) => (detail = k)} linkLabel="voir le mois">
             <div class="levels">
               <Segmented label="Humeur" options={moodOptions} value={data.mood.value}
                 onchange={(v) => { data.mood.value = v; call(api.life.level(data.date, 'mood', v)); }} />
@@ -317,7 +328,7 @@
         {:else if id.startsWith('sport-')}
           <SportModule kind={id.slice(6)} {go} />
         {:else if id.startsWith('agenda-')}
-          {#if agendaData}<AgendaModule kind={id.slice(7)} data={agendaData} onchanged={loadAgenda} />{/if}
+          {#if agendaData}<AgendaModule kind={id.slice(7)} data={agendaData} onchanged={loadAgenda} />{:else}<Waiting />{/if}
         {:else if id === 'note'}
           <Module title="Note du jour" icon="note" count={noteState === 'saving' ? 'enregistrement…' : noteState === 'saved' ? 'enregistrée' : ''} to="journal" go={tab('journal')} linkLabel="ouvrir le journal">
             <textarea class="note" value={data.note} oninput={typed} rows="5" maxlength="4000"
@@ -333,6 +344,13 @@
   suggestions={[...(data && !data.gym.chosen ? ['Aide-moi à choisir mes jours de salle cette semaine'] : []),
     'Comment se passe ma journée ?', 'Il me manque combien de protéines ?', 'Que manger ce soir ?']}
   empty="Un repas, ton poids, ta journée, tes jours de salle : écris à Milon." />
+{#if data}
+  <DetailSheet bind:kind={detail} {data} {isToday} ontick={tick} {go}
+    onwater={(n) => { data.water.count = n; return call(api.life.water(data.date, n)); }}
+    ontarget={(t) => call(api.life.waterTarget(data.date, t))}
+    onlevel={(key, v) => { data[key].value = v; return call(api.life.level(data.date, key, v)); }}
+    onprecheck={(on) => call(api.life.precheck(data.date, on))} />
+{/if}
 <MealSheet bind:meal={sheet} day={data?.date} onchanged={mealLogged} onfixed={fixedMeal} {onunauthorized} />
 
 <style>

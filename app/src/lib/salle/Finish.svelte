@@ -61,7 +61,7 @@
   {:else}
     <div class="done">
       <div class="big">
-        <div><span>Volume</span><strong>{num(shownVolume.current)}<small> kg</small></strong></div>
+        <div><span>Volume</span><strong>{num(shownVolume.current)}<small>&nbsp;kg</small></strong></div>
         <div><span>Séries</span><strong>{Math.round(shownSets.current)}</strong></div>
         <div><span>Durée</span><strong>{minutes(saved.minutes)}</strong></div>
       </div>

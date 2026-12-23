@@ -87,3 +87,26 @@ def test_module_layout(setup):
     assert life.layout(db, "home") is None
     with pytest.raises(life.LifeError):
         life.set_layout(db, "nope", [])
+
+
+def test_history_leaves_out_what_was_not_noted(setup):
+    from core import sleep
+    db, config, program = setup[:3]
+    now = at(date(2026, 12, 20), "13:00")
+    glasses = life.water_target(program, db)["glasses"]
+    empty = life.history(db, config, program, now, 30)
+    assert len(empty["days"]) == 30 and empty["mood"]["avg"] is None and empty["water"]["streak"] == 0 and empty["links"] == []
+    for back in range(1, 11):
+        d = date(2026, 12, 20) - timedelta(days=back)
+        long = back % 2 == 0
+        sleep.save(db, d.isoformat(), "23:00", "07:00" if long else "05:00", now)
+        life.set_level(db, d, "mood", 5 if long else 3, now)
+    for back in (1, 2, 4):
+        life.set_water(db, program, date(2026, 12, 20) - timedelta(days=back), glasses, now)
+    page = life.history(db, config, program, now, 30)
+    assert page["days"][-1]["date"] == "2026-12-20" and page["days"][-1]["water"] is None
+    assert page["mood"] == {"avg": 4.0, "noted": 10}
+    assert page["water"]["streak"] == 2 and page["water"]["held"] == 3 and page["water"]["avg"] == glasses
+    assert page["links"][0]["key"] == "mood" and [g["avg"] for g in page["links"][0]["groups"]] == [5.0, 3.0]
+    life.set_water(db, program, date(2026, 12, 20), glasses, now)       # today counts once it is reached
+    assert life.history(db, config, program, now, 30)["water"]["streak"] == 3
