@@ -6,7 +6,6 @@ couleur: "#3fb58a"
 description: "Retrouve ce que tu as écrit, résume, relie tes notes entre elles et range celles que tu lui confies. Elle n'efface jamais rien."
 moteur: hermes
 modele: haiku
-max_par_jour: 20
 chat: mnemosyne
 page: notes
 actif: true
