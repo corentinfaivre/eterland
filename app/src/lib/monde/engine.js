@@ -468,7 +468,7 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
       const a = { ...a0 }, isl = byId[homeOf(a)], idx = (count[isl.id] = (count[isl.id] ?? -1) + 1);
       const spot = isl.work[idx % isl.work.length], seat = isl.W(spot);
       if (idx >= isl.work.length) { const c = randomFree(isl, seat, 30); if (c) seat.splice(0, 2, ...center(isl, ...c)); }
-      const sitting = a.st === 'travail' || a.st === 'attente' || a.soon;
+      const sitting = a.st === 'travail' || a.st === 'attente';
       const startCell = sitting ? null : randomFree(isl);
       const pos = startCell ? center(isl, ...startCell) : seat;
       return { a, home: isl.id, seat, x: pos[0], y: pos[1], k: isl.s, path: null, wait: 1 + hash(k) * 4, dir: 'se', flip: hash(k, 2) > 0.5, moving: false, atDesk: !startCell, bridge: null, box: null, look: 0 };
@@ -478,7 +478,6 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
   function step(dt) {
     for (const o of actors) {
       const a = o.a, isl = byId[o.home];
-      if (a.soon) { o.moving = false; continue; }
       if (o.bridge) { // traversée d'un pont : on suit les planches (et leur creux)
         const b = o.bridge; b.u += (dt * SPEED * o.k) / b.L; o.moving = true;
         const u = Math.min(1, b.u), dir = b.rev ? 1 - u : u;
@@ -545,11 +544,11 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
   function drawActor(o, t) {
     const a = o.a, key = o.atDesk && !o.moving ? 'walk_ne' : frameKey(o), m = (sprites.agents[a.sprite] || {})[key], im = IMG[`${a.sprite}_${key}`];
     const fx = Math.round(o.x), fy = Math.round(o.y), k = o.k;
-    ctx.globalAlpha = a.soon ? 0.25 : 0.4; ctx.fillStyle = a.soon ? '#000' : STC[a.st]; ctx.beginPath(); ctx.ellipse(fx, fy, 8 * k, 3 * k, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.globalAlpha = 0.4; ctx.fillStyle = STC[a.st]; ctx.beginPath(); ctx.ellipse(fx, fy, 8 * k, 3 * k, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
     if (!im || !m) return;
     const fr = o.atDesk && !o.moving ? 0 : Math.floor(t * (key === 'idle' ? 6 : 10) + hash(a.id.length)) % m.n;
     const bob = o.atDesk && !o.moving && Math.floor(t * 2) % 2 ? 1 : 0;
-    ctx.globalAlpha = a.soon ? 0.5 : 1;
+    ctx.globalAlpha = 1;
     const flip = o.atDesk && !o.moving ? true : o.flip;
     ctx.save(); ctx.translate(fx, fy + bob); ctx.scale(flip ? -k : k, k);
     ctx.drawImage(im, fr * m.fw, 0, m.fw, m.fh, -m.ax, -m.ay, m.fw, m.fh);
@@ -564,7 +563,6 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
       for (let j = 0; j < 3; j++) { ctx.fillStyle = a.color; ctx.fillRect(bx + 3 + j * 4, by + 3 + (Math.floor(t * 4) % 3 === j ? -1 : 0), 2, 2); }
     });
     if (a.need) later.push(() => { const p = Math.sin(t * 5) > 0; ctx.fillStyle = '#ffffff'; ctx.fillRect(fx - 5, top - 12, 11, 11); ctx.fillStyle = p ? '#ff4d6a' : '#d6455d'; ctx.fillRect(fx - 4, top - 11, 9, 9); ctx.fillStyle = '#fff'; ctx.fillRect(fx, top - 10, 1, 4); ctx.fillRect(fx, top - 5, 1, 1); });
-    if (a.soon && Math.floor(t * 0.8 + o.x) % 3 === 0) { ctx.fillStyle = '#c9c3e0'; ctx.fillRect(fx + 6, top - 2, 4, 1); ctx.fillRect(fx + 8, top - 6, 3, 1); }
   }
   let later = [];
   // fumée et étincelles de la forge, étincelles dorées sur Olympe
@@ -629,7 +627,7 @@ export function createQG({ canvas, labels, sprites, agents, poles = [], theme: t
         el = document.createElement('button'); el.className = 'lbl' + (isl.ghost ? ' ghost' : ''); el.type = 'button';
         if (isl.ghost) el.textContent = '+ Nouveau pôle';
         else {
-          const ag = actors.filter((o) => o.a.pole === isl.id && !o.a.soon && o.a.st !== 'bientot'), w = ag.filter((o) => o.a.st === 'travail').length;
+          const ag = actors.filter((o) => o.a.pole === isl.id && o.a.st !== 'bientot'), w = ag.filter((o) => o.a.st === 'travail').length;
           el.innerHTML = `<span class="ic" style="background:${isl.color}">${isl.ic}</span><span></span><small>${ag.length ? `${w}/${ag.length}` : 'bientôt'}</small>`;
           el.children[1].textContent = isl.nom;
           el.onclick = () => { api.focus(isl.id); onIsland && onIsland(isl.id); };

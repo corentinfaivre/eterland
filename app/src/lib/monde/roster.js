@@ -18,9 +18,6 @@ const ISLAND = { olympe: 'olympe', gymnase: 'gymnase', vigie: 'vigie', archives:
 // agent folder → pixel character
 const SPRITE = { coach: 'milon', reglages: 'themis' };
 const CHARACTERS = ['athena', 'milon', 'argos', 'mnemosyne', 'iris', 'joseph', 'themis', 'heimdall', 'sheherazade', 'dedale', 'hephaistos', 'pheme', 'calliope', 'clio', 'momos'];
-// Agents of the Studio still to come: shown greyed, "bientôt", until they have an agent.yaml.
-const STUDIO = [['sheherazade', 'Shéhérazade', '#c0508a'], ['dedale', 'Dédale', '#8a6ad8'], ['hephaistos', 'Héphaïstos', '#d8743a'], ['pheme', 'Phémé', '#3aa8c8']];
-
 // Server state → what the map shows: run = at their desk, error = waits for you (red dot), on = strolls, off = greyed.
 const ST = { run: 'travail', error: 'attente', ok: 'repos', idle: 'repos', off: 'bientot' };
 
@@ -37,14 +34,11 @@ export function activity(a) {
 }
 
 export function roster(agents) {
-  const out = (agents ?? []).map((a) => {
+  return (agents ?? []).map((a) => {
     const sprite = SPRITE[a.id] ?? (CHARACTERS.includes(a.id) ? a.id : 'athena');
     return { id: a.id, sprite, nom: a.name, color: a.color || '#888', pole: ISLAND[(a.pole || '').toLowerCase()] ?? 'olympe',
       st: ST[a.state] ?? 'repos', need: a.state === 'error', act: activity(a), off: a.state === 'off',
-      // Iris carries messages between the islands: she crosses the bridges when she is free
-      courier: a.id === 'iris' };
+      // the messengers cross the bridges when they are free: Iris between the islands, Phémé with the videos
+      courier: a.id === 'iris' || a.id === 'pheme' };
   });
-  for (const [id, nom, color] of STUDIO) if (!out.some((a) => a.id === id))
-    out.push({ id, sprite: id, nom, color, pole: 'muses', st: 'bientot', act: 'Arrive avec le Studio', soon: true });
-  return out;
 }

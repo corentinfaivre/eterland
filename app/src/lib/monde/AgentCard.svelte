@@ -12,10 +12,10 @@
   $effect(() => {
     const id = agent?.id;
     data = null; error = '';
-    if (!id || agent.soon) return;
+    if (!id) return;
     api.system.agent(id).then((d) => { if (agent?.id === id) data = d; }).catch((e) => (error = e.message));
   });
-  const status = $derived(agent.soon ? { label: 'Prévu', tone: 'off' } : agent.need ? { label: 'Te concerne', tone: 'bad' }
+  const status = $derived(agent.need ? { label: 'Te concerne', tone: 'bad' }
     : agent.st === 'travail' ? { label: 'Au travail', tone: 'run' } : data ? STATE[data.state] : { label: 'Au calme', tone: 'idle' });
 </script>
 
@@ -26,16 +26,14 @@
     <div class="who">
       {#if pole}<span class="pole" style:background={pole.color}>{pole.nom}</span>{/if}
       <h2>{agent.nom}</h2>
-      {#if data?.role || agent.soon}<p class="role">{data?.role ?? 'Studio vidéo'}</p>{/if}
+      {#if data?.role}<p class="role">{data.role}</p>{/if}
       {#if data?.origin}<p class="origin">{data.origin}</p>{/if}
     </div>
   </header>
 
   <p class="state {status.tone}"><i></i><b>{status.label}</b>{agent.act ? ` · ${agent.act}` : ''}</p>
 
-  {#if agent.soon}
-    <p class="muted">Cet agent arrive avec le Studio (vidéos courtes). Son île l'attend déjà.</p>
-  {:else if error}
+  {#if error}
     <p class="err">{error}</p>
   {:else if data}
     {#if data.description}<h3>Son job</h3><p class="job">{data.description}</p>{/if}
@@ -66,7 +64,8 @@
   {/if}
 
   <footer>
-    {#if data?.chat && data.active}<button class="primary" onclick={() => onchat(data)}>Parler à {agent.nom}</button>{/if}
+    {#if data?.chat && data.active}<button class="primary" onclick={() => onchat(data)}>Parler à {agent.nom}</button>
+    {:else if data?.page === 'studio'}<button class="primary" onclick={() => onchat(data)}>Ouvrir le Studio</button>{/if}
     <button class="secondary" onclick={onisland}>Voir son île</button>
   </footer>
 </article>

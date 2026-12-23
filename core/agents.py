@@ -28,7 +28,7 @@ from . import home
 
 log = logging.getLogger(__name__)
 
-ENGINES = {"hermes": "Hermes", "claude": "Claude Code"}
+ENGINES = {"hermes": "Hermes", "claude": "Claude Code", "projet": "Claude, dans un autre projet", "code": "Code, sans IA"}
 
 
 @dataclass(frozen=True)

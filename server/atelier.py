@@ -45,6 +45,12 @@ def workshop() -> Path:
     return Path(os.environ.get("ATELIER_HOME", "/srv/atelier"))
 
 
+OUTSIDE = ("Les vidéos sont faites par Dédale dans un autre projet Claude, « Eterland Social », deux par jour, dans l'ordre de sa file. "
+           "Phémé les récupère toutes les 20 minutes et les publie. Toi, tu ne peux ni lancer ni refaire une vidéo, ni changer la "
+           "file : dis à la personne de l'écrire dans le chat d'Eterland Social, et propose-lui le message à copier. Un sujet ajouté "
+           "ici réserve seulement sa place dans le calendrier. Les réglages de fabrication d'atelier-settings.yaml ne servent plus.")
+
+
 def block(markdown: str, heading: str) -> str:
     """The copy-ready text under '## Légende…': the first ``` block after that heading."""
     for part in re.split(r"^## ", markdown, flags=re.M)[1:]:
@@ -216,6 +222,13 @@ class AtelierService:
         self.asks: asyncio.Queue = asyncio.Queue()      # messages for Calliope, waiting for the worker
         self.talks: dict[str, asyncio.Queue] = {}       # message id -> what the worker says about it
 
+    def did(self, agent: str, label: str, error: str = "") -> None:
+        """One line in the journal of the agents (Système, Monde) for a work done without `claude -p` here."""
+        if self.runs is not None and self.store.outside():
+            at = int(self.now().timestamp())
+            engine = next((a.moteur for a in self.registry() if a.id == agent), "code")
+            self.runs.end_run(self.runs.start_run(agent, engine, "atelier", label, "", at), not error, at, error)
+
     def runs_today(self, agent: str) -> int:
         if self.runs is None:
             return 0
@@ -270,7 +283,9 @@ class AtelierService:
                 if job["remote_id"]:
                     found = out.look(job["remote_id"])
                     if found["state"] == "published":
-                        self.store.published(job["id"], now, found["url"] if "tiktok.com/" in found["url"] else "", "code")
+                        self.store.published(job["id"], now, found["url"] if "tiktok.com/" in found["url"] else "",
+                                             "pheme" if self.store.outside() else "code")
+                        self.did("pheme", f"Publiée : {job['title']}")
                     elif found["state"] == "failed":
                         self.store.publish_failed(job["id"], now, found["text"], found["again"], refused=True)
                     elif now - datetime.fromisoformat(job["updated_at"]) > timedelta(hours=3):
@@ -286,6 +301,7 @@ class AtelierService:
                 self.store.sent(job["id"], now, out.publish(video, text, str(key)))
             except publisher.PublishError as exc:
                 self.store.publish_failed(job["id"], self.now(), str(exc), exc.again)
+                self.did("pheme", f"Envoi : {job['title']}", str(exc))
 
     def caption(self, job: dict) -> str:
         d = self.texts(job)
@@ -386,7 +402,8 @@ class AtelierService:
     def brief(self) -> dict:
         """What Calliope must know to answer, without having to look for it."""
         now, first = self.now(), self.store.auto_from()
-        return {"maintenant": f"{now:%Y-%m-%d %H:%M}", "production_automatique_depuis": first.isoformat() if first else "en marche",
+        making = {"fabrication": OUTSIDE} if self.store.outside() else {}
+        return {**making, "maintenant": f"{now:%Y-%m-%d %H:%M}", "production_automatique_depuis": first.isoformat() if first else "en marche",
                 "reglages": self.store.settings(), "limite_claude": self.store.usage_view(now),
                 "serveur": self.store.get("health", {}),
                 "series": [{**s, "a_venir": [{"id": t["id"], "titre": t["title"]} for t in self.store.to_tell(s["id"])]}
@@ -405,6 +422,8 @@ class AtelierService:
         day = lambda: date.fromisoformat(str(a["day"])) if a.get("day") else None  # noqa: E731
         try:
             kind = a.get("do")
+            if store.outside() and (kind == "start" or kind == "add" and a.get("now") or a.get("who") == "dedale"):
+                raise AtelierError("la fabrication se commande dans le projet Eterland Social")
             if kind == "add":
                 body = TopicBody(title=a.get("title", ""), angle=a.get("angle") or "", day=day(), asap=bool(a.get("now")))
                 job = store.add(body.title, now, body.angle, body.day, "", body.asap, again=bool(a.get("again")))
@@ -434,7 +453,7 @@ class AtelierService:
             if kind in ("pause", "resume"):
                 who = str(a.get("who") or "")
                 scope, target = ("pole", atelier.POLE) if who == "tout" else ("agent", who)
-                if scope == "agent" and target not in {w for _, w in atelier.STEPS.values()}:
+                if scope == "agent" and target not in {*atelier.MAKERS, *(w for _, w in atelier.STEPS.values())}:
                     raise AtelierError("agent inconnu")
                 with store.lock:
                     if kind == "resume":
@@ -450,7 +469,7 @@ class AtelierService:
             return "✗ Pas fait : demande incomplète"
 
     # ------------------------------------------------------------------ videos made elsewhere
-    def keep_video(self, part: Path, title: str, name: str, day: date | None, slot: str) -> dict:
+    def keep_video(self, part: Path, title: str, name: str, day: date | None, slot: str, source: str = "") -> dict:
         """Checks the received file, takes its first picture as the cover, and puts it in the calendar."""
         ext = Path(name).suffix.lower()
         if ext not in atelier.VIDEOS:
@@ -458,7 +477,7 @@ class AtelierService:
         with part.open("rb") as f:
             if f.read(12)[4:8] not in (b"ftyp", b"moov", b"wide", b"mdat", b"free"):
                 raise AtelierError("ce fichier n'est pas une vidéo")
-        job = self.store.add(title, self.now(), day=day, slot=slot, own=True, ext=ext)
+        job = self.store.add(title, self.now(), day=day, slot=slot, own=True, ext=ext, source=source)
         folder = self.folder(job)
         folder.mkdir(parents=True, exist_ok=True)
         video = folder / f"{job['slug']}{ext}"
@@ -494,7 +513,7 @@ class AtelierService:
         now, step = self.now(), job["running_step"]
         return {k: job[k] for k in ("id", "slug", "title", "angle", "planned_date", "state", "blocker", "note", "score",
                                     "running_step", "running_since", "preview_until", "preview_ok", "url",
-                                    "published_at", "early", "stopped", "own", "follow")} | {
+                                    "published_at", "early", "stopped", "own", "source", "follow")} | {
             "asap": bool(job["asap"]), "slot": self.store.hour_of(job), "series": job["series"], "episode": job["episode"],
             "auto": bool(job["remote_id"]), "cleaned": bool(job["cleaned"]),
             "agent": atelier.STEPS[step][1] if step else None, "waiting": self.store.waiting(job, now),
@@ -551,10 +570,11 @@ def router(service: AtelierService, user) -> APIRouter:
         seen = health.get("at")
         limit = store.get("limit_until")
         crew = {a.id: a for a in service.registry()}
-        roles = {agent: [s for s, (_, who) in atelier.STEPS.items() if who == agent] for _, agent in atelier.STEPS.values()}
+        outside = store.outside()
+        roles = {a: list(steps) for a, steps in atelier.MAKERS.items()} if outside else {agent: [s for s, (_, who) in atelier.STEPS.items() if who == agent] for _, agent in atelier.STEPS.values()}
         roles = {atelier.CHIEF: [], **roles}
         first = store.auto_from()
-        return {"jobs": [service.view(j) for j in store.jobs()], "notes": store.open_notes(),
+        return {"outside": outside, "inbox": store.get("inbox") if outside else None, "jobs": [service.view(j) for j in store.jobs()], "notes": store.open_notes(),
                 "pauses": pauses.active(store.conn, now), "pole": atelier.POLE,
                 "settings": store.settings(), "health": health, "songs": store.songs(),
                 "library": store.get("library"), "usage": store.usage_view(now),
@@ -567,7 +587,8 @@ def router(service: AtelierService, user) -> APIRouter:
                 "audience": store.get("audience"),
                 "cost_week": store.cost(week), "today": now.date().isoformat(), "steps": atelier.STEP_LABEL,
                 "agents": [{"id": a, "name": crew[a].nom if a in crew else a.capitalize(),
-                            "color": crew[a].couleur if a in crew else "#7f8a9c", "steps": roles[a]} for a in roles]}
+                            "color": crew[a].couleur if a in crew else "#7f8a9c", "steps": roles[a],
+                            "role": crew[a].role if a in crew else ""} for a in roles]}
 
     @r.get("/jobs/{job_id}", dependencies=me)
     def job(job_id: int):

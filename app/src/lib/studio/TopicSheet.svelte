@@ -7,7 +7,7 @@
   import Texts from './Texts.svelte';
   import { dayName } from './format.js';
   // day: the frame that was tapped, '' = the next free day. autoFrom: first day of the automatic production.
-  let { open = $bindable(false), day: asked = '', today, autoFrom = null, onadded } = $props();
+  let { open = $bindable(false), day: asked = '', today, autoFrom = null, outside = false, onadded } = $props();
   let mine = $state(false);
   let title = $state('');
   let angle = $state('');
@@ -46,7 +46,7 @@
 <Sheet bind:open label="Nouvelle vidéo">
   {#snippet head()}<h2>Nouvelle vidéo</h2>{/snippet}
   <div class="modes" role="radiogroup" aria-label="Qui fait la vidéo">
-    <button type="button" role="radio" aria-checked={!mine} class:on={!mine} disabled={busy} onclick={() => (mine = false)}>Les agents la font</button>
+    <button type="button" role="radio" aria-checked={!mine} class:on={!mine} disabled={busy} onclick={() => (mine = false)}>{outside ? 'À fabriquer' : 'Les agents la font'}</button>
     <button type="button" role="radio" aria-checked={mine} class:on={mine} disabled={busy} onclick={() => (mine = true)}>Je l'ai déjà</button>
   </div>
   <form onsubmit={save}>
@@ -58,6 +58,7 @@
     {#if !mine}<label>Angle, si tu en as un<textarea bind:value={angle} rows="3" maxlength="2000" placeholder="Ce qui surprend, la source à suivre, ce qu'il faut éviter"></textarea></label>{/if}
     <label>Jour de publication<input type="date" bind:value={day} min={today} /><small>{!day && now && !mine ? 'Sans date, c’est un essai : il ne prend la place de personne.' : 'Laisse vide pour le prochain jour libre.'}</small></label>
     {#if mine}<Texts bind:caption bind:comment />
+    {:else if outside}<small>Le sujet prend sa place dans le calendrier. Sa fiche donne ensuite la demande à coller dans Eterland Social, où Dédale fabrique les vidéos.</small>
     {:else}
       <div class="row"><div><b>Lancer tout de suite</b><small>{before && !now ? `La production automatique démarre le ${dayName(autoFrom, today).toLowerCase()} : sans ça, cette vidéo ne sera pas faite.` : "Les agents commencent maintenant, sans attendre la nuit."}</small></div>
         <Switch checked={now} label="Lancer tout de suite" onchange={(v) => (now = v)} /></div>

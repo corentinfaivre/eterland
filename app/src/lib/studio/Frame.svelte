@@ -3,7 +3,7 @@
   import { api } from '../api.js';
   import Steps from './Steps.svelte';
   import { look, dayName } from './format.js';
-  let { job, today, onopen } = $props();
+  let { job, today, outside = false, onopen } = $props();
   const l = $derived(look(job));
 </script>
 
@@ -15,7 +15,7 @@
     <span class="title">{#if job.episode}<small>Épisode {job.episode}</small>{/if}{job.title}</span>
     <span class="foot">
       <span class="state">{l.label}{#if job.score !== null && ['ready', 'notified', 'held', 'published'].includes(job.state)}<b>{job.score}</b>{/if}</span>
-      {#if !job.own}<Steps {job} />{/if}
+      {#if !job.own || job.source}<Steps {job} {outside} />{/if}
     </span>
   </span>
 </button>

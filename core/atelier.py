@@ -103,6 +103,7 @@ ADDED = {
     "stopped": "INTEGER NOT NULL DEFAULT 0",    # this video alone is paused, the others go on
     "early": "INTEGER NOT NULL DEFAULT 0",      # made at once, but published on its day like the others
     "own": "INTEGER NOT NULL DEFAULT 0",        # a video made elsewhere and sent from the page
+    "source": "TEXT NOT NULL DEFAULT ''",       # own = 1 only: "social" = delivered by the project that makes the videos
     "ext": "TEXT NOT NULL DEFAULT '.mp4'",
     "caption": "TEXT NOT NULL DEFAULT ''",      # the person's text, instead of the agents' publication.md
     "comment": "TEXT NOT NULL DEFAULT ''",
@@ -135,6 +136,12 @@ STEP_LABEL = {"script": "Script", "factcheck": "Vérification des faits", "scrip
 DONE = ("published", "cancelled")
 FINISHED = ("ready", "publishing", "notified", "held", *DONE)     # the video exists: a late hour no longer moves it
 LEVELS = ("info", "important", "urgent")
+
+# Who makes the videos (state "maker"). "social": another Claude project makes each one and leaves it in a private
+# repository, server/inbox.py brings it here. "": the workshop of this server, with the steps above.
+SOCIAL = "social"
+MAKERS = {"dedale": (), "pheme": ("publish_notify",)}       # agent -> the steps a pause can stop
+LATE_AT = time(20, 0)       # the evening before, a video still missing is announced
 
 # Used until the worker sends the values of atelier-settings.yaml (the one place where they are changed).
 DEFAULTS = {
@@ -257,7 +264,7 @@ class AtelierStore(atelier_series.SeriesMixin):
     @_locked
     def add(self, title: str, now: datetime, angle: str = "", day: date | None = None, slot: str = "",
             asap: bool = False, own: bool = False, ext: str = ".mp4", series: str = "", story: int = 0,
-            again: bool = False) -> dict:
+            again: bool = False, source: str = "") -> dict:
         """asap alone: a trial, outside the calendar. asap with a day: made at once, published that day.
         story: the line of the register it comes from. again: the person wants a story already told."""
         title = " ".join(title.split())
@@ -289,18 +296,25 @@ class AtelierStore(atelier_series.SeriesMixin):
             self.move(room["id"], now, day + timedelta(days=1), "code")
         at = now.isoformat(timespec="seconds")
         cur = self.conn.execute(
-            "INSERT INTO video_jobs (slug, title, angle, planned_date, slot, asap, early, own, ext, series, state, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (slug, title[:140], angle.strip()[:2000], day.isoformat(), slot, int(asap), int(early), int(own), ext, series,
+            "INSERT INTO video_jobs (slug, title, angle, planned_date, slot, asap, early, own, ext, series, source, state, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (slug, title[:140], angle.strip()[:2000], day.isoformat(), slot, int(asap), int(early), int(own), ext, series, source,
              "ready" if own else "planned", at, at))
-        self.log(cur.lastrowid, now, "moi", "planned", "info", "Vidéo ajoutée" if own else "Sujet validé")
+        self.log(cur.lastrowid, now, "pheme" if source else "moi", "planned", "info",
+                 "Reçue et vérifiée" if source else "Vidéo ajoutée" if own else "Sujet validé")
         if story:
             self.conn.execute("UPDATE stories SET job_id = ? WHERE id = ?", (cur.lastrowid, story))
         self._keep_register()
         return self.job(cur.lastrowid)
 
+    def outside(self) -> bool:
+        """The videos are made in another project, not by the workshop of this server."""
+        return self.get("maker") == SOCIAL
+
     def auto_from(self) -> date | None:
         """Videos planned before this day are not started by the clock (None: no such day)."""
+        if self.outside():
+            return None
         value = self.get("auto_from")
         return date.fromisoformat(value) if value else None
 
@@ -377,6 +391,8 @@ class AtelierStore(atelier_series.SeriesMixin):
             return "en pause"
         if self._limited(now):
             return "limite d'usage de Claude atteinte"
+        if step == "script" and self.outside():
+            return "sa fabrication dans Eterland Social"
         short = self._missing(job, step)
         return self._early(job, step, now) or (short[2] if short else "")
 
@@ -396,7 +412,7 @@ class AtelierStore(atelier_series.SeriesMixin):
             return None
         for job in self.jobs(0):
             step = next((k for k, (states, _) in STEPS.items() if job["state"] in states), None)
-            if step is None or self._early(job, step, now):
+            if step is None or step == "script" and self.outside() or self._early(job, step, now):
                 continue
             agent = STEPS[step][1]
             if pauses.find(self.conn, now, pole=POLE, agent=agent, step=step):
@@ -533,6 +549,8 @@ class AtelierStore(atelier_series.SeriesMixin):
         job = self.job(job_id)
         if job["state"] != "planned" or job["running_step"]:
             raise AtelierError("cette vidéo est déjà commencée")
+        if self.outside():
+            raise AtelierError("les vidéos se font dans Eterland Social : demande-la là-bas")
         self._set(job_id, now, early=1)
         self.log(job_id, now, "moi", "planned", "info", "Lancée tout de suite")
         return self.job(job_id)
@@ -641,7 +659,7 @@ class AtelierStore(atelier_series.SeriesMixin):
         for p in pauses.pop_ended(self.conn, now):
             self.note("code", "info", "Pause terminée", f"{p['target'].capitalize()} reprend.", f"resume:{p['target']}",
                       now, planned=True)
-        stopped = pauses.find(self.conn, now, pole=POLE, step="publish_notify")
+        stopped = pauses.find(self.conn, now, pole=POLE, agent="pheme", step="publish_notify")
         week = f"{now:%G-%V}"
         if now.weekday() == 6 and now.time() >= time.fromisoformat(s["stats_at"]) and self.get("stats_week") != week \
                 and self.conn.execute("SELECT 1 FROM video_jobs WHERE state = 'published' LIMIT 1").fetchone():

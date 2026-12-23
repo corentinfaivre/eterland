@@ -41,7 +41,7 @@
 
   const team = $derived(roster(agents));
   const order = { attente: 0, travail: 1, repos: 2, bientot: 3 };
-  const sorted = $derived(team.slice().sort((a, b) => order[a.st] - order[b.st] || (a.soon ? 1 : 0) - (b.soon ? 1 : 0)));
+  const sorted = $derived(team.slice().sort((a, b) => order[a.st] - order[b.st]));
   const working = $derived(team.filter((a) => a.st === 'travail').length);
   const waiting = $derived(team.filter((a) => a.need).length);
   const summary = $derived(`${working} au travail${waiting ? ` · ${waiting} t'attend` : ''}`);
@@ -72,6 +72,7 @@
     { id: 'gmail', logo: LOGOS.gmail, name: 'Gmail', who: 'Iris, à venir', on: false },
     { id: 'drive', logo: LOGOS.googledrive, name: 'Google Drive', who: 'Mnémosyne, à venir', on: false },
     { id: 'notion', logo: LOGOS.notion, name: 'Notion', who: 'Mnémosyne, à venir', on: false },
+    { id: 'tiktok', mono: 'TT', bg: '#d0508f', name: 'TikTok, par Zernio', who: 'Phémé (publication et statistiques)', on: agents.some((a) => a.id === 'pheme' && a.active) },
     { id: 'eb', mono: 'EB', bg: '#5a6ad8', name: 'Enable Banking', who: 'Joseph, à venir', on: false },
   ]);
   const TABS = [{ id: 'bureau', label: 'Bureau' }, { id: 'equipe', label: 'Équipe' }, { id: 'taches', label: 'Tâches' },
@@ -234,7 +235,7 @@
             <div class="pole">
               <h4><span class="ic" style:background={p.color}>{p.ic}</span>{p.nom} <em>{p.sous}</em></h4>
               {#each members as a (a.id)}
-                <button class="arow" class:soon={a.soon || a.off} onclick={() => show(a.id)}>
+                <button class="arow" class:soon={a.off} onclick={() => show(a.id)}>
                   <span class="av" style:--c={a.color}>{#if sprites.agents[a.sprite]}<img src="/qg/{sprites.agents[a.sprite].south.src}" alt="" />{/if}</span>
                   <span class="who"><span class="nm">{a.nom} <em>{raw[a.id]?.role ?? ''}</em></span><span class="st">{a.act}</span></span>
                   <span class="badge {a.st}" class:need={a.need}></span>
@@ -279,7 +280,7 @@
         {#if error}<p class="err">{error}</p>{/if}
         <div class="agents">
           {#each sorted as a (a.id)}
-            <button class="arow" class:soon={a.soon || a.off} onclick={() => show(a.id)}
+            <button class="arow" class:soon={a.off} onclick={() => show(a.id)}
               onpointerenter={() => qg?.highlight(a.id)} onpointerleave={() => qg?.highlight(null)}>
               <span class="av" style:--c={a.color}>{#if sprites.agents[a.sprite]}<img src="/qg/{sprites.agents[a.sprite].south.src}" alt="" />{:else}{a.nom.slice(0, 1)}{/if}</span>
               <span class="who"><span class="nm">{a.nom} <em>{poleOf(a)?.nom}</em></span><span class="st">{a.act}</span></span>

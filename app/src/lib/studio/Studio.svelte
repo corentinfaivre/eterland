@@ -1,6 +1,7 @@
 <script>
-  // Studio: the coming videos as a strip of phone screens, what needs an answer, and the workshop behind them
-  // (agents, music, what is left to spend). Refreshes itself every 20 s while open.
+  // Studio: the coming videos as a strip of phone screens, what needs an answer, and who works behind them
+  // (agents, series, what is left to spend). data.outside: the videos are made in another project (Eterland Social), so
+  // the parts about the workshop of this server (its songs, its start day) are not shown. Refreshes itself every 20 s while open.
   import { onMount, tick } from 'svelte';
   import { api, sendCalliope, ApiError } from '../api.js';
   import Icon from '../look/Icon.svelte';
@@ -38,7 +39,7 @@
     try { await api.studio.autoPublish(on); error = ''; } catch (e) { error = `Publication automatique : ${e.message}.`; }
     load();
   }
-  const SUGGEST = ['Propose-moi 7 sujets pour la semaine', 'Où en est la prochaine vidéo ?', 'Qu’est-ce qui te bloque ?', 'Passe la demande d’abonnement à une vidéo sur quatre'];
+  const SUGGEST = ['Propose-moi 7 sujets pour la semaine', 'Où en est la prochaine vidéo ?', 'Qu’est-ce qui marche le mieux cette semaine ?', 'Décale la vidéo de demain soir'];
   const TOOLS = { Read: 'relit ses dossiers', Glob: 'cherche dans l’atelier', Grep: 'cherche dans l’atelier', WebSearch: 'cherche sur le web', WebFetch: 'lit une source', Edit: 'note un changement' };
   const calliope = sprites.agents[spriteOf('calliope')]?.south?.src;
 
@@ -95,21 +96,34 @@
   });
   const published = $derived(data ? data.jobs.filter((j) => j.state === 'published') : []);
   const running = $derived(coming.find((j) => j.running_step));
+  const next = $derived(coming.filter((j) => !j.asap && j.state === 'ready').sort((a, b) => (a.planned_date + a.slot).localeCompare(b.planned_date + b.slot))[0]);
+  const toMake = $derived(coming.filter((j) => !j.asap && j.state === 'planned').sort((a, b) => (a.planned_date + a.slot).localeCompare(b.planned_date + b.slot))[0]);
+  const received = $derived(data ? data.jobs.filter((j) => j.state === 'ready').length : 0);
+  // What an agent does right now, in one line
+  function doing(a) {
+    if (a.id === 'calliope') return 'Répond à tes questions, tient le calendrier et les séries';
+    if (!data.outside) return running?.agent === a.id ? `${data.steps[running.running_step]} en cours` : a.steps.map((s) => data.steps[s]).join(', ');
+    if (a.id === 'dedale') return `Fabrique les vidéos dans Eterland Social.${toMake ? ` Dans le calendrier, la prochaine à faire est « ${toMake.title} ».` : ''}`;
+    return `Récupère et publie. ${received > 1 ? `${received} vidéos prêtes` : received ? 'Une vidéo prête' : 'Aucune vidéo prête'}${data.inbox?.ok ? `, dernier passage à ${hour(data.inbox.at)}` : ''}.`;
+  }
   const poleAt = $derived(data?.pauses.find((p) => p.scope === 'pole' && p.target === data.pole));
-  const pauseOf = (a) => data.pauses.find((p) => p.scope === 'agent' && p.target === a.id);
+  const pauseOf = (a) => data.pauses.find((p) => (p.scope === 'agent' && p.target === a.id) || (data.outside && a.id === 'pheme' && p.scope === 'step' && p.target === 'publish_notify'));
+  const targetOf = (a) => targets.filter((t) => t.target === (data.outside && a.id === 'pheme' && !data.pauses.some((p) => p.target === 'pheme') ? 'publish_notify' : a.id));
   const targets = $derived(data ? [
-    { scope: 'pole', target: data.pole, name: "Tout l'atelier", about: 'Plus aucune étape ne démarre' },
-    ...data.agents.filter((a) => a.id !== 'calliope').map((a) => ({ scope: 'agent', target: a.id, name: a.name, about: a.steps.map((s) => data.steps[s]).join(', ') })),
+    { scope: 'pole', target: data.pole, name: "Tout l'atelier", about: data.outside ? 'Plus rien n’est récupéré ni publié. La fabrication, elle, s’arrête dans Eterland Social' : 'Plus aucune étape ne démarre' },
+    ...(data.outside ? [] : data.agents.filter((a) => a.id !== 'calliope').map((a) => ({ scope: 'agent', target: a.id, name: a.name, about: a.steps.map((s) => data.steps[s]).join(', ') }))),
     { scope: 'step', target: 'publish_notify', name: 'Publication', about: 'Plus rien ne part et plus aucune notification de publication' },
   ] : []);
   const status = $derived.by(() => {
     if (!data) return '';
     if (poleAt) return `L'atelier est en pause ${until(poleAt.until)}.`;
-    if (!data.worker_ok) return data.health.at ? `L'atelier ne répond plus depuis ${stamp(data.health.at)}.` : "L'atelier n'est pas encore branché sur le serveur.";
-    if (data.limit_until) return `La limite d'usage de Claude est atteinte. Reprise vers ${hour(data.limit_until)}.`;
+    if (data.outside && data.inbox && !data.inbox.ok) return `Phémé n'arrive pas à récupérer les vidéos depuis ${stamp(data.inbox.last_ok ?? data.inbox.at)}.`;
+    if (!data.worker_ok && !data.outside) return data.health.at ? `L'atelier ne répond plus depuis ${stamp(data.health.at)}.` : "L'atelier n'est pas encore branché sur le serveur.";
+    if (data.limit_until && !data.outside) return `La limite d'usage de Claude est atteinte. Reprise vers ${hour(data.limit_until)}.`;
     if (running) return `${data.agents.find((a) => a.id === running.agent)?.name} travaille sur « ${running.title} » depuis ${hour(running.running_since)}.`;
     const you = coming.filter(needsYou).length;
     if (you) return you > 1 ? `${you} vidéos attendent ta réponse.` : 'Une vidéo attend ta réponse.';
+    if (data.outside && next) return `Prochaine vidéo : « ${next.title} », ${dayName(next.planned_date, data.today).toLowerCase()} à ${next.slot.replace(':', ' h ')}.`;
     return coming.length ? 'Rien en cours. La prochaine étape démarre à son heure.' : 'Aucune vidéo prévue.';
   });
   const h = $derived(data?.health ?? {});
@@ -151,7 +165,7 @@
     <div class="strip">
       {#each cells as c (c.key)}
         <div class="cell">
-          {#if c.job}<Frame job={c.job} today={data.today} onopen={() => (video = c.job.id)} />
+          {#if c.job}<Frame job={c.job} today={data.today} outside={data.outside} onopen={() => (video = c.job.id)} />
           {:else}<span class="ghost-day" class:auto={data.auto_from && c.day === data.auto_from}>{dayName(c.day, data.today)}</span>
             <button class="add" onclick={() => add(c.day)} aria-label="Ajouter une vidéo, {dayName(c.day, data.today)}"><Icon name="plus" size={26} /><span>Ajouter</span></button>{/if}
         </div>
@@ -166,32 +180,32 @@
             {@const p = pauseOf(a)}
             {@const chief = a.id === 'calliope'}
             <li class:chief><Face id={a.id} name={a.name} color={a.color} size={chief ? 3.4 : 2.6} />
-              <div><b>{a.name}</b><span>{p ? `En pause ${until(p.until)}` : chief ? 'Dirige l’atelier : sujets, planning, réglages, retours' : running?.agent === a.id ? `${data.steps[running.running_step]} en cours` : a.steps.map((s) => data.steps[s]).join(', ')}</span></div>
+              <div><b>{a.name}</b><span>{p ? `En pause ${until(p.until)}` : doing(a)}</span></div>
               {#if chief}<button class="pill dark" onclick={() => talk()}>Parler</button>
-              {:else}<button class="round" class:on={p} onclick={() => (pausing = targets.filter((t) => t.target === a.id))} aria-label={p ? `Reprendre ${a.name}` : `Mettre ${a.name} en pause`}><Icon name={p ? 'play' : 'pause'} size={16} /></button>{/if}</li>
+              {:else if !data.outside || a.id === 'pheme'}<button class="round" class:on={p} onclick={() => (pausing = targetOf(a))} aria-label={p ? `Reprendre ${a.name}` : `Mettre ${a.name} en pause`}><Icon name={p ? 'play' : 'pause'} size={16} /></button>{/if}</li>
           {/each}
         </ul>
       </section>
       <section><Series series={data.series} register={data.register} today={data.today} onchanged={load} onopen={(id) => (video = id)} /></section>
       <section bind:this={week}><Week results={data.results} review={data.review} storage={data.storage} audience={data.audience} today={data.today} onchanged={load} onopen={(id) => (video = id)} /></section>
-      <section><Songs songs={data.songs} library={data.library} count={h.music ?? null} min={data.settings.music_min} onadded={load} /></section>
-      <section><Left usage={data.usage} health={h} settings={data.settings} cost={data.cost_week} /></section>
+      {#if !data.outside}<section><Songs songs={data.songs} library={data.library} count={h.music ?? null} min={data.settings.music_min} onadded={load} /></section>{/if}
+      <section><Left usage={data.usage} health={h} settings={data.settings} cost={data.cost_week} outside={data.outside} /></section>
       {#if !data.publish.on}<section bind:this={captures}><Captures onread={(names) => talk('Voici mes stats de la semaine.', names)} /></section>{/if}
     </div>
     {#if published.length}
       <section><h3>Déjà publiées</h3>
-        <div class="strip small-strip">{#each published as j (j.id)}<div class="cell"><Frame job={j} today={data.today} onopen={() => (video = j.id)} /></div>{/each}</div></section>
+        <div class="strip small-strip">{#each published as j (j.id)}<div class="cell"><Frame job={j} today={data.today} outside={data.outside} onopen={() => (video = j.id)} /></div>{/each}</div></section>
     {/if}
   {/if}
 </div>
 
-<VideoSheet bind:open={() => video !== null, (v) => { if (!v) closeVideo(); }} id={video} today={data?.today} agents={data?.agents} steps={data?.steps} auto={data?.publish.on} onchanged={load} />
-<TopicSheet bind:open={adding} day={addDay} autoFrom={data?.auto_from} today={data?.today} onadded={(j) => { load(); video = j.id; }} />
+<VideoSheet bind:open={() => video !== null, (v) => { if (!v) closeVideo(); }} id={video} today={data?.today} agents={data?.agents} steps={data?.steps} auto={data?.publish.on} outside={data?.outside} onchanged={load} />
+<TopicSheet bind:open={adding} day={addDay} autoFrom={data?.auto_from} outside={data?.outside} today={data?.today} onadded={(j) => { load(); video = j.id; }} />
 <PauseSheet bind:open={() => pausing !== null, (v) => { if (!v) pausing = null; }} targets={pausing ?? []} pauses={data?.pauses ?? []} onchanged={(p) => { data.pauses = p; load(); }} />
 <StartSheet bind:open={starting} today={data?.today} autoFrom={data?.auto_from} onchanged={load} />
 <AgentPanel bind:open={talking} agent="calliope" name="Calliope" context="le Studio" head={calliope ? `/qg/${calliope}` : ''} send={sendIt} suggestions={SUGGEST} tools={TOOLS} page=""
   {draft} autosend={!!draft} {onunauthorized} ondone={load}
-  empty="Demande un sujet, un changement de planning ou de réglage, ou dis ce que tu as pensé d'une vidéo." />
+  empty="Demande où en est une vidéo, un changement de planning, ou dis ce que tu as pensé d'une vidéo." />
 
 <style>
   .studio { container: studio / inline-size; width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.2rem 1rem 6rem; display: flex; flex-direction: column; gap: 1.3rem; }
