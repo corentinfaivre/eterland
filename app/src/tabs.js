@@ -13,6 +13,7 @@ import Systeme from './lib/system/Systeme.svelte';
 import Monde from './lib/monde/Monde.svelte';
 import Sante from './lib/health/Sante.svelte';
 import Studio from './lib/studio/Studio.svelte';
+import Sport from './lib/sport/Sport.svelte';
 import Finance from './lib/finance/Finance.svelte';
 import Notes from './lib/notes/Notes.svelte';
 
@@ -23,6 +24,7 @@ export const tabs = [
   { id: 'monde', label: 'Monde', icon: 'world', group: 'main', component: Monde, props: {}, full: true },
   { id: 'studio', label: 'Studio', icon: 'film', group: 'main', component: Studio, props: {} },
   { id: 'salle', label: 'Salle', icon: 'gym', group: 'life', component: Salle, props: {} },
+  { id: 'sport', label: 'Sport', icon: 'sport', group: 'life', component: Sport, props: {} },
   { id: 'nutrition', label: 'Nutrition', icon: 'food', group: 'life', component: Nutrition, props: {} },
   { id: 'calendrier', label: 'Calendrier', icon: 'calendar', group: 'life', component: Agenda, props: {} },
   { id: 'sante', label: 'Santé', icon: 'heart', group: 'life', component: Sante, props: {} },
@@ -36,6 +38,7 @@ export const tabs = [
 export const aliases = { rappels: 'calendrier', todo: 'calendrier', journal: 'calendrier', agenda: 'calendrier',
   qg: 'monde', health: 'sante', sommeil: 'sante', settings: 'reglages', system: 'systeme', monitoring: 'systeme',
   business: 'studio', atelier: 'studio',
+  activite: 'sport', course: 'sport',
   abonnements: 'finance', joseph: 'finance',
   mnemosyne: 'notes', archives: 'notes' };
 

@@ -12,7 +12,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core import watches
+from core import sport, sport_import, watches
 from core.review import current_day
 from server.life import LOCK, LifeService
 
@@ -65,7 +65,25 @@ class WatchService:
             n = watches.store(self.db, provider, rows, self.life.now())
             watches.save_connection(self.db, provider, {**conn, "tokens": tokens, "error": None,
                                                         "last_sync": self.life.now().isoformat(timespec="minutes")})
-        return {"days": n}
+        added = self.sync_activities(tokens)
+        return {"days": n, "activities": added}
+
+    def sync_activities(self, tokens: str) -> int:
+        """The Sport page's activities, after the days. A problem here never loses the days just stored."""
+        with LOCK:
+            first, last, known = sport_import.garmin_period(self.db, self.today())
+        try:
+            items, tokens = sport_import.garmin_fetch(tokens, first, last, known)
+        except watches.WatchError as exc:
+            log.warning("activities sync: %s", exc)
+            return 0
+        with LOCK:
+            added = sport.store(self.db, "garmin", items, self.life.now())
+            self.db.set_state("sport:garmin_since", first.isoformat())
+            conn = watches.connection(self.db, "garmin")
+            if conn:
+                watches.save_connection(self.db, "garmin", {**conn, "tokens": tokens})
+        return added
 
 
 async def watch_loop(service: WatchService, first_wait: float = 120.0, every: float = 3600.0) -> None:
@@ -137,7 +155,7 @@ def watches_router(service: WatchService, user) -> APIRouter:
 
     @router.post("/{provider}/sync")
     async def sync_now(provider: str):
-        if provider not in watches.PROVIDERS:
+        if provider not in watches.PULLED:
             raise HTTPException(404, "montre inconnue")
         try:
             r = await asyncio.to_thread(service.sync, provider)

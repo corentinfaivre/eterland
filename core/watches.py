@@ -1,7 +1,7 @@
 """Montres connectées: one row per day and per watch (sleep and its phases, resting pulse, HRV, Body Battery,
 stress, steps, VO2max), filled by a provider adapter. Garmin first (python-garminconnect, unofficial: it logs
-in like the Garmin Connect app, then keeps only the tokens); other watches and Apple Santé come later as other
-adapters writing the same row.
+in like the Garmin Connect app, then keeps only the tokens). Apple Santé is pushed by the iPhone instead
+(core/sport_import.py, server/sport.py); other watches come later as other adapters writing the same row.
 
 The connection lives in the db state `watch:<provider>`: the e-mail, the tokens (never shown to the page), the
 last sync and the last error. The password is never stored. Network calls happen outside the db lock: `fetch`
@@ -14,12 +14,12 @@ from datetime import date, datetime, timedelta, timezone
 from . import sleep
 from .db import Database
 
-PROVIDERS = {"garmin": "Garmin"}
+PROVIDERS = {"garmin": "Garmin", "apple": "Apple Santé"}      # first = the one trusted when both have a day
+PULLED = {"garmin"}                                          # asked by the server; the others send their data
 FIELDS = ["sleep_min", "deep_min", "light_min", "rem_min", "awake_min", "sleep_score", "bed", "wake",
           "rhr", "hrv", "hrv_status", "bb_high", "bb_low", "stress", "steps", "vo2max", "max_hr"]
 FIRST_DAYS = 30        # the first sync takes a month back
 SYNC_DAYS = 3          # then the last 3 days (a night or a late upload can change)
-SOURCE_NOTE = "Garmin"  # sleep nights written from the watch carry this note; a night typed by hand wins
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS watch_daily (
@@ -60,7 +60,7 @@ def status(db: Database) -> dict:
     for p, name in PROVIDERS.items():
         c = connection(db, p)
         days = db.conn.execute("SELECT COUNT(*) AS n, MAX(date) AS last FROM watch_daily WHERE provider = ?", (p,)).fetchone()
-        out[p] = {"name": name, "connected": bool(c and c.get("tokens")), "email": (c or {}).get("email"),
+        out[p] = {"name": name, "connected": bool(c and (c.get("tokens") or c.get("key_hash"))), "email": (c or {}).get("email"),
                   "connected_at": (c or {}).get("connected_at"), "last_sync": (c or {}).get("last_sync"),
                   "error": (c or {}).get("error"), "days": days["n"], "last_day": days["last"]}
     return out
@@ -183,6 +183,9 @@ def _quality(score: int | None) -> int | None:
 def store(db: Database, provider: str, rows: dict[str, dict], now: datetime) -> int:
     """Write the rows; a night from the watch fills the Sommeil page unless one was typed by hand that day."""
     ensure(db)
+    # a night from a watch carries its name as note: a night typed by hand wins, then the first provider
+    order = list(PROVIDERS)
+    weaker = {PROVIDERS[p] for p in order[order.index(provider):]}
     n = 0
     for day, row in rows.items():
         if not any(row.get(f) is not None for f in FIELDS):
@@ -195,9 +198,9 @@ def store(db: Database, provider: str, rows: dict[str, dict], now: datetime) -> 
         n += 1
         if row.get("bed") and row.get("wake") and (row.get("sleep_min") or 0) >= 60:
             typed = sleep.get(db, day)
-            if typed is None or typed.get("note") == SOURCE_NOTE:
+            if typed is None or typed.get("note") in weaker:
                 try:
-                    sleep.save(db, day, row["bed"], row["wake"], now, _quality(row.get("sleep_score")), SOURCE_NOTE)
+                    sleep.save(db, day, row["bed"], row["wake"], now, _quality(row.get("sleep_score")), PROVIDERS[provider])
                 except sleep.SleepError:
                     pass
     db.conn.commit()
@@ -211,23 +214,43 @@ def days_to_sync(db: Database, provider: str, today: date) -> list[date]:
     return [today - timedelta(days=i) for i in range(back - 1, -1, -1)]
 
 
+def _by_day(rows: list[dict]) -> list[dict]:
+    """One row per day: the first provider's values, completed by the next ones."""
+    out: dict[str, dict] = {}
+    for p in PROVIDERS:
+        for r in rows:
+            if r["provider"] != p:
+                continue
+            day = out.setdefault(r["date"], {**r, "hrv_from": p})
+            if day["hrv"] is None and r["hrv"] is not None:
+                day["hrv_from"] = p
+            for f in FIELDS:
+                if day[f] is None:
+                    day[f] = r[f]
+    return [out[d] for d in sorted(out)]
+
+
 def overview(db: Database, today: date, days: int = 14) -> dict:
     """The last value of each metric (with its day) and the series of the last `days` days, all watches."""
     ensure(db)
     first = (today - timedelta(days=days - 1)).isoformat()
-    rows = [dict(r) for r in db.conn.execute(
-        "SELECT * FROM watch_daily WHERE date BETWEEN ? AND ? ORDER BY date", (first, today.isoformat()))]
-    connected = any(v["connected"] for v in status(db).values())
+    rows = _by_day([dict(r) for r in db.conn.execute(
+        "SELECT * FROM watch_daily WHERE date BETWEEN ? AND ? ORDER BY date", (first, today.isoformat()))])
+    linked = status(db)
+    connected = any(v["connected"] and (p in PULLED or v["days"]) for p, v in linked.items())
     latest = {}
     for f in FIELDS:
         for r in reversed(rows):
             if r.get(f) is not None:
                 latest[f] = {"value": r[f], "date": r["date"]}
                 break
-    hrvs = [r["hrv"] for r in rows if r.get("hrv")]
+    # Garmin gives the HRV as RMSSD, Apple as SDNN: the average only mixes nights of the latest one's kind
+    kind = next((r["hrv_from"] for r in reversed(rows) if r.get("hrv")), None)
+    hrvs = [r["hrv"] for r in rows if r.get("hrv") and r["hrv_from"] == kind]
     rhrs = [r["rhr"] for r in rows if r.get("rhr")]
     return {"connected": connected, "latest": latest, "days": rows,
             "hrv_avg": round(sum(hrvs) / len(hrvs)) if hrvs else None,
+            "source": next((PROVIDERS[p] for p in PROVIDERS if any(r["provider"] == p for r in rows)), None),
             "rhr_avg": round(sum(rhrs) / len(rhrs)) if rhrs else None,
             "today": next((r for r in rows if r["date"] == today.isoformat()), None)}
 
@@ -236,7 +259,7 @@ def phases(db: Database, day: str) -> dict | None:
     """The sleep phases (minutes) and the score of one night, from any watch."""
     ensure(db)
     r = db.conn.execute("SELECT deep_min, light_min, rem_min, awake_min, sleep_score, provider FROM watch_daily "
-                        "WHERE date = ? AND deep_min IS NOT NULL ORDER BY updated_at DESC LIMIT 1", (day,)).fetchone()
+                        "WHERE date = ? AND deep_min IS NOT NULL ORDER BY provider = 'garmin' DESC LIMIT 1", (day,)).fetchone()
     if not r:
         return None
     return {"deep": r["deep_min"], "light": r["light_min"] or 0, "rem": r["rem_min"] or 0, "awake": r["awake_min"] or 0,

@@ -1,0 +1,45 @@
+/* Sport: one colour per activity (validated in this order, light and dark; the rest stays grey) and the shared
+   pieces of the page. The brick of the running track belongs to the overview only. */
+:root {
+  --sp-gym: #5b6ee1; --sp-run: #e0702a; --sp-walk: #1f8a62; --sp-swim: #2b8fc4; --sp-ride: #c8447e; --sp-other: #8a867e;
+  --sp-brick: #c65a36; --sp-brick-deep: #b04c2b; --sp-chalk: #fff7ef; --sp-done: #ffd9b8;
+}
+[data-mode='dark'] {
+  --sp-gym: #7f8bea; --sp-run: #d9662a; --sp-walk: #3aa57d; --sp-swim: #4f93ea; --sp-ride: #d86aa6; --sp-other: #827d75;
+  --sp-brick: #7d3a24; --sp-brick-deep: #6b301d; --sp-chalk: #f8e6d8; --sp-done: #ffb98a;
+}
+.spcard { background: var(--surface-strong); border: 1px solid var(--line); border-radius: 22px; padding: 1.05rem 1.15rem; min-width: 0; }
+.spcard > header, .sphead { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 1.9rem; margin-bottom: 0.7rem; }
+.spcard h2 { margin: 0; font: 500 1rem/1.25 var(--font-ui); letter-spacing: -0.005em; }
+.spnote { margin: 0; font-size: 0.82rem; line-height: 1.5; color: var(--muted); }
+.spnum { font: 400 1.9rem/1.05 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.spnum small { font: 400 0.86rem var(--font-ui); letter-spacing: 0; color: var(--muted); }
+
+.spbtn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 2.5rem; padding: 0.45rem 1.05rem; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface-strong); color: var(--text); font-size: 0.88rem; font-weight: 500; white-space: nowrap; text-decoration: none;
+  transition: transform 0.2s var(--ease-out), background 0.2s; }
+.spbtn:active { transform: scale(0.97); }
+.spbtn.main { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.spbtn.quiet { border-color: transparent; background: none; color: var(--muted); padding-inline: 0.6rem; }
+.spbtn.danger { color: var(--bad); }
+.spbtn:disabled { opacity: 0.5; }
+@media (hover: hover) { .spbtn:hover { background: var(--hover); } .spbtn.main:hover { background: var(--accent); opacity: 0.9; } }
+
+.spchips { display: flex; gap: 0.4rem; overflow-x: auto; scrollbar-width: none; margin: 0 -1rem; padding: 0.1rem 1rem; }
+.spchips::-webkit-scrollbar { display: none; }
+.spchip { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.4rem; padding: 0.3rem 0.85rem 0.3rem 0.6rem; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface-strong); color: var(--text); font-size: 0.86rem; white-space: nowrap; flex: none; transition: background 0.2s, border-color 0.2s; }
+.spchip b { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.spchip.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.spchip.on b { color: inherit; opacity: 0.7; }
+
+.spform { display: flex; flex-direction: column; gap: 1rem; }
+.spform label, .spform .field { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; font-size: 0.82rem; color: var(--muted); }
+.spform .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.spform :is(input:not([type='checkbox']):not([type='range']), textarea) { width: 100%; min-width: 0; min-height: 2.8rem; padding: 0.55rem 0.8rem; border: 1px solid var(--line); border-radius: 13px;
+  background: var(--surface); color: var(--text); font: 400 1rem var(--font-ui); }
+.spform .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.spform .actions .left { margin-right: auto; }
+.spform .bad { margin: 0; color: var(--bad); font-size: 0.86rem; }
+.sptitle { margin: 0; font: 400 1.6rem/1.1 var(--font-display); letter-spacing: -0.02em; }
+:is(.spbtn, .spchip, .sport button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

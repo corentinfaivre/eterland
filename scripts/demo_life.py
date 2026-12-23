@@ -152,6 +152,65 @@ def seed_watch(db: Database, today: date, now: datetime) -> None:
                                            "last_sync": (now - timedelta(minutes=12)).isoformat(timespec="minutes")})
 
 
+def demo_route(km: float, shape: int) -> list[tuple[float, float]]:
+    """A made-up loop around an arbitrary point (nobody's home): a bent circle, scaled to the distance."""
+    import math
+    from core.sport import haversine
+    n = 700
+    pts = []
+    for i in range(n + 1):
+        a = 2 * math.pi * i / n
+        r = 1 + 0.32 * math.sin(2 * a + shape) + 0.16 * math.sin(3 * a + shape * 2) + 0.07 * math.sin(7 * a + shape)
+        pts.append((r * math.sin(a) * 0.62, r * math.cos(a) * 1.3))
+    at_ = lambda k: [(45.02 + y * k, 3.1 + x * k) for y, x in pts]  # noqa: E731
+    long = sum(haversine(*p, *q) for p, q in zip(at_(0.01), at_(0.01)[1:]))
+    return at_(0.01 * km * 1000 / long)
+
+
+def seed_sport(db: Database, today: date, now: datetime) -> None:
+    """Three months of runs, walks, rides, a swim and a football match, as a Garmin would send them, plus the steps."""
+    import math
+    import random
+    from core import sport, watches
+    rnd = random.Random(5)
+
+    def outing(kind, back, hhmm, km, pace, hr, name, shape):
+        route, samples = demo_route(km, shape), []
+        t = 0.0
+        for i, (lat, lon) in enumerate(route):
+            share = i / (len(route) - 1)
+            hill = math.sin(share * 9 + shape) * 0.6 + math.sin(share * 23) * 0.4
+            if i:
+                t += pace * km / (len(route) - 1) * (1 + 0.09 * hill - 0.05 * share + rnd.uniform(-0.03, 0.03))
+            samples.append({"t": t, "d": km * 1000 * share, "lat": lat, "lon": lon, "alt": 240 + 14 * hill + 8 * share,
+                            "hr": min(hr + 22, hr - 26 * math.exp(-share * 14) + 9 * share + 5 * hill)})
+        start = f"{today - timedelta(days=back)}T{hhmm}"
+        z = [0.05, 0.22, 0.42, 0.25, 0.06] if hr > 140 else [0.5, 0.4, 0.1, 0, 0]
+        return {"ext_id": f"demo-{kind}-{back}", "sport": kind, "name": name, "start": start, "duration_s": round(t),
+                "distance_m": round(km * 1000), "elev_m": round(km * (9 if kind != "hike" else 45)), "kcal": round(km * (72 if kind != "ride" else 28)),
+                "avg_hr": hr, "max_hr": hr + 21, "zones": [round(t * x) for x in z], "track": sport.build_track(samples)}
+
+    items = []
+    for n, back in enumerate(range(79, 0, -6)):          # runs: a little longer and faster each time
+        items.append(outing("run", back, "18:10", round(4 + n * 0.32 + rnd.uniform(-0.4, 0.4), 2), 372 - n * 4.5 + rnd.uniform(-6, 6),
+                            157 - n // 3, ["Footing du soir", "Sortie longue", "Fractionné au parc"][n % 3], n * 1.7))
+    for n, back in enumerate(range(77, 0, -8)):
+        items.append(outing("walk", back, "12:35", round(2.4 + rnd.uniform(0, 1.4), 2), 690, 98, "Marche du midi", n * 2.1))
+    for n, back in enumerate((75, 54, 33, 12)):
+        items.append(outing("ride", back, "10:20", 22 + n * 4.5, 158 - n * 4, 134, "Tour des lacs", n * 1.3 + 0.6))
+    items.append(outing("hike", 40, "09:30", 11.4, 900, 118, "Randonnée des crêtes", 3.3))
+    for back in (66, 45, 24, 3):
+        items.append({"ext_id": f"demo-swim-{back}", "sport": "swim", "name": "Piscine", "start": f"{today - timedelta(days=back)}T12:15",
+                      "duration_s": 2100, "distance_m": 1100 + (66 - back) * 6, "kcal": 310, "avg_hr": 132, "max_hr": 151})
+    sport.store(db, "garmin", items, now)
+    sport.add(db, now.replace(tzinfo=None), sport="football", start=f"{today - timedelta(days=17)}T19:00", minutes=70, effort=8, name="Five avec la promo")
+    sport.set_goals(db, minutes=300, steps=8000, sports={"run": 2})
+    watches.ensure(db)
+    if not db.conn.execute("SELECT 1 FROM watch_daily LIMIT 1").fetchone():      # --watch already gave steps
+        watches.store(db, "garmin", {(today - timedelta(days=b)).isoformat(): {"steps": rnd.randint(4200, 12500) if b else 6120}
+                                     for b in range(14)}, now)
+
+
 def seed_settings(db: Database, today: date, now: datetime) -> None:
     """Réglages page: an iCloud account (Perso synced both ways, two changes waiting), Google connected,
     the timetable as an iCal link, writing to the real agendas still off. Fake logins: never synced here."""
@@ -904,6 +963,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8720)
     parser.add_argument("--watch", action="store_true", help="a Garmin already connected, with a month of data")
     parser.add_argument("--empty-finance", action="store_true", help="the Finance page as on the first day")
+    parser.add_argument("--empty-sport", action="store_true", help="the Sport page as on the first day")
     parser.add_argument("--hevy", help="a Hevy CSV export to load instead of the fictional sessions")
     args = parser.parse_args()
 
@@ -937,6 +997,8 @@ def main() -> None:
                              PARIS, now))
     else:
         seed_gym(db, review.current_day(now))
+    if not args.empty_sport:
+        seed_sport(db, review.current_day(now), now)
     seed_nutrition(db, review.current_day(now), now, folder / "photos" / "meals")
     from core import briefing
     briefing.save(db, review.current_day(now), DEMO_BRIEFING, "claude", now.replace(hour=5, minute=34))

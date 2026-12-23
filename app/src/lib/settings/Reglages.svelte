@@ -9,6 +9,7 @@
   import { api, ApiError, sendThemis } from '../api.js';
   import AgentPanel from '../agent/AgentPanel.svelte';
   import Icon from '../look/Icon.svelte';
+  import AppleSante from './AppleSante.svelte';
   import Switch from './Switch.svelte';
   import { enablePush, pushState, testPush } from '../notifications.js';
   import { modes, look, setMode, setGlass, setGlassLevel, qgStyles, setQgStyle } from '../theme.svelte.js';
@@ -19,7 +20,7 @@
     { id: 'comptes', label: 'Comptes liés', hint: 'iCloud, Google, liens', icon: 'link' },
     { id: 'agendas', label: 'Agendas', hint: 'Synchro, sens, écriture', icon: 'calendar' },
     { id: 'mail', label: 'Mail et fichiers', hint: 'Pour Iris', icon: 'mail' },
-    { id: 'montres', label: 'Montres', hint: 'Garmin, bientôt Apple Santé', icon: 'watch' },
+    { id: 'montres', label: 'Montres', hint: 'Garmin, Apple Santé', icon: 'watch' },
     { id: 'apparence', label: 'Apparence', hint: 'Thème, liquid glass', icon: 'sun' },
     { id: 'notifs', label: 'Notifications', hint: 'Téléphone, habits, salle, journal', icon: 'bell' },
     { id: 'objectifs', label: 'Objectifs', hint: 'Eau, repas', icon: 'target' },
@@ -44,7 +45,7 @@
   let watch = $state(null);           // /api/watches
   const g = $derived(watch?.garmin);
   let garmin = $state({ email: '', password: '', code: '', ticket: '' });
-  const SOON = [['Apple Santé et Apple Watch', 'Par l\u2019app Health Auto Export ou un Raccourci iPhone'], ['Fitbit', 'Par la Google Health API'],
+  const SOON = [['Fitbit', 'Par la Google Health API'],
     ['Oura, Polar, Withings, Whoop', 'Leurs API officielles']];
 
   async function guard(promise, what = '') {
@@ -381,7 +382,7 @@
 
             {:else if section === 'montres'}
               <h2>Montres</h2>
-              <p class="lead">Ta montre remplit Santé : nuits et phases de sommeil, pouls au repos, VFC, Body Battery, stress, pas et VO2max. Synchro toutes les heures ; une nuit notée à la main reste prioritaire.</p>
+              <p class="lead">Ta montre remplit Santé et Sport : nuits et phases de sommeil, pouls, VFC, Body Battery, stress, pas, VO2max et toutes tes sorties. Synchro toutes les heures ; une nuit notée à la main reste prioritaire.</p>
               <div class="group glass">
                 <div class="row">
                   <span class="mark garmin" aria-hidden="true"><Icon name="watch" size={18} /></span>
@@ -417,6 +418,7 @@
                 {/if}
               </div>
               <p class="foot">Garmin n’ouvre pas d’accès officiel aux particuliers : Eterland se connecte comme l’app Garmin Connect. Ton mot de passe ne fait que passer, seul le jeton de connexion reste sur ton serveur. Porte la montre la nuit pour le sommeil et la VFC.</p>
+              <AppleSante state={watch?.apple} onchange={(w) => (watch = w)} {onunauthorized} />
               <h3>Plus tard</h3>
               <div class="group glass">
                 {#each SOON as [name, how] (name)}

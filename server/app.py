@@ -28,6 +28,7 @@ from . import athena
 from .gym import GymService, gym_router
 from .finance import FinanceService, finance_router
 from .health import health_router
+from .sport import apple_router, sport_router
 from .watches import WatchService, watch_loop, watches_router
 from .life import LifeService, life_router
 from .notes import notes_router
@@ -288,6 +289,8 @@ def create_app(store: WebStore, passwords: PasswordFile, coach: CoachClient, dis
         app.include_router(finance_router(finance_service, user, stream_agent))
         app.include_router(notes_router(life, coach, user, stream_agent))
         app.include_router(watches_router(watch_service, user))
+        app.include_router(sport_router(life, user, stream_coach))
+        app.include_router(apple_router(life, user))
         app.include_router(agenda_router(agenda_service, user, stream_coach))
         app.include_router(briefing_router(briefing_service, user))
         themis = themis or ThemisClient(sessions=StateSessions(life.db))
