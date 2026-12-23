@@ -8,7 +8,7 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from core import body, bodylog, life, meditation, review, settings, sleep, watches
+from core import body, bodylog, life, meditation, review, settings, sleep, tracking, watches
 from core.review import current_day
 from server.life import LifeService, locked
 
@@ -61,7 +61,8 @@ def health_router(service: LifeService, user, gym=None) -> APIRouter:
     def overview():
         goal = float(settings.get(service.db, "health.sleep_goal"))
         data = sleep.overview(service.db, today(), goal)
-        data["ask"] = bool(settings.get(service.db, "health.ask_sleep")) and not data["logged_today"]
+        data["ask"] = bool(settings.get(service.db, "health.ask_sleep")) and not data["logged_today"] \
+            and not tracking.waiting(service.db, service.now())
         data["phases"] = watches.phases(service.db, data["last"]["date"]) if data["last"] else None
         return data
 

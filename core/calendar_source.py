@@ -11,6 +11,8 @@ import httpx
 import icalendar
 import recurring_ical_events
 
+from . import dav
+
 log = logging.getLogger(__name__)
 ICLOUD_URL = "https://caldav.icloud.com/"
 
@@ -104,11 +106,10 @@ def fetch_ics(url: str, calendar: str, start: date, end: date, tz: ZoneInfo,
 def fetch_icloud(username: str, password: str, start: date, end: date, tz: ZoneInfo,
                  exclude: set[str]) -> tuple[list[Event], list[str]]:
     """All iCloud calendars except `exclude`. Returns (events, calendar names seen)."""
-    import caldav  # imported here: only needed when iCloud is configured
 
     events: list[Event] = []
     names: list[str] = []
-    with caldav.DAVClient(url=ICLOUD_URL, username=username, password=password) as client:
+    with dav.client(ICLOUD_URL, username, password) as client:
         for cal in client.principal().calendars():
             name = (cal.get_display_name() or "").strip()
             names.append(name)
@@ -161,16 +162,14 @@ def build_vevent(title: str, start: datetime, end: datetime, location: str = "",
 
 def create_icloud_event(username: str, password: str, calendar: str, title: str, start: datetime,
                         end: datetime, location: str = "") -> str:
-    import caldav
 
     uid, ical = build_vevent(title, start, end, location)
-    with caldav.DAVClient(url=ICLOUD_URL, username=username, password=password) as client:
+    with dav.client(ICLOUD_URL, username, password) as client:
         _find_calendar(client.principal(), calendar).add_event(ical)
     return uid
 
 
 def delete_icloud_event(username: str, password: str, calendar: str, uid: str) -> None:
-    import caldav
 
-    with caldav.DAVClient(url=ICLOUD_URL, username=username, password=password) as client:
+    with dav.client(ICLOUD_URL, username, password) as client:
         _find_calendar(client.principal(), calendar).get_event_by_uid(uid).delete()
