@@ -33,6 +33,8 @@ from .providers import ProviderError, RemoteCalendar, RemoteEvent, build
 log = logging.getLogger(__name__)
 _lock = threading.Lock()
 RESULT_KEY = "agenda_sync_result"
+KNOWN_KEY = "calendar_synced_through"
+KNOWN_DAYS = 21
 COLORS = ("#e8590c", "#5b6ee1", "#15846e", "#c2410c", "#9b5de5", "#d6336c", "#0b7285", "#b08900", "#5c7cfa",
           "#2b8a3e")
 
@@ -135,6 +137,8 @@ def sync(db: Database, now: datetime, tz: ZoneInfo, school: str, first: date | N
                 if not any(e.calendar == name for e in found):
                     found += db.events_between(first, last, calendar=name)
             db.replace_events(first, last, found)
+            _mark_known(db, found, today, last, school, school_ok=school not in kept, read=any(
+                r["ok"] for r in report.values()))
         two_way = {}
         if not only_snapshot:
             for provider, row, cal in mirrors:
@@ -149,6 +153,22 @@ def sync(db: Database, now: datetime, tz: ZoneInfo, school: str, first: date | N
         return result
     finally:
         _lock.release()
+
+
+def _mark_known(db: Database, found: list[Event], today: date, last: date, school: str, school_ok: bool,
+                read: bool) -> None:
+    """How far the agenda is known (`calendar_synced_through`): past that day the planner assumes a default school
+    day. The timetable is known up to its last class, and at least KNOWN_DAYS ahead when it was just read (none
+    in there = holidays). The school server down: the last classes read still count, nothing further."""
+    if not read:
+        return
+    classes = [e.start.date() for e in found if e.calendar == school]
+    through = max(classes, default=today - timedelta(days=1))
+    if school_ok:
+        through = max(through, today + timedelta(days=KNOWN_DAYS))
+    through = min(through, last).isoformat()
+    if through > (db.get_state(KNOWN_KEY) or ""):
+        db.set_state(KNOWN_KEY, through)
 
 
 # ---------------------------------------------------------------------- two-way mirror
