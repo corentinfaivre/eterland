@@ -105,6 +105,11 @@ def test_parse_message_and_bad_headers():
     assert safe_name("..") == "piece-jointe"
 
 
+def test_a_draft_does_not_ask_for_a_signature():
+    m = parse_message(raw(), "1")
+    assert "sans nom ni signature" in mail.draft_prompt(m, "dis oui", NOW.date())
+
+
 def test_model_never_sees_links_or_codes():
     text = mail.for_model("Ton code est 482913, clique https://banque.example/reset?token=abc avant 2026", 500)
     assert "482913" not in text and "token" not in text and "[lien : banque.example]" in text and "2026" in text
