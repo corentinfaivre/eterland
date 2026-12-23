@@ -3,7 +3,7 @@
   // sums up one part of Eterland and opens its page: the team of agents, today in Life, the gym week,
   // the evening review, what's coming, the last messages, the worlds.
   import { onMount } from 'svelte';
-  import { api, ApiError } from './api.js';
+  import { api, ApiError, sendIris } from './api.js';
   import { pushState } from './notifications.js';
   import { period, look, setMode } from './theme.svelte.js';
   import Icon from './look/Icon.svelte';
@@ -21,6 +21,8 @@
   import AgendaModule from './agenda/AgendaModule.svelte';
   import FinanceModule from './finance/FinanceModule.svelte';
   import BriefingSheet from './briefing/BriefingSheet.svelte';
+  import MailModule from './mail/MailModule.svelte';
+  import MailSheet from './mail/MailSheet.svelte';
   import Gauge from './system/Gauge.svelte';
   import { pct, euro, ago as agoTs } from './system/format.js';
 
@@ -38,6 +40,16 @@
   let brief = $state(null);
   let briefOpen = $state(false);
   let sleepData = $state(null);
+  let mail = $state(null);
+  let mailOpen = $state(false);
+  let mailGroup = $state('repondre');
+  let iris = $state(false);
+  const loadMail = () => api.mail.page().then((d) => {
+    mail = d;
+    if (location.hash.includes('mail=1')) { openMail(); history.replaceState(null, '', '#home'); }
+  }).catch(() => {});
+  function openMail(group = 'repondre') { briefOpen = false; mailGroup = group; mailOpen = true; }
+  function askIris() { mailOpen = false; iris = true; }
   let money = $state(null);
   const loadSleep = () => api.health.page().then((d) => (sleepData = d.sleep)).catch(() => {});
   onMount(() => { window.addEventListener('eterland:sleep', loadSleep); return () => window.removeEventListener('eterland:sleep', loadSleep); });
@@ -50,6 +62,7 @@
 
   const MODULES = [
     { id: 'briefing', label: 'Briefing', w: 2 },
+    { id: 'courrier', label: 'Courrier', w: 2 },
     { id: 'equipe', label: 'Équipe', w: 2 },
     { id: 'journee', label: "Aujourd'hui", w: 2 },
     { id: 'salle', label: 'Salle', w: 2 },
@@ -110,6 +123,7 @@
     try { layout = (await api.life.layout('home')).modules; } catch { layout = null; }
     loadAgenda();
     loadBrief();
+    loadMail();
     loadSleep();
     api.finance.summary().then((d) => (money = d)).catch(() => {});
     api.system.overview().then((d) => (sys = d)).catch(() => {});
@@ -121,7 +135,7 @@
   // The registry (agent.yaml files) when the server gave it, else the plan's list.
   const head = (id) => { const s = sprites.agents[spriteOf(id)]?.south?.src; return s ? `/qg/${s}` : ''; };
   const agents = $derived(sys?.agents?.length ? sys.agents.map((a) => ({
-    id: a.chat === 'coach' || a.chat === 'athena' ? a.chat : a.id === 'argos' ? 'argos' : a.page || null,
+    id: a.chat === 'coach' || a.chat === 'athena' ? a.chat : a.id === 'argos' || a.id === 'iris' ? a.id : a.page || null,
     name: a.name, letter: a.letter, color: a.color, head: head(a.id),
     status: !a.active ? 'soon' : a.state === 'run' || (a.chat === 'coach' && coachBusy) ? 'work' : 'on',
   })) : [
@@ -151,6 +165,7 @@
     if (a.id === 'coach') coach = true;
     else if (a.id === 'athena') athena = true;
     else if (a.id === 'argos') briefOpen = true;
+    else if (a.id === 'iris') openMail();
     else if (a.id) go(a.id);
   }
 </script>
@@ -192,6 +207,8 @@
               <p class="sub">Argos écrit ton briefing chaque matin vers 5:30 : grosses actus, cyber, tech et IA. Le premier arrive demain matin.</p>
             {/if}
           </Module>
+        {:else if id === 'courrier'}
+          {#if mail}<MailModule page={mail} head={head('iris')} onopen={openMail} onask={askIris} />{/if}
         {:else if id === 'equipe'}
           <Module title="Équipe" icon="team">
             {#snippet action()}<span class="busy" class:live={working}><i></i>{working} au travail</span>{/snippet}
@@ -325,7 +342,13 @@
   {/if}
 </div>
 
-<BriefingSheet bind:open={briefOpen} item={brief?.briefing} onread={() => { if (brief?.briefing) brief.briefing.read = true; }} />
+<BriefingSheet bind:open={briefOpen} item={brief?.briefing} onread={() => { if (brief?.briefing) brief.briefing.read = true; }}
+  mail={mail?.ready ? mail : null} onmail={openMail} />
+<MailSheet bind:open={mailOpen} bind:group={mailGroup} page={mail} face={head('iris')} onpage={(p) => (mail = p)} onask={askIris} />
+<AgentPanel bind:open={iris} agent="iris" name="Iris" context="Courrier" page="" head={head('iris')} send={sendIris} ondone={loadMail} {onunauthorized}
+  suggestions={['Qu’est-ce qui presse ?', 'Ajoute ce que je dois faire à mes to-do', 'Retrouve un fichier dans mon Drive']}
+  tools={{ read: 'lit le mail', draft: 'écrit un brouillon', file: 'range le fichier', search_drive: 'cherche dans ton Drive', read_drive: 'lit le fichier', todo: 'note la to-do' }}
+  empty="Un mail à comprendre, une réponse à préparer, un fichier à retrouver : écris à Iris. Elle n’envoie jamais rien sans toi." />
 <AgentPanel bind:open={athena} agent="athena" name="Athéna" context="Accueil" page="" {onunauthorized}
   suggestions={['Ajoute une to-do : appeler la banque demain', 'Résume-moi le briefing', 'Qu’est-ce que j’ai oublié cette semaine ?']}
   empty="Écris n'importe quoi à Athéna : une to-do, un rappel, une question. Elle le fait ou le passe au bon agent." />

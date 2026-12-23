@@ -76,6 +76,17 @@ export const api = {
     savePreset: (page, name, modules) => request('POST', `/api/agenda/presets/${page}`, { name, modules }),
     deletePreset: (page, name) => request('DELETE', `/api/agenda/presets/${page}/${encodeURIComponent(name)}`),
   },
+  mail: {
+    page: () => request('GET', '/api/mail'),
+    sort: () => request('POST', '/api/mail/sort'),
+    state: (id, done) => request('POST', `/api/mail/${id}/state`, { done }),
+    draft: (id, how) => request('POST', `/api/mail/${id}/draft`, { how }),
+    keep: (id, body) => request('POST', `/api/mail/drafts/${id}/keep`, { body }),
+    drop: (id) => request('POST', `/api/mail/drafts/${id}/drop`),
+    file: (id, index, folder = '') => request('POST', `/api/mail/${id}/file`, { index, folder }),
+    imap: (body) => request('PUT', '/api/mail/imap', body),
+    rclone: (remote) => request('PUT', '/api/mail/rclone', { remote }),
+  },
   briefing: {
     get: (day) => request('GET', `/api/briefing${day ? `?day=${day}` : ''}`),
     read: (day) => request('POST', '/api/briefing/read', { day }),
@@ -283,6 +294,11 @@ export function sendCalliope(text, images, onEvent) {
 // A message to Joseph, with the state of the Finance page added by the server.
 export function sendJoseph(text, onEvent) {
   return streamPost('/api/finance/joseph', { text }, onEvent);
+}
+
+// A message to Iris, with the sorted mail added by the server.
+export function sendIris(text, onEvent) {
+  return streamPost('/api/mail/chat', { text }, onEvent);
 }
 
 // A meal from the Life page (text and/or photo as a data: URL): Coach answers like in the chat.

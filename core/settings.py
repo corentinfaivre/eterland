@@ -58,10 +58,14 @@ OPTIONS = {
                           "label": "Objectif de sommeil (h)"},
     "health.ask_sleep": {"type": "bool", "default": True, "label": "Demander ma nuit à la première ouverture",
                          "help": "Heure de coucher, de lever et une note, une fois par jour."},
-    "mail.provider": {"type": "choice", "default": "none", "choices": ["gmail", "icloud_mail", "imap", "none"],
+    "mail.provider": {"type": "choice", "default": "none", "human": True, "choices": ["gmail", "icloud_mail", "imap", "none"],
                       "label": "Boîte mail"},
-    "drive.provider": {"type": "choice", "default": "none", "choices": ["gdrive", "rclone", "server", "none"],
+    "drive.provider": {"type": "choice", "default": "none", "human": True, "choices": ["gdrive", "rclone", "server", "none"],
                        "label": "Fichiers"},
+    "mail.rounds": {"type": "choice", "default": "matin", "choices": ["matin", "matin_soir"], "label": "Iris passe",
+                    "help": "Le matin à 6:00, avant ton briefing. En option, une deuxième fois à 18:00."},
+    "notify.mail": {"type": "bool", "default": True, "label": "Mail urgent",
+                    "help": "Seulement si un mail trié par Iris au passage du soir demande une réponse rapide."},
 }
 
 
