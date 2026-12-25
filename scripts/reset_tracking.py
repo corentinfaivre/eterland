@@ -9,6 +9,7 @@ accounts, chats, system history. Before emptying, the last load of each exercise
 
     .venv/bin/python scripts/reset_tracking.py --start 2026-12-21            # dry run: counts only
     .venv/bin/python scripts/reset_tracking.py --start 2026-12-21 --yes      # do it
+    .venv/bin/python scripts/reset_tracking.py --start 2026-12-21 --yes --keep   # move the first day, empty nothing
 """
 from __future__ import annotations
 
@@ -60,6 +61,7 @@ def main() -> None:
     parser.add_argument("--start", required=True, help="first tracked day, YYYY-MM-DD")
     parser.add_argument("--db", help="database path (default: the Eterland data dir)")
     parser.add_argument("--yes", action="store_true", help="really empty the tables")
+    parser.add_argument("--keep", action="store_true", help="only move the first day: what was written before it stays")
     args = parser.parse_args()
     start = date.fromisoformat(args.start)
     path = Path(args.db) if args.db else home.db_path()
@@ -68,7 +70,7 @@ def main() -> None:
     tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     day = {"start": start.isoformat()}
     for t, where in WIPE.items():
-        if t in tables:
+        if t in tables and not args.keep:
             print(f"{t:16} {conn.execute(f'SELECT COUNT(*) FROM {t} WHERE {where}', day).fetchone()[0]:6} lignes")
     kept = conn.execute("SELECT value FROM state WHERE key = 'start_loads'").fetchone()
     # the loads of an earlier reset stay, unless the exercise was done again since
@@ -92,11 +94,11 @@ def main() -> None:
     with conn:
         conn.execute("PRAGMA foreign_keys = ON")
         for t, where in WIPE.items():
-            if t in tables:
+            if t in tables and not args.keep:
                 conn.execute(f"DELETE FROM {t} WHERE {where}", day)
-        for p in STATE_PREFIXES:
+        for p in STATE_PREFIXES if not args.keep else ():
             conn.execute("DELETE FROM state WHERE key LIKE ?", (p + "%",))
-        for k in STATE_KEYS:
+        for k in STATE_KEYS if not args.keep else ():
             conn.execute("DELETE FROM state WHERE key = ?", (k,))
         put = lambda k, v: conn.execute(  # noqa: E731
             "INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (k, v))
@@ -105,7 +107,7 @@ def main() -> None:
         put("hevy_synced_at", datetime.combine(start, datetime.min.time()).isoformat())
         put("start_loads", json.dumps(loads, ensure_ascii=False))
         if "gym_marks" in tables:
-            conn.execute("DELETE FROM gym_marks WHERE date = ? AND label = 'Début du suivi'", (start.isoformat(),))
+            conn.execute("DELETE FROM gym_marks WHERE label = 'Début du suivi'")
             conn.execute("INSERT INTO gym_marks (date, kind, label, created_at) VALUES (?, 'start', ?, ?)",
                          (start.isoformat(), "Début du suivi", datetime.now().isoformat(timespec="minutes")))
     print(f"fait : le suivi commence le {start.isoformat()}")

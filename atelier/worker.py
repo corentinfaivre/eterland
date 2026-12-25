@@ -340,6 +340,8 @@ class Step:
         finally:
             shutil.rmtree(self.tmp, ignore_errors=True)     # each render bundle leaves about 140 MB
             self.tmp.mkdir(parents=True, exist_ok=True)
+            # every bundle also adds hundreds of MB here, and nothing else ever empties it
+            shutil.rmtree(self.engine / "node_modules/.cache", ignore_errors=True)
 
     # ------------------------------------------------------------------ agents
     def agent(self, agent: str, task: str, needs: tuple[str, ...] = (), judge: bool = False,

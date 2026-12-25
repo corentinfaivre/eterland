@@ -1,4 +1,5 @@
 """The videos made in another project: from the private branch to the calendar."""
+import random
 import shutil
 import subprocess
 from datetime import date, datetime
@@ -19,6 +20,7 @@ NOW = datetime(2026, 12, 23, 10, 0, tzinfo=PARIS)
 @pytest.fixture
 def studio(tmp_path, monkeypatch):
     monkeypatch.setenv("ATELIER_HOME", str(tmp_path / "shop"))
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")     # git refuses to download later from a folder without it
     store = AtelierStore(tmp_path / "data/e.db")
     store.put("settings", {"max_per_day": 2})
     store.put("auto_from", "2026-12-29")
@@ -35,6 +37,7 @@ def box(tmp_path):
     git = lambda *c: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(work), *c], check=True, capture_output=True)  # noqa: E731
     work.mkdir()
     git("init", "-q", "-b", inbox.BRANCH)
+    git("config", "uploadpack.allowFilter", "true"), git("config", "uploadpack.allowAnySHA1InWant", "true")
     (work / "queue.yaml").write_text("[]")
     git("add", "-A"), git("commit", "-qm", "0")
     subprocess.run(["git", "clone", "-q", str(work), str(clone)], check=True, capture_output=True)
@@ -119,6 +122,22 @@ def test_a_second_new_version_replaces_the_first_one(studio, box):
     adam = [j for j in store.jobs() if j["title"] == "Adam" and j["state"] != "cancelled"]
     assert [(j["planned_date"], j["series"], j["state"]) for j in adam] == [("2026-12-25", "libre", "ready")]
     assert [r["title"] for r in store.register()].count("Adam") == 1
+
+
+def test_one_copy_of_a_video_stays_on_the_server(studio, box):
+    size = lambda: sum(f.stat().st_size for f in (box.repo / ".git").rglob("*") if f.is_file())  # noqa: E731
+    before = size()
+    for n in range(2):
+        box.leave("adam", "title: Adam\nreplace: true\ncaption: x\n", b"0000ftyp" + random.Random(n).randbytes(300_000))
+        reader = inbox.Box(box.repo)
+        names = reader.files()
+        assert names.keys() == {"queue.yaml", "adam.mp4", "adam.yaml"} and size() - before < 200_000     # nothing downloaded yet
+        assert inbox.take_all(studio, reader, NOW) == 1
+        reader._reader.cleanup()
+    assert size() == before
+    assert len(list(studio.store.own_videos.glob("*/*.mp4"))) == 1       # the version whose place was taken is gone too
+    kept = next(j for j in studio.store.jobs() if j["state"] == "ready")
+    assert studio._readable(studio.folder(kept) / f"{kept['slug']}.mp4")
 
 
 def test_a_pause_of_the_pole_stops_the_round(studio, box):

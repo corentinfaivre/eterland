@@ -11,8 +11,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from dataclasses import dataclass, replace
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from .coach import CoachClient, CoachError, session_id
@@ -52,6 +52,13 @@ CHECKINS = (
 )
 
 
+# the Sunday before the first tracked week: no past week to review, but the gym days still have to be chosen
+FIRST_WEEK = ("Le suivi commence le {start}. Ne fais aucun bilan et ne pose aucune question sur les jours passés : "
+              "rien n'était suivi. Prépare seulement sa première semaine : appelle propose_gym_slots avec week_start={monday}, "
+              "propose-lui ses jours de salle selon son emploi du temps, en quelques lignes, et demande-lui son accord. "
+              "N'enregistre rien avant sa réponse.")
+
+
 def due(checkin: Checkin, now: datetime, last_run: str | None) -> bool:
     if checkin.weekday is not None and now.weekday() != checkin.weekday:
         return False
@@ -80,18 +87,28 @@ class Checkins:
         self.store.conn.execute("INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE "
                                 "SET value = excluded.value", (f"web_checkin:{checkin.id}", day))
 
-    def _before_start(self, now: datetime) -> bool:
-        """The tracking starts on a later day (core.tracking): nothing to review yet."""
+    def _before_start(self, now: datetime) -> date | None:
+        """The first tracked day while it is still to come (core.tracking): nothing to review yet."""
         row = self.store.conn.execute("SELECT value FROM state WHERE key = 'tracking_start'").fetchone()
-        return bool(row and row[0] and now.date().isoformat() < row[0])
+        return date.fromisoformat(row[0]) if row and row[0] and now.date().isoformat() < row[0] else None
+
+    def _for_now(self, checkin: Checkin, now: datetime) -> Checkin | None:
+        """The check-in as it runs today, None when there is nothing to say."""
+        start = self._before_start(now)
+        if not start:
+            return checkin
+        monday = now.date() + timedelta(days=7 - now.weekday())
+        if checkin.id != "weekly" or start >= monday + timedelta(days=7):
+            return None
+        return replace(checkin, title="📅 Ta première semaine", prompt=FIRST_WEEK.format(start=start, monday=monday))
 
     async def tick(self, now: datetime | None = None) -> list[str]:
         now = now or datetime.now(PARIS)
         ran = []
         for checkin in self.checkins:
-            if due(checkin, now, self._last(checkin)) and not self.paused("coach") and not self._before_start(now):
+            if due(checkin, now, self._last(checkin)) and not self.paused("coach") and (todo := self._for_now(checkin, now)):
                 self._mark(checkin, now.date().isoformat())   # before running: never twice, even on a crash
-                await self.run(checkin, now)
+                await self.run(todo, now)
                 ran.append(checkin.id)
         return ran
 

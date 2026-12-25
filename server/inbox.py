@@ -9,7 +9,8 @@ That project leaves each video on the branch `videos-inbox` of a private reposit
 One video = <name>.mp4 (95 MB at most) + <name>.yaml: {title, caption, day?, slot?, replace?}. When the Studio already plans
 a video of that title, the file takes its place: same day, same hour, same series. `day` and `slot` ask for another moment,
 `replace: true` also takes the place of a video that is already ready. A file with a wrong size, length or no sound is
-refused, with a notification. In the evening, a video still missing for the next day is announced once.
+refused, with a notification. The branch is read through a throwaway repository, so the server keeps one copy of a video; a
+version whose place was taken leaves the server (it stays on the branch). In the evening, a video still missing for the next day is announced once.
 The Sunday review also travels with it: see server/weekly.py.
 Nothing is published here: the Studio does it at the hour of the video, if automatic publishing is on.
 """
@@ -18,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -35,21 +37,47 @@ from server.atelier import AtelierService
 
 log = logging.getLogger(__name__)
 BRANCH, REF = "videos-inbox", "refs/atelier/inbox"
+READER = "inbox-reader-"
 REDO = "À refaire dans Eterland Social."
 
 
 class Box:
-    """The branch, read through a local clone."""
+    """The branch, read through a throwaway repository: what it downloads leaves the disk with it. `repo` is a local clone, used
+    for its address and its key only."""
 
     def __init__(self, repo: Path):
         self.repo = repo
+        self._reader: tempfile.TemporaryDirectory | None = None
 
-    def git(self, *cmd: str, out=subprocess.PIPE) -> bytes:
-        return subprocess.run(["git", "-C", str(self.repo), *cmd], check=True, stdout=out, stderr=subprocess.PIPE,
+    @staticmethod
+    def _run(repo: Path, *cmd: str, out=subprocess.PIPE) -> bytes:
+        return subprocess.run(["git", "-C", str(repo), *cmd], check=True, stdout=out, stderr=subprocess.PIPE,
                               stdin=subprocess.DEVNULL, timeout=600).stdout
 
+    def git(self, *cmd: str, out=subprocess.PIPE) -> bytes:
+        return self._run(self._open(), *cmd, out=out)
+
+    def _open(self) -> Path:
+        if self._reader is None:
+            # beside the clone, not in /tmp: that one is memory on the server
+            home = Path(self._run(self.repo, "rev-parse", "--absolute-git-dir").decode().strip())
+            for old in home.glob(f"{READER}*"):         # a round cut by a restart
+                shutil.rmtree(old, ignore_errors=True)
+            reader = tempfile.TemporaryDirectory(prefix=READER, dir=home, ignore_cleanup_errors=True)
+            path = Path(reader.name)
+            self._run(path, "init", "-q", "--bare")
+            for row in self._run(self.repo, "config", "--local", "--list", "-z").decode().split("\0"):
+                key, _, value = row.partition("\n")
+                if key in ("remote.origin.url", "core.sshcommand") or key.startswith(("url.", "credential.")):
+                    self._run(path, "config", "--add", key, value)
+            self._run(path, "config", "remote.origin.promisor", "true")
+            self._run(path, "config", "remote.origin.partialclonefilter", "blob:none")
+            self._reader = reader
+        return Path(self._reader.name)
+
     def files(self) -> dict[str, str]:
-        self.git("fetch", "-q", "--depth", "1", "origin", f"+{BRANCH}:{REF}")
+        """Names and versions only: a file is downloaded when it is read."""
+        self.git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", f"+{BRANCH}:{REF}")
         rows = (line.split("\t") for line in self.git("ls-tree", REF).decode().splitlines())
         return {name: info.split()[2] for info, name in rows}
 
@@ -117,6 +145,8 @@ def take(service: AtelierService, box: Box, name: str, sha: str, about: dict, no
         file.unlink(missing_ok=True)
     store.texts(job["id"], now, caption, "")
     store.follow_up(job["id"], dict(same) if same else None)
+    if same and same["own"] and same["source"] == atelier.SOCIAL:
+        shutil.rmtree(service.folder(dict(same)), ignore_errors=True)
 
 
 def take_all(service: AtelierService, box: Box, now: datetime) -> int:

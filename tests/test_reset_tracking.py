@@ -6,6 +6,7 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
+from core import gym
 from core.db import Database
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +36,20 @@ def test_reset_keeps_loads_and_backup(tmp_path):
     assert loads["db_bench"]["sets"] == [{"kg": 36.0, "reps": 9, "s": None}]
     assert conn.execute("SELECT value FROM state WHERE key = 'review_mode_since'").fetchone()[0] == "2026-12-21"
     assert list((tmp_path / "backups").glob("eterland-avant-reset-*.db"))
+
+
+def test_keep_moves_the_first_day_and_empties_nothing(tmp_path):
+    db = Database(tmp_path / "e.db")
+    db.set_habit("2026-12-23", "briefing", True, datetime(2026, 12, 24, 1, 45))
+    db.set_state("notified:x", "1")
+    gym.load_catalog(db)
+    for start in ("2026-12-24", "2026-12-28"):
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/reset_tracking.py"), "--start", start, "--db",
+                            str(tmp_path / "e.db"), "--yes", "--keep"], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+    assert db.conn.execute("SELECT COUNT(*) FROM habits").fetchone()[0] == 1 and db.get_state("notified:x") == "1"
+    assert db.get_state("tracking_start") == "2026-12-28"
+    assert [r[0] for r in db.conn.execute("SELECT date FROM gym_marks WHERE label = 'Début du suivi'")] == ["2026-12-28"]
 
 
 def test_reset_again_later_merges_loads_and_keeps_the_plan(tmp_path):
