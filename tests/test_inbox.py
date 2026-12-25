@@ -170,3 +170,16 @@ def test_the_file_is_measured(tmp_path):
     assert inbox.faults(small).startswith("format 108 x 192")
     small.write_bytes(b"no")
     assert inbox.faults(small) == "fichier illisible"
+
+
+def test_the_marks_travel_with_the_video(studio, box):
+    store = studio.store
+    plan(store, "Ragnar", "Adam", "Samson")
+    box.leave("ragnar", "title: Ragnar\ncaption: x\nscores: {overall: 84, script: 88, hook: 79.6, animation: 82, drawings: 85}\n")
+    box.leave("adam", "title: Adam\ncaption: x\n")
+    box.leave("samson", "title: Samson\ncaption: x\nscores: {overall: 140, script: très bon, hook: true, drawings: 70}\n")
+    assert inbox.take_all(studio, box, NOW) == 3
+    seen = {j["title"]: studio.view(j) for j in store.jobs() if j["state"] == "ready"}
+    assert (seen["Ragnar"]["score"], seen["Ragnar"]["scores"]) == (84, {"script": 88, "hook": 80, "animation": 82, "drawings": 85})
+    assert (seen["Adam"]["score"], seen["Adam"]["scores"]) == (None, {})
+    assert (seen["Samson"]["score"], seen["Samson"]["scores"]) == (None, {"drawings": 70})

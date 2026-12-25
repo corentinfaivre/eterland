@@ -114,8 +114,11 @@ ADDED = {
     "gone_id": "TEXT NOT NULL DEFAULT ''",      # the id of a post the person deleted from TikTok, before this one
     "pub_tries": "INTEGER NOT NULL DEFAULT 0",
     "pub_round": "INTEGER NOT NULL DEFAULT 0",  # a new number = a new post, not the same one sent again
+    "scores": "TEXT NOT NULL DEFAULT ''",       # its marks out of 100, one per part (JSON, see SCORES); the overall one is `score`
     "cleaned": "INTEGER NOT NULL DEFAULT 0",    # 1 = its video must leave the server, 2 = done
 }
+
+SCORES = ("script", "hook", "animation", "drawings")
 
 USAGE_ADDED = {"five": "REAL"}      # share of the 5-hour limit taken by this step
 
@@ -324,6 +327,16 @@ class AtelierStore(atelier_series.SeriesMixin):
         self.job(job_id)
         self._set(job_id, now, caption=caption.strip()[:4000], comment=comment.strip()[:1000])
         return self.job(job_id)
+
+    @_locked
+    def rate(self, job_id: int, now: datetime, given: object) -> None:
+        """Marks given while the video was made. One that is missing or not a number from 0 to 100 stays unknown."""
+        given = given if isinstance(given, dict) else {}
+        marks = {k: round(v) for k in ("overall", *SCORES)
+                 if isinstance(v := given.get(k), (int, float)) and not isinstance(v, bool) and 0 <= v <= 100}
+        if marks:
+            overall = marks.pop("overall", None)
+            self._set(job_id, now, score=overall, scores=json.dumps(marks) if marks else "")
 
     def _asks_to_follow(self, job: dict) -> bool:
         """One video in N, counted on the videos the agents wrote."""

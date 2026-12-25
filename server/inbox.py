@@ -6,10 +6,11 @@ That project leaves each video on the branch `videos-inbox` of a private reposit
     python -m server.inbox --repo ~/<repository> [--db PATH]        one round
     python -m server.inbox --on | --off                             who makes the videos: the other project, or the workshop
 
-One video = <name>.mp4 (95 MB at most) + <name>.yaml: {title, caption, day?, slot?, replace?}. When the Studio already plans
+One video = <name>.mp4 (95 MB at most) + <name>.yaml: {title, caption, day?, slot?, replace?, scores?}. When the Studio already plans
 a video of that title, the file takes its place: same day, same hour, same series. `day` and `slot` ask for another moment,
 `replace: true` also takes the place of a video that is already ready. A file with a wrong size, length or no sound is
-refused, with a notification. The branch is read through a throwaway repository, so the server keeps one copy of a video; a
+refused, with a notification. `scores` = marks out of 100 given by its maker {overall, script, hook, animation, drawings}, each one
+optional; a bad one is ignored, never a reason to refuse the video. The branch is read through a throwaway repository, so the server keeps one copy of a video; a
 version whose place was taken leaves the server (it stays on the branch). In the evening, a video still missing for the next day is announced once.
 The Sunday review also travels with it: see server/weekly.py.
 Nothing is published here: the Studio does it at the hour of the video, if automatic publishing is on.
@@ -144,6 +145,7 @@ def take(service: AtelierService, box: Box, name: str, sha: str, about: dict, no
     finally:
         file.unlink(missing_ok=True)
     store.texts(job["id"], now, caption, "")
+    store.rate(job["id"], now, about.get("scores"))
     store.follow_up(job["id"], dict(same) if same else None)
     if same and same["own"] and same["source"] == atelier.SOCIAL:
         shutil.rmtree(service.folder(dict(same)), ignore_errors=True)

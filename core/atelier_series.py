@@ -278,7 +278,7 @@ class SeriesMixin:
     def stats(self, since: datetime | None = None) -> list[dict]:
         """The latest figure known of each kind, for each video."""
         out = []
-        for j in self.conn.execute("SELECT id, title, series, episode, follow, score, published_at FROM video_jobs WHERE "
+        for j in self.conn.execute("SELECT id, title, series, episode, follow, score, scores, published_at FROM video_jobs WHERE "
                                    "state = 'published' AND published_at >= ? ORDER BY published_at DESC",
                                    (since.isoformat(timespec="seconds") if since else "",)).fetchall():
             rows = self.conn.execute("SELECT * FROM video_stats WHERE job_id = ? ORDER BY day DESC", (j["id"],)).fetchall()
