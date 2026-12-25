@@ -492,11 +492,14 @@ def test_one_maker_alone_with_the_measures_of_the_code(shop):
     conf.write_text(conf.read_text().replace("character_preview: on", "character_preview: off")
                     .replace("production: {", "production: { one_maker: true,"))
     shop.beat()
+    cache = shop.home / "work/engine/node_modules/.cache"
+    (cache / "webpack").mkdir(parents=True)
     shop.studio.post("/api/atelier/jobs", json={"title": "Icare", "asap": True})
     while shop.once():
         pass
     assert shop.state() == "ready"
     assert shop.calls() == ["script", "factcheck", "voice", "characters", "drawing", "sound"]
+    assert cache.parent.is_dir() and not cache.exists()     # hundreds of MB per render on the server
     events = shop.studio.get("/api/atelier/jobs/1").json()["events"]
     # the fake always answers 1.5 $: the three tasks that go on with the voice's conversation cost nothing more
     assert sum(e["cost_usd"] or 0 for e in events) == 1.5 * 3

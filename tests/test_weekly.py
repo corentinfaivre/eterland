@@ -22,7 +22,7 @@ def ready(studio, box, tmp_path):  # noqa: F811
         store.save_stats(job["id"], SUNDAY, {"views": 155, "avg_s": 22.7, "full": 0.13})
     out = tmp_path / "private.git"
     subprocess.run(["git", "init", "-q", "--bare", str(out)], check=True)
-    box.git("remote", "add", "stats", str(out))
+    box._run(box.repo, "remote", "add", "stats", str(out))
     box.sent = lambda: json.loads(subprocess.run(["git", "-C", str(out), "show", "videos-stats:figures.json"], check=True,
                                                  capture_output=True).stdout)
     return studio, box
@@ -50,11 +50,11 @@ def test_figures_leave_once_on_sunday_night(ready):
 def test_a_failed_push_is_told_and_tried_again_after_midnight(ready):
     studio, box = ready
     studio.now = lambda: SUNDAY
-    url = box.git("remote", "get-url", "stats").decode().strip()
-    box.git("remote", "set-url", "stats", url + "-missing")
+    url = box._run(box.repo, "remote", "get-url", "stats").decode().strip()
+    box._run(box.repo, "remote", "set-url", "stats", url + "-missing")
     assert not weekly.send(studio, box, SUNDAY)
     assert note_titles(studio) == ["Les chiffres de la semaine ne sont pas partis"]
-    box.git("remote", "set-url", "stats", url)
+    box._run(box.repo, "remote", "set-url", "stats", url)
     assert weekly.send(studio, box, SUNDAY + timedelta(hours=1)) and box.sent()["week"] == "2026-52"
 
 
