@@ -336,7 +336,7 @@ class AtelierService:
 
     def results(self, days: int = 14) -> list[dict]:
         return [{k: j[k] for k in ("id", "title", "series", "episode", "published_at", "views", "likes", "comments", "shares",
-                                   "saves", "follows", "avg_s", "full")} for j in self.store.stats(self.now() - timedelta(days=days))]
+                                   "saves", "follows", "avg_s", "full", "score")} | {"scores": json.loads(j["scores"] or "{}")} for j in self.store.stats(self.now() - timedelta(days=days))]
 
     async def review(self) -> None:
         """Sunday: Calliope reads the figures, says what to change, and the person is asked what to keep."""
@@ -528,7 +528,7 @@ class AtelierService:
         return {k: job[k] for k in ("id", "slug", "title", "angle", "planned_date", "state", "blocker", "note", "score",
                                     "running_step", "running_since", "preview_until", "preview_ok", "url",
                                     "published_at", "early", "stopped", "own", "source", "follow")} | {
-            "asap": bool(job["asap"]), "slot": self.store.hour_of(job), "series": job["series"], "episode": job["episode"],
+            "scores": json.loads(job["scores"] or "{}"), "asap": bool(job["asap"]), "slot": self.store.hour_of(job), "series": job["series"], "episode": job["episode"],
             "auto": bool(job["remote_id"]), "cleaned": bool(job["cleaned"]),
             "agent": atelier.STEPS[step][1] if step else None, "waiting": self.store.waiting(job, now),
             "cover": next((n for n in ("couverture.jpg", "character-sheet.jpg")

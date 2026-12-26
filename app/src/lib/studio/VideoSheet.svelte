@@ -78,6 +78,8 @@
   const who = (e) => (e.who === 'moi' ? 'Toi' : e.who === 'code' ? 'Eterland' : agents.find((a) => a.id === e.who)?.name ?? e.who);
   const RESULT = { start: 'a commencé', ok: 'terminé', fix: 'renvoyé pour correction', hold: 'à décider', fail: 'échec, nouvel essai', block: 'bloqué',
     limit: 'limite Claude', wait: 'en attente' };
+  const PARTS = { script: 'Script', hook: 'Accroche', animation: 'Animation', drawings: 'Dessins' };
+  const marks = $derived(d ? Object.entries(PARTS).filter(([k]) => d.scores[k] !== undefined) : []);
   const cost = $derived(d ? d.events.reduce((a, e) => a + (e.cost_usd ?? 0), 0) : 0);
   const journal = $derived(d ? d.events.filter((e, i) => e.result !== 'start' || i === d.events.length - 1).reverse() : []);
 </script>
@@ -105,7 +107,12 @@
 
       <div class="side">
         <div class="where">
-          <p class="state {l.tone}">{l.label}{#if d.score !== null}<b>{d.score}/100</b>{/if}</p>
+          <p class="state {l.tone}">{l.label}{#if d.score !== null}<b aria-label="Note générale : {d.score} sur 100">{d.score}/100</b>{/if}</p>
+          {#if marks.length}
+            <dl class="marks" aria-label="Notes sur 100">
+              {#each marks as [k, label] (k)}<div><dt>{label}</dt><dd>{d.scores[k]}</dd></div>{/each}
+            </dl>
+          {/if}
           {#if !d.own || d.source}<Steps job={d} labels {outside} />{/if}
           {#if d.follow}<p class="muted small">Cette vidéo invite à s'abonner, en une phrase au milieu.</p>{/if}
           {#if d.running_step}<p class="muted small">{agents.find((a) => a.id === d.agent)?.name} y travaille depuis {hour(d.running_since)}.</p>
@@ -257,6 +264,10 @@
   .where { display: flex; flex-direction: column; gap: 0.6rem; }
   .state { display: flex; justify-content: space-between; font: 400 1.25rem/1.2 var(--font-display); }
   .state b { font: 600 1rem var(--font-ui); font-variant-numeric: tabular-nums; }
+  .marks { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 0.5rem; margin: 0 0 0.3rem; }
+  .marks div { display: flex; flex-direction: column-reverse; }
+  .marks dt { color: var(--muted); font-size: 0.78rem; }
+  .marks dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
   .state.bad { color: var(--bad); }
   .ask { display: flex; flex-direction: column; gap: 0.7rem; background: var(--peach); color: var(--on-peach); border-radius: 16px; padding: 0.9rem; }
   .ask .muted { color: inherit; opacity: 0.85; }

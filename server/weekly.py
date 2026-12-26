@@ -43,6 +43,8 @@ def figures(service: AtelierService, now: datetime, week: str) -> dict:
             "account": service.store.get("audience"), "previous_review": service.store.get("review"),
             "meaning": {"avg_s": "seconds watched on average", "full": "share of viewers who saw the end, 0 to 1",
                         "follows": "followers gained", "null": "not known yet, never zero",
+                        "score": "overall mark out of 100 given by its maker before publication, `scores` = the same for each part "
+                                 "(script, hook, animation, drawings); null or absent = not marked",
                         "too_recent": "online for less than 3 days: do not judge it yet",
                         "daily": "totals since the publication, last reading of each day, taken at `at` (null = hour unknown): compare at the same age"},
             "videos": videos}
