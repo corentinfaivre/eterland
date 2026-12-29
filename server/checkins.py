@@ -52,11 +52,15 @@ CHECKINS = (
 )
 
 
-# the Sunday before the first tracked week: no past week to review, but the gym days still have to be chosen
-FIRST_WEEK = ("Le suivi commence le {start}. Ne fais aucun bilan et ne pose aucune question sur les jours passés : "
-              "rien n'était suivi. Prépare seulement sa première semaine : appelle propose_gym_slots avec week_start={monday}, "
-              "propose-lui ses jours de salle selon son emploi du temps, en quelques lignes, et demande-lui son accord. "
-              "N'enregistre rien avant sa réponse.")
+# the Sunday before the first tracked week: no past week to review, but the coming one is prepared
+FIRST_WEEK = ("Le suivi commence le {start}. Ne fais aucun bilan, n'envoie pas de carte et ne pose aucune question sur les jours "
+              "passés : rien n'était suivi. Prépare avec lui sa première semaine, celle du lundi {monday}. "
+              "Appelle propose_gym_slots avec week_start={monday}, et todo_list. Puis écris un seul message court : "
+              "1) ce qui l'attend dans la semaine (cours, rendez-vous, to-do à échéance) ; "
+              "2) ses jours et heures de salle proposés, samedi compris, en liste numérotée ; "
+              "3) deux questions : ces créneaux lui vont-ils, et y a-t-il un jour spécial (examen, sortie) ? "
+              "Si l'agenda n'est pas connu pour un jour, dis-le. N'enregistre rien avant sa réponse. Après son accord, suis les "
+              "points 5 et 6 du skill eterland-weekly-review, puis demande-lui à quelle heure il veut un rappel pour ses habitudes.")
 
 
 def due(checkin: Checkin, now: datetime, last_run: str | None) -> bool:
