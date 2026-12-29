@@ -12,7 +12,7 @@ a video of that title, the file takes its place: same day, same hour, same serie
 refused, with a notification. `scores` = marks out of 100 given by its maker {overall, script, hook, animation, drawings}, each one
 optional; a bad one is ignored, never a reason to refuse the video. The branch is read through a throwaway repository, so the server keeps one copy of a video; a
 version whose place was taken leaves the server (it stays on the branch). In the evening, a video still missing for the next day is announced once.
-The Sunday review also travels with it: see server/weekly.py.
+The Sunday review also travels with it: see server/weekly.py. Published videos leave it at night: see server/tidy.py.
 Nothing is published here: the Studio does it at the hour of the video, if automatic publishing is on.
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ import yaml
 from core import atelier, pauses
 from core.atelier import AtelierError, AtelierStore, slugify
 from core.system import SystemStore
-from server import weekly
+from server import tidy, weekly
 from server.atelier import AtelierService
 
 log = logging.getLogger(__name__)
@@ -209,6 +209,7 @@ def main() -> int:
         service, box = AtelierService(store, runs=SystemStore(a.db)), Box(a.repo)
         take_all(service, box, now)
         weekly.run(service, box, now)
+        tidy.run(service, box, now, REF, BRANCH)
     except (subprocess.SubprocessError, OSError) as exc:
         log.error("%s", type(exc).__name__)
         seen["ok"] = False
