@@ -61,7 +61,7 @@ def test_no_evening_review_before_the_start(tmp_path):
     assert ran == ["evening"]
 
 
-def test_the_sunday_before_only_chooses_the_gym_days(tmp_path):
+def test_the_sunday_before_prepares_the_week_without_a_review(tmp_path):
     store = WebStore(tmp_path / "w.db")
     checkins, ran = Checkins(store, None, None), []
 
@@ -71,7 +71,8 @@ def test_the_sunday_before_only_chooses_the_gym_days(tmp_path):
     store.conn.execute("INSERT INTO state (key, value) VALUES ('tracking_start', ?)", (MONDAY.isoformat(),))
     assert asyncio.run(checkins.tick(at(EVE - timedelta(days=7), "19:00"))) == []
     assert asyncio.run(checkins.tick(at(EVE, "19:00"))) == ["weekly"]
-    assert f"week_start={MONDAY}" in ran[0].prompt and "weekly-review" not in ran[0].prompt
+    assert f"week_start={MONDAY}" in ran[0].prompt and "Ne fais aucun bilan" in ran[0].prompt
+    assert "charge le skill" not in ran[0].prompt and "todo_list" in ran[0].prompt
 
 
 def test_the_start_loads_are_the_first_targets(mcp):  # noqa: F811
